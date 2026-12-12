@@ -4,6 +4,22 @@ import { spawn } from "node:child_process";
 import { cliInvocation } from "../../utils/cli-invocation.js";
 import { DEFAULT_MCP_CLI_TIMEOUT_MS } from "../../utils/container-restart.js";
 import { projectPath } from "./shared.js";
+/**
+ * Stops a child and everything it started (flisk starts docker and tilt). On POSIX the child leads its own process group
+ * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
+ */
+export function killProcessTree(child) {
+    if (child.pid !== undefined && process.platform !== "win32") {
+        try {
+            process.kill(-child.pid, "SIGTERM");
+            return;
+        }
+        catch {
+            // The group is already gone; the direct child may still be signalled below.
+        }
+    }
+    child.kill("SIGTERM");
+}
 /** Runs this same CLI (`flisk <args>`) so every tool behaves exactly like its command. */
 export const runFliskCli = (args, options = {}) => new Promise((resolve, reject) => {
     const [command, ...prefix] = cliInvocation();
@@ -11,6 +27,7 @@ export const runFliskCli = (args, options = {}) => new Promise((resolve, reject)
         cwd: options.cwd,
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, NO_COLOR: "1" },
+        detached: process.platform !== "win32",
     });
     let stdout = "";
     let stderr = "";
@@ -20,13 +37,20 @@ export const runFliskCli = (args, options = {}) => new Promise((resolve, reject)
     child.stderr?.on("data", (chunk) => {
         stderr += chunk.toString();
     });
-    const timer = setTimeout(() => child.kill("SIGTERM"), options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS);
+    const timer = setTimeout(() => killProcessTree(child), options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS);
+    // A cancelled or abandoned call kills its child so no flisk, docker or tilt process outlives the request.
+    const abort = () => killProcessTree(child);
+    if (options.signal?.aborted)
+        abort();
+    options.signal?.addEventListener("abort", abort, { once: true });
     child.once("error", (error) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
         reject(error);
     });
     child.once("close", (exitCode) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
         resolve({ exitCode, stdout, stderr });
     });
 });
@@ -98,12 +122,14 @@ export function toTextResult(run) {
  * The generic handler for a table row whose tool maps to one `flisk` command with a `--json` envelope: build the
  * arguments, run the CLI through the injected runner and convert its output. Per family, not per tool.
  */
-export const viaCli = (build, options = {}) => ({ run }) => async (args) => toToolResult(await run(build(args), {
+export const viaCli = (build, options = {}) => ({ run }) => async (args, signal) => toToolResult(await run(build(args), {
     cwd: projectPath(args.projectPath),
     ...options,
+    signal,
 }));
 /** For a command without `--json`: returns its text output. */
-export const viaCliText = (build, options = {}) => ({ run }) => async (args) => toTextResult(await run(build(args), {
+export const viaCliText = (build, options = {}) => ({ run }) => async (args, signal) => toTextResult(await run(build(args), {
     cwd: projectPath(args.projectPath),
     ...options,
+    signal,
 }));

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { cliInvocation } from "../../utils/cli-invocation.js";
 import { DEFAULT_MCP_CLI_TIMEOUT_MS } from "../../utils/container-restart.js";
 import type { McpToolResult } from "../server.js";
@@ -8,13 +8,29 @@ import { projectPath } from "./shared.js";
 
 export type RunFlisk = (
   args: string[],
-  options?: { timeoutMs?: number; cwd?: string },
+  options?: { timeoutMs?: number; cwd?: string; signal?: AbortSignal },
 ) => Promise<FliskRun>;
 
 export interface FliskRun {
   exitCode: number | null;
   stdout: string;
   stderr: string;
+}
+
+/**
+ * Stops a child and everything it started (flisk starts docker and tilt). On POSIX the child leads its own process group
+ * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
+ */
+export function killProcessTree(child: ChildProcess): void {
+  if (child.pid !== undefined && process.platform !== "win32") {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+      return;
+    } catch {
+      // The group is already gone; the direct child may still be signalled below.
+    }
+  }
+  child.kill("SIGTERM");
 }
 
 /** Runs this same CLI (`flisk <args>`) so every tool behaves exactly like its command. */
@@ -25,6 +41,7 @@ export const runFliskCli: RunFlisk = (args, options = {}) =>
       cwd: options.cwd,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, NO_COLOR: "1" },
+      detached: process.platform !== "win32",
     });
     let stdout = "";
     let stderr = "";
@@ -35,15 +52,21 @@ export const runFliskCli: RunFlisk = (args, options = {}) =>
       stderr += chunk.toString();
     });
     const timer = setTimeout(
-      () => child.kill("SIGTERM"),
+      () => killProcessTree(child),
       options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS,
     );
+    // A cancelled or abandoned call kills its child so no flisk, docker or tilt process outlives the request.
+    const abort = () => killProcessTree(child);
+    if (options.signal?.aborted) abort();
+    options.signal?.addEventListener("abort", abort, { once: true });
     child.once("error", (error) => {
       clearTimeout(timer);
+      options.signal?.removeEventListener("abort", abort);
       reject(error);
     });
     child.once("close", (exitCode) => {
       clearTimeout(timer);
+      options.signal?.removeEventListener("abort", abort);
       resolve({ exitCode, stdout, stderr });
     });
   });
@@ -127,11 +150,12 @@ export function toTextResult(run: FliskRun): McpToolResult {
 export const viaCli =
   (build: (args: Record<string, unknown>) => string[], options: { timeoutMs?: number } = {}) =>
   ({ run }: { run: RunFlisk }) =>
-  async (args: Record<string, unknown>) =>
+  async (args: Record<string, unknown>, signal?: AbortSignal) =>
     toToolResult(
       await run(build(args), {
         cwd: projectPath(args.projectPath),
         ...options,
+        signal,
       }),
     );
 
@@ -139,10 +163,11 @@ export const viaCli =
 export const viaCliText =
   (build: (args: Record<string, unknown>) => string[], options: { timeoutMs?: number } = {}) =>
   ({ run }: { run: RunFlisk }) =>
-  async (args: Record<string, unknown>) =>
+  async (args: Record<string, unknown>, signal?: AbortSignal) =>
     toTextResult(
       await run(build(args), {
         cwd: projectPath(args.projectPath),
         ...options,
+        signal,
       }),
     );

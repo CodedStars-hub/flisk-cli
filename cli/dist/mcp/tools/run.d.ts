@@ -1,13 +1,20 @@
+import { type ChildProcess } from "node:child_process";
 import type { McpToolResult } from "../server.js";
 export type RunFlisk = (args: string[], options?: {
     timeoutMs?: number;
     cwd?: string;
+    signal?: AbortSignal;
 }) => Promise<FliskRun>;
 export interface FliskRun {
     exitCode: number | null;
     stdout: string;
     stderr: string;
 }
+/**
+ * Stops a child and everything it started (flisk starts docker and tilt). On POSIX the child leads its own process group
+ * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
+ */
+export declare function killProcessTree(child: ChildProcess): void;
 /** Runs this same CLI (`flisk <args>`) so every tool behaves exactly like its command. */
 export declare const runFliskCli: RunFlisk;
 /**
@@ -28,10 +35,10 @@ export declare const viaCli: (build: (args: Record<string, unknown>) => string[]
     timeoutMs?: number;
 }) => ({ run }: {
     run: RunFlisk;
-}) => (args: Record<string, unknown>) => Promise<McpToolResult>;
+}) => (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
 /** For a command without `--json`: returns its text output. */
 export declare const viaCliText: (build: (args: Record<string, unknown>) => string[], options?: {
     timeoutMs?: number;
 }) => ({ run }: {
     run: RunFlisk;
-}) => (args: Record<string, unknown>) => Promise<McpToolResult>;
+}) => (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
