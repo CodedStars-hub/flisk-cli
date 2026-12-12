@@ -2,9 +2,22 @@
 // SPDX-License-Identifier: MIT
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { delimiter, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { findOnPath } from "./which.js";
+
+// Counts the filesystem checks `findOnPath` makes; everything else passes through to node:fs.
+const existsSyncSpy = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    existsSync: (path: string) => {
+      existsSyncSpy.calls += 1;
+      return actual.existsSync(path);
+    },
+  };
+});
 
 const directories: string[] = [];
 afterEach(() => {
@@ -36,5 +49,38 @@ describe("findOnPath", () => {
     const directory = mkdtempSync(join(tmpdir(), "flisk-path-"));
     directories.push(directory);
     expect(findOnPath("flisk-definitely-missing")).toBeNull();
+  });
+
+  it("answers a repeated lookup from the cache with one filesystem check", () => {
+    const empty = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    const directory = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    directories.push(empty, directory);
+    const tool = join(directory, "tool");
+    writeFileSync(tool, "");
+    const pathEnv = [empty, empty, directory].join(delimiter);
+    expect(findOnPath("tool", pathEnv, "linux")).toBe(tool);
+    existsSyncSpy.calls = 0;
+    expect(findOnPath("tool", pathEnv, "linux")).toBe(tool);
+    // A scan would stat all three PATH entries; the cached hit only re-checks the found file.
+    expect(existsSyncSpy.calls).toBe(1);
+  });
+
+  it("rescans when a cached program has been removed", () => {
+    const directory = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    directories.push(directory);
+    const tool = join(directory, "tool");
+    writeFileSync(tool, "");
+    expect(findOnPath("tool", directory, "linux")).toBe(tool);
+    rmSync(tool);
+    expect(findOnPath("tool", directory, "linux")).toBeNull();
+  });
+
+  it("looks again when PATH changes in the same process", () => {
+    const first = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    const second = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    directories.push(first, second);
+    writeFileSync(join(second, "tool"), "");
+    expect(findOnPath("tool", first, "linux")).toBeNull();
+    expect(findOnPath("tool", second, "linux")).toBe(join(second, "tool"));
   });
 });
