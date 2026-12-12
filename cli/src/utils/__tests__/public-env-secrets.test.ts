@@ -235,6 +235,22 @@ describe("public env secret detection", () => {
       expect(isSecretLookingValue("https://cdn.example.org/assets/script.js?v=2026")).toBe(false);
     });
 
+    it("permits plain URLs and prose under sensitive-looking variable names", () => {
+      expect(
+        isSecretLookingValue("https://app.example.com/password-reset", "VITE_PASSWORD_RESET_URL"),
+      ).toBe(false);
+      expect(
+        isSecretLookingValue("Enter your password to continue", "NEXT_PUBLIC_PASSWORD_HINT"),
+      ).toBe(false);
+    });
+
+    it("still flags token-shaped and credentialed values under sensitive names", () => {
+      expect(isSecretLookingValue("xk9-7f3a-2b1c-9d8e", "NEXT_PUBLIC_API_SECRET")).toBe(true);
+      expect(
+        isSecretLookingValue("postgres://user:s3cret@host/db", "NEXT_PUBLIC_DB_PASSWORD"),
+      ).toBe(true);
+    });
+
     it("permits documentation placeholders and test tokens", () => {
       expect(isSecretLookingValue("sk_test_x")).toBe(false);
       expect(isSecretLookingValue("sk_live_x")).toBe(false);
