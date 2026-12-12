@@ -468,7 +468,7 @@ describe("upgradeCommand action handler", () => {
 
     function setupBinaryInstall(currentVersion: string): string {
       const binaryPath = join(realpathSync(getTmp()), "flisk");
-      writeFileSync(binaryPath, "ELF");
+      writeFileSync(binaryPath, "\x7fELF");
       m.findOnPathMock.mockReturnValue(binaryPath);
       Object.defineProperty(process, "execPath", { value: binaryPath, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");
@@ -633,7 +633,7 @@ describe("upgradeCommand action handler", () => {
 
     it("reports a release lookup failure, not an unsupported OS, on a supported platform", async () => {
       const binaryPath = join(realpathSync(getTmp()), "flisk");
-      writeFileSync(binaryPath, "ELF");
+      writeFileSync(binaryPath, "\x7fELF");
       m.findOnPathMock.mockReturnValue(binaryPath);
       Object.defineProperty(process, "execPath", { value: binaryPath, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");

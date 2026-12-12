@@ -35,29 +35,52 @@ describe("isPermissionError", () => {
 });
 
 describe("isStandaloneBinary", () => {
+  it("reads the magic number of an ELF or Mach-O file without spawning file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flisk-magic-test-"));
+    try {
+      m.platformMock.isWindows.mockReturnValue(false);
+      m.execFileSyncMock.mockClear();
+      const elf = join(dir, "flisk-elf");
+      writeFileSync(elf, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const macho = join(dir, "flisk-macho");
+      writeFileSync(macho, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1]));
+      const fat = join(dir, "flisk-fat");
+      writeFileSync(fat, Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]));
+      const pe = join(dir, "flisk-pe.bin");
+      writeFileSync(pe, Buffer.from([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]));
+      const javaClass = join(dir, "flisk-class");
+      writeFileSync(javaClass, Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0x34]));
+      const script = join(dir, "flisk-script");
+      writeFileSync(script, "#!/bin/sh\necho hi\n");
+
+      expect(upgrade.isStandaloneBinary(elf)).toBe(true);
+      expect(upgrade.isStandaloneBinary(macho)).toBe(true);
+      expect(upgrade.isStandaloneBinary(fat)).toBe(true);
+      expect(upgrade.isStandaloneBinary(pe)).toBe(true);
+      expect(upgrade.isStandaloneBinary(javaClass)).toBe(false);
+      expect(upgrade.isStandaloneBinary(script)).toBe(false);
+      expect(m.execFileSyncMock).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("returns true on Windows when path ends with .exe", () => {
     m.platformMock.isWindows.mockReturnValueOnce(true);
     expect(upgrade.isStandaloneBinary("C:\\bin\\flisk.exe")).toBe(true);
   });
 
-  it("returns true on Unix when file command outputs Mach-O or ELF", () => {
+  it("returns false on Unix when the file is text or cannot be read", () => {
     m.platformMock.isWindows.mockReturnValue(false);
-    m.execFileSyncMock.mockReturnValueOnce("Mach-O 64-bit arm64 executable");
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(true);
-
-    m.execFileSyncMock.mockReturnValueOnce("ELF 64-bit LSB executable, x86-64");
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(true);
-  });
-
-  it("returns false on Unix when file command outputs text or throws", () => {
-    m.platformMock.isWindows.mockReturnValue(false);
-    m.execFileSyncMock.mockReturnValueOnce("POSIX shell script, ASCII text executable");
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(false);
-
-    m.execFileSyncMock.mockImplementationOnce(() => {
-      throw new Error("file not found");
-    });
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-text-test-"));
+    try {
+      const text = join(dir, "flisk");
+      writeFileSync(text, "POSIX shell script, ASCII text executable");
+      expect(upgrade.isStandaloneBinary(text)).toBe(false);
+      expect(upgrade.isStandaloneBinary(join(dir, "missing"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -315,8 +338,7 @@ describe("detectInstallation and detectInstallationForPath", () => {
 
   it("detects binary install when isStandaloneBinary returns true", () => {
     const binPath = join(tempDir, "standalone-flisk");
-    writeFileSync(binPath, "ELF");
-    m.execFileSyncMock.mockReturnValueOnce("ELF 64-bit executable");
+    writeFileSync(binPath, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
 
     const info = upgrade.detectInstallationForPath(binPath);
     expect(info.method).toBe("binary");
@@ -449,7 +471,6 @@ describe("detectInstallation and detectInstallationForPath", () => {
   it("detectInstallationForPath returns unknown when isStandaloneBinary returns false", () => {
     const scriptPath = join(tempDir, "custom-script");
     writeFileSync(scriptPath, "#!/bin/sh");
-    m.execFileSyncMock.mockReturnValueOnce("POSIX shell script text executable");
 
     const info = upgrade.detectInstallationForPath(scriptPath);
     expect(info).toEqual({ method: "unknown", path: scriptPath });
