@@ -244,6 +244,39 @@ describe("public env secret detection", () => {
       ).toBe(false);
     });
 
+    it("permits ordinary query strings on URLs under sensitive-looking variable names", () => {
+      expect(
+        isSecretLookingValue(
+          "https://app.example.com/reset?lang=en&next=/dashboard",
+          "NEXT_PUBLIC_PASSWORD_RESET_URL",
+        ),
+      ).toBe(false);
+    });
+
+    it("flags URLs whose query string carries a credential parameter", () => {
+      expect(
+        isSecretLookingValue(
+          "https://app.example.com/callback?access_token=abc123def456ghi789",
+          "NEXT_PUBLIC_AUTH_SECRET",
+        ),
+      ).toBe(true);
+      expect(
+        isSecretLookingValue(
+          "https://app.example.com/reset?reset_token=abc123def456ghi789",
+          "VITE_PASSWORD_RESET_URL",
+        ),
+      ).toBe(true);
+    });
+
+    it("flags URLs whose fragment carries a credential parameter", () => {
+      expect(
+        isSecretLookingValue(
+          "https://app.example.com/callback#access_token=abc123def456ghi789",
+          "NEXT_PUBLIC_AUTH_SECRET",
+        ),
+      ).toBe(true);
+    });
+
     it("still flags token-shaped and credentialed values under sensitive names", () => {
       expect(isSecretLookingValue("xk9-7f3a-2b1c-9d8e", "NEXT_PUBLIC_API_SECRET")).toBe(true);
       expect(
