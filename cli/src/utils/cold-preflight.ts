@@ -14,6 +14,7 @@ import { isDatabaseCapabilityEnabled, isGatewayEnabled } from "./capabilities.js
 import { readyNextStep } from "./cli-command.js";
 import { checkColimaAsync } from "./colima.js";
 import { toComposeProjectName } from "./compose-project-name.js";
+import type { ContainerRuntimeStatus } from "./docker.js";
 import { checkNatsBroker } from "./doctor-wiring.js";
 import { execAsync, execFileAsync } from "./exec-async.js";
 import {
@@ -82,7 +83,10 @@ export type PreflightResult = {
   inProject: boolean;
   /** `native` when the project's services all run as local processes and the container checks were not run. */
   scope: EffectivePreflightScope;
+  /** Only the failing checks; a passing check is absent. */
   items: PreflightItem[];
+  /** True when this run's own Docker probe answered; undefined when the runtime scope did not check Docker. */
+  dockerRunning?: boolean;
   header: string;
   footer: string;
 };
@@ -405,7 +409,15 @@ export async function runColdPreflight(
       ? "Environment ready for Flisk"
       : `This machine is ready for Flisk.\n${readyNextStep()}`;
   }
-  return { ok: failures.length === 0, inProject, scope, items: failures, header, footer };
+  return {
+    ok: failures.length === 0,
+    inProject,
+    scope,
+    items: failures,
+    dockerRunning: scope === "runtime" ? docker?.ok === true : undefined,
+    header,
+    footer,
+  };
 }
 
 /** Formats only failed preflight checks and the applicable readiness message. */
@@ -422,10 +434,14 @@ export function formatColdPreflight(
   return lines.filter(Boolean).join("\n");
 }
 
-/** Exits before machine-dependent command work when any machine check fails. */
+/**
+ * Exits before machine-dependent command work when any machine check fails. Returns `"running"` when this
+ * preflight has just confirmed the Docker daemon answers, so the caller can skip its own `docker ps` (#861).
+ * Returns undefined when Docker was not checked (non-runtime scope) or did not pass.
+ */
 export async function assertMachineReadyOrExit(
   opts: { scope?: PreflightScope; hints?: string[] } = {},
-): Promise<void> {
+): Promise<ContainerRuntimeStatus | undefined> {
   const result = await runColdPreflight({ scope: opts.scope });
   const blockingIds = blockingCheckIds(result.scope);
   const machineFailure = result.items.some((check) => blockingIds.includes(check.id));
@@ -435,6 +451,7 @@ export async function assertMachineReadyOrExit(
     for (const hint of opts.hints ?? []) console.error(`→ ${hint}`);
     process.exit(1);
   }
+  return result.dockerRunning ? "running" : undefined;
 }
 
 export type RuntimePrerequisiteStatus = {

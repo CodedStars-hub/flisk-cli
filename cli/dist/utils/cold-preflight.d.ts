@@ -1,4 +1,5 @@
 import type { CheckResult, ProjectCapabilities } from "../types/index.js";
+import type { ContainerRuntimeStatus } from "./docker.js";
 export type PreflightItem = {
     id: "node" | "docker" | "compose" | "tilt" | "bun" | "ports" | "nats" | "prisma" | "colima";
     ok: boolean;
@@ -31,7 +32,10 @@ export type PreflightResult = {
     inProject: boolean;
     /** `native` when the project's services all run as local processes and the container checks were not run. */
     scope: EffectivePreflightScope;
+    /** Only the failing checks; a passing check is absent. */
     items: PreflightItem[];
+    /** True when this run's own Docker probe answered; undefined when the runtime scope did not check Docker. */
+    dockerRunning?: boolean;
     header: string;
     footer: string;
 };
@@ -52,11 +56,15 @@ export declare function runColdPreflight(opts?: {
 export declare function formatColdPreflight(result: PreflightResult, options?: {
     includeSuccessFooter?: boolean;
 }): string;
-/** Exits before machine-dependent command work when any machine check fails. */
+/**
+ * Exits before machine-dependent command work when any machine check fails. Returns `"running"` when this
+ * preflight has just confirmed the Docker daemon answers, so the caller can skip its own `docker ps` (#861).
+ * Returns undefined when Docker was not checked (non-runtime scope) or did not pass.
+ */
 export declare function assertMachineReadyOrExit(opts?: {
     scope?: PreflightScope;
     hints?: string[];
-}): Promise<void>;
+}): Promise<ContainerRuntimeStatus | undefined>;
 export type RuntimePrerequisiteStatus = {
     hasDockerCli: boolean;
     hasTiltCli: boolean;
