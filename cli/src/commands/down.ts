@@ -28,6 +28,7 @@ import {
   purgeOwnershipRefusal,
   stopInferredProject,
   stopTiltStack,
+  supervisorSurvivalError,
 } from "./down/stop.js";
 import {
   describeArtifacts,
@@ -193,16 +194,22 @@ export const downCommand = addProjectOption(
           ),
         );
       }
-      emit?.({
-        ok: true,
-        runtime: "native",
-        idle: !stopped.wasRunning,
-        stopped: stopped.services,
-        stoppedEventWatchers: stoppedNativeWatchers,
-        ...(stopped.stale ? { stale: true } : {}),
-        ...(stopped.unverified?.length ? { unverified: stopped.unverified } : {}),
-        ...(dockerOnly ? { warnings: [dockerOnly] } : {}),
-      });
+      // A supervisor that survived SIGKILL leaves its run in place: the report is not ok and the exit status is 1.
+      const survived = stopped.supervisorSurvived === true;
+      if (survived) process.exitCode = 1;
+      emit?.(
+        {
+          ok: !survived,
+          runtime: "native",
+          idle: !stopped.wasRunning,
+          stopped: stopped.services,
+          stoppedEventWatchers: stoppedNativeWatchers,
+          ...(stopped.stale ? { stale: true } : {}),
+          ...(stopped.unverified?.length ? { unverified: stopped.unverified } : {}),
+          ...(dockerOnly ? { warnings: [dockerOnly] } : {}),
+        },
+        survived ? [supervisorSurvivalError(stopped)] : [],
+      );
       return;
     }
     // `--purge` deletes the volume, networks and images of the project NAME, so refuse while another folder
