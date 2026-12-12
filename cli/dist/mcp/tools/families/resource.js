@@ -104,7 +104,7 @@ function restartCliTimeoutMs(cwd, resourceName, rebuild = false) {
     }
 }
 /** The `resource_restart` row's handler: a `flisk restart` whose CLI timeout follows the resource's stop grace period. */
-export const resourceRestartRun = ({ run }) => async (args) => {
+export const resourceRestartRun = ({ run }) => async (args, signal) => {
     const resource = optionalName(args.resource, "resource");
     if (!resource) {
         throw new FliskError("resource is required", [
@@ -119,6 +119,7 @@ export const resourceRestartRun = ({ run }) => async (args) => {
         cwd,
         // A local-process restart waits for readiness inside the command: allow for that wait.
         timeoutMs: Math.max(restartCliTimeoutMs(cwd, resource, rebuild), waitSeconds * 1000 + 30_000),
+        signal,
     }));
 };
 /** The `resource_run` tool's arguments, bound to the `flisk run` spec. */
