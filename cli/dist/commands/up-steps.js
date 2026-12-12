@@ -1218,7 +1218,10 @@ async function upMachinePreflight(run) {
     if (run.options.dryRun)
         return;
     const { assertMachineReadyOrExit } = await import("../utils/cold-preflight.js");
-    await assertMachineReadyOrExit({ hints: upFailureHints({ kind: "machine" }) });
+    // The preflight's own `docker ps` answers for the Tilt check that follows, so it is not asked again (#861).
+    run.containerRuntimeStatus = await assertMachineReadyOrExit({
+        hints: upFailureHints({ kind: "machine" }),
+    });
 }
 // ---- container-run steps: the Docker + Tilt path, run inside the Tilt availability check ----
 /**
@@ -1231,7 +1234,7 @@ async function upContainerRun(run) {
         await runCommand(action);
     }
     else {
-        await withTiltCheck(action);
+        await withTiltCheck(action, { containerRuntimeStatus: run.containerRuntimeStatus });
     }
 }
 /**

@@ -307,7 +307,15 @@ export async function runColdPreflight(opts = {}) {
             ? "Environment ready for Flisk"
             : `This machine is ready for Flisk.\n${readyNextStep()}`;
     }
-    return { ok: failures.length === 0, inProject, scope, items: failures, header, footer };
+    return {
+        ok: failures.length === 0,
+        inProject,
+        scope,
+        items: failures,
+        dockerRunning: scope === "runtime" ? docker?.ok === true : undefined,
+        header,
+        footer,
+    };
 }
 /** Formats only failed preflight checks and the applicable readiness message. */
 export function formatColdPreflight(result, options = {}) {
@@ -321,7 +329,11 @@ export function formatColdPreflight(result, options = {}) {
         lines.push(result.footer);
     return lines.filter(Boolean).join("\n");
 }
-/** Exits before machine-dependent command work when any machine check fails. */
+/**
+ * Exits before machine-dependent command work when any machine check fails. Returns `"running"` when this
+ * preflight has just confirmed the Docker daemon answers, so the caller can skip its own `docker ps` (#861).
+ * Returns undefined when Docker was not checked (non-runtime scope) or did not pass.
+ */
 export async function assertMachineReadyOrExit(opts = {}) {
     const result = await runColdPreflight({ scope: opts.scope });
     const blockingIds = blockingCheckIds(result.scope);
@@ -333,6 +345,7 @@ export async function assertMachineReadyOrExit(opts = {}) {
             console.error(`→ ${hint}`);
         process.exit(1);
     }
+    return result.dockerRunning ? "running" : undefined;
 }
 /**
  * Reports which runtime executables are installed.
