@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { execFileSync, execSync, } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, constants, createWriteStream, existsSync, mkdirSync, realpathSync, renameSync, rmSync, } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, createWriteStream, existsSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmSync, } from "node:fs";
 import { basename, dirname, join, resolve, win32 } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -48,11 +48,35 @@ export function isStandaloneBinary(fliskPath) {
     if (isWindows() && fliskPath.toLowerCase().endsWith(".exe"))
         return true;
     try {
-        const fileInfo = execFileSync("file", ["-b", fliskPath], { encoding: "utf-8" });
-        return /Mach-O|ELF/.test(fileInfo);
+        // Read the first eight bytes instead of spawning `file`, which is missing on Windows and
+        // costs a process per PATH candidate.
+        const header = Buffer.alloc(8);
+        const fd = openSync(fliskPath, "r");
+        let bytesRead;
+        try {
+            bytesRead = readSync(fd, header, 0, 8, 0);
+        }
+        finally {
+            closeSync(fd);
+        }
+        if (bytesRead < 4)
+            return false;
+        const magic = header.subarray(0, 4).toString("hex");
+        // ELF, and Mach-O thin in both endiannesses at 32 and 64 bits.
+        if (["7f454c46", "feedface", "feedfacf", "cefaedfe", "cffaedfe"].includes(magic))
+            return true;
+        // PE (Windows executables) start with "MZ".
+        if (header.subarray(0, 2).toString("latin1") === "MZ")
+            return true;
+        // 0xcafebabe is both the Mach-O fat/universal magic and the Java class magic. A fat header
+        // stores a small architecture count in the next word; a class file stores its version there,
+        // and the major version is at least 45.
+        if (magic === "cafebabe")
+            return bytesRead === 8 && header.readUInt32BE(4) < 45;
+        return false;
     }
     catch (err) {
-        logVerbose("Binary detection (file command) error", err);
+        logVerbose("Binary detection (magic number read) error", err);
         return false;
     }
 }

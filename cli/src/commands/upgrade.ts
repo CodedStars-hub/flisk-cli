@@ -9,10 +9,13 @@ import { createHash } from "node:crypto";
 import {
   accessSync,
   chmodSync,
+  closeSync,
   constants,
   createWriteStream,
   existsSync,
   mkdirSync,
+  openSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -74,10 +77,29 @@ export function managedUpgradeMessage(installInfo: InstallInfo): string | null {
 export function isStandaloneBinary(fliskPath: string): boolean {
   if (isWindows() && fliskPath.toLowerCase().endsWith(".exe")) return true;
   try {
-    const fileInfo = execFileSync("file", ["-b", fliskPath], { encoding: "utf-8" });
-    return /Mach-O|ELF/.test(fileInfo);
+    // Read the first eight bytes instead of spawning `file`, which is missing on Windows and
+    // costs a process per PATH candidate.
+    const header = Buffer.alloc(8);
+    const fd = openSync(fliskPath, "r");
+    let bytesRead: number;
+    try {
+      bytesRead = readSync(fd, header, 0, 8, 0);
+    } finally {
+      closeSync(fd);
+    }
+    if (bytesRead < 4) return false;
+    const magic = header.subarray(0, 4).toString("hex");
+    // ELF, and Mach-O thin in both endiannesses at 32 and 64 bits.
+    if (["7f454c46", "feedface", "feedfacf", "cefaedfe", "cffaedfe"].includes(magic)) return true;
+    // PE (Windows executables) start with "MZ".
+    if (header.subarray(0, 2).toString("latin1") === "MZ") return true;
+    // 0xcafebabe is both the Mach-O fat/universal magic and the Java class magic. A fat header
+    // stores a small architecture count in the next word; a class file stores its version there,
+    // and the major version is at least 45.
+    if (magic === "cafebabe") return bytesRead === 8 && header.readUInt32BE(4) < 45;
+    return false;
   } catch (err: unknown) {
-    logVerbose("Binary detection (file command) error", err);
+    logVerbose("Binary detection (magic number read) error", err);
     return false;
   }
 }
@@ -112,7 +134,8 @@ export function windowsNpmUpgradeMessage(
     : null;
 }
 
-/** The package manager whose global directory a path lives in, or null. Checks `.bun` before `node_modules`. */
+/** The package manager whose global directory a path lives in, or null. Checks `.bun` before 
+ode_modules`. */
 function packageManagerForPath(path: string): "npm" | "bun" | null {
   if (path.includes(".bun")) return "bun";
   if (path.includes("node_modules") || path.includes(".npm")) return "npm";
@@ -745,7 +768,8 @@ export async function getLatestVersion(options: { quiet?: boolean } = {}): Promi
  */
 function removeLegacyInstallation(manager: "npm" | "bun"): void {
   const command =
-    manager === "npm" ? `npm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
+    manager === "npm" ? 
+pm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
   try {
     execSync(command, { stdio: ["ignore", "ignore", "ignore"], timeout: 60000 });
   } catch {
@@ -773,7 +797,8 @@ export async function upgradeViaNpm(): Promise<boolean> {
     if (errorStderr) process.stderr.write(errorStderr);
 
     logVerbose("npm upgrade error", err);
-    spinner.fail(`npm upgrade failed: ${getErrorMessage(err)}`);
+    spinner.fail(
+pm upgrade failed: ${getErrorMessage(err)}`);
     console.log(chalk.yellow("\nTo retry manually, install the latest published npm release:"));
     console.log(chalk.cyan("   npm install -g @flisk-sh/flisk@latest"));
 
