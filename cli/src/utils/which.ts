@@ -4,15 +4,41 @@ import { existsSync } from "node:fs";
 import { delimiter, extname, join } from "node:path";
 import { isWindows, pathLookups } from "./platform.js";
 
+/**
+ * Paths `findOnPath` has found, keyed by command, PATH, PATHEXT and platform. Doctor and exec helpers ask
+ * for the same few names (`docker`, `tilt`, `bun`) many times per run, so a found program is scanned for
+ * once. A PATH change makes a new key. A hit is re-checked with one `existsSync` before it is returned, so
+ * a program uninstalled during the process is rescanned rather than returned as a stale path. Misses are
+ * not cached: `doctor --fix` installs a tool and then checks for it in the same process, so a cached miss
+ * would hide the install.
+ */
+const findOnPathCache = new Map<string, string>();
+
 export function findOnPath(
   command: string,
   pathEnv: string | undefined = process.env.PATH ?? process.env.Path ?? "",
   platform: NodeJS.Platform = process.platform,
 ): string | null {
+  const pathExt = process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM";
+  const key = [platform, pathEnv, pathExt, command].join("\0");
+  const cached = findOnPathCache.get(key);
+  if (cached !== undefined && existsSync(cached)) return cached;
+  findOnPathCache.delete(key);
+  const found = scanPath(command, pathEnv, platform, pathExt);
+  if (found !== null) findOnPathCache.set(key, found);
+  return found;
+}
+
+function scanPath(
+  command: string,
+  pathEnv: string,
+  platform: NodeJS.Platform,
+  pathExt: string,
+): string | null {
   const windows = platform === "win32";
   const names = pathLookups(command, windows);
   if (windows && !extname(command)) {
-    for (const extension of (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";")) {
+    for (const extension of pathExt.split(";")) {
       const suffix = extension.toLowerCase();
       if (suffix && !names.includes(`${command}${suffix}`)) names.push(`${command}${suffix}`);
     }
