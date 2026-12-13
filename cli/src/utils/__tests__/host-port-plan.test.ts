@@ -31,6 +31,22 @@ describe("host port allocation defaults", () => {
 });
 
 describe("createHostPortPlan", () => {
+  it("probes fresh candidates concurrently and still picks the first free port (#873)", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const isAvailable = async (port: number) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight -= 1;
+      // 80 and 8080 are busy; 8081 is the first free fallback.
+      return port !== 80 && port !== 8080;
+    };
+    const plan = await createHostPortPlan({ env: {}, isAvailable, database: false });
+    expect(plan.ingressHttp).toBe(8081);
+    expect(peak).toBeGreaterThan(1);
+  });
+
   it("throws FliskError with suggestions on invalid port or exhausted ranges", async () => {
     await expect(
       createHostPortPlan({ env: { FLISK_HTTP_PORT: "70000" }, isAvailable: async () => true }),
