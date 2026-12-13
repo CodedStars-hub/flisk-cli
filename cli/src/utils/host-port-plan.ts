@@ -47,6 +47,9 @@ const REQUESTED_PORTS = {
   ...REQUESTED_INGRESS_PORTS,
   postgres: DEFAULT_HOST_PORT_RANGES.postgres.start,
 } as const;
+// Fresh planning probes this many candidate ports at once. A batch costs one probe timeout
+// instead of one per port, and the first free port in candidate order still wins.
+const FRESH_PROBE_BATCH_SIZE = 8;
 // Tried before the fallback range so routed URLs need no port. Postgres keeps
 // its range, so it has no entry here.
 export const PREFERRED_HOST_PORTS: Partial<Record<keyof typeof REQUESTED_PORTS, number>> = {
@@ -152,35 +155,49 @@ export async function createHostPortPlan(options: HostPortPlanOptions = {}): Pro
 
     let chosen: number | undefined;
     let held: { port: number; owner: string } | undefined;
-    for (const port of candidates) {
-      if (reserved.has(port)) continue;
-      if (!explicit && explicitOwners.has(port)) continue;
-      const owner = options.heldPorts?.get(port);
-      if (owner !== undefined) {
-        held = held ?? { port, owner };
+    // Probe in small concurrent batches, but decide in candidate order so the first free port wins.
+    const needsProbe = (port: number) =>
+      !reserved.has(port) &&
+      (explicit || !explicitOwners.has(port)) &&
+      options.heldPorts?.has(port) !== true;
+    // The first candidate is probed alone, so a free preferred port is probed exactly as before.
+    for (let start = 0, size = 1; start < candidates.length && chosen === undefined; ) {
+      const batch = candidates.slice(start, start + size);
+      start += size;
+      size = FRESH_PROBE_BATCH_SIZE;
+      const free = await Promise.all(
+        batch.map((port) => (needsProbe(port) ? isAvailable(port) : Promise.resolve(false))),
+      );
+      for (const [index, port] of batch.entries()) {
+        if (reserved.has(port)) continue;
+        if (!explicit && explicitOwners.has(port)) continue;
+        const owner = options.heldPorts?.get(port);
+        if (owner !== undefined) {
+          held = held ?? { port, owner };
+          if (explicit) {
+            throw new FliskError(
+              `${ENV_KEYS[key]}=${port} is already in use by ${owner}. Choose a free host port and retry.`,
+              [
+                "Choose a different free host port or unset the environment variable to use fallback ranges",
+              ],
+              1,
+            );
+          }
+          continue;
+        }
+        if (free[index]) {
+          chosen = port;
+          break;
+        }
         if (explicit) {
           throw new FliskError(
-            `${ENV_KEYS[key]}=${port} is already in use by ${owner}. Choose a free host port and retry.`,
+            `${ENV_KEYS[key]}=${port} is already in use. Choose a free host port and retry.`,
             [
               "Choose a different free host port or unset the environment variable to use fallback ranges",
             ],
             1,
           );
         }
-        continue;
-      }
-      if (await isAvailable(port)) {
-        chosen = port;
-        break;
-      }
-      if (explicit) {
-        throw new FliskError(
-          `${ENV_KEYS[key]}=${port} is already in use. Choose a free host port and retry.`,
-          [
-            "Choose a different free host port or unset the environment variable to use fallback ranges",
-          ],
-          1,
-        );
       }
     }
     if (chosen === undefined) {
