@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { execFile, spawn } from "node:child_process";
-import { closeSync, openSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OUTPUT_WITHHELD, projectSecretValues, redactLogLines, redactProjectText, } from "./secret-redaction.js";
@@ -242,17 +242,29 @@ export async function upAndWait(argv, timeoutSeconds, deps, cwd) {
     child.once("error", (error) => {
         spawnError = error;
     });
+    // Keep raw bytes for mask-before-cut diagnostics, but only scan new lines while polling.
+    const chunks = [];
+    let offset = 0;
+    let pending = Buffer.alloc(0);
     const deadline = deps.now() + timeoutSeconds * 1000;
     for (;;) {
         if (spawnError)
             return { kind: "spawn-error", message: spawnError.message };
-        const log = deps.readLog(logFile);
-        const line = resultLine(log);
+        const chunk = deps.readLog(logFile, offset);
+        let line;
+        if (chunk.length) {
+            chunks.push(chunk);
+            offset += chunk.length;
+            // Keep an unfinished line as bytes: a write may stop inside a UTF-8 character.
+            const bytes = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+            pending = bytes.subarray(bytes.lastIndexOf(10) + 1);
+            line = resultLine(bytes.toString());
+        }
         if (line) {
-            child.unref();
             try {
                 const parsed = JSON.parse(line);
                 const failed = (parsed.errors?.length ?? 0) > 0 || parsed.data?.ok === false;
+                child.unref();
                 if (!failed) {
                     try {
                         rmSync(logFile, { force: true });
@@ -264,21 +276,25 @@ export async function upAndWait(argv, timeoutSeconds, deps, cwd) {
                 return { kind: failed ? "failed" : "ready", json: line };
             }
             catch {
-                return { kind: "failed", json: line };
+                // A complete result need not end in a newline, but partial JSON can still grow.
+                if (line !== pending.toString() || exited !== undefined || deps.now() >= deadline) {
+                    child.unref();
+                    return { kind: "failed", json: line };
+                }
             }
         }
         if (exited !== undefined) {
             return {
                 kind: "exited",
                 exitCode: exited,
-                logTail: logTailOf(log, cwd),
+                logTail: logTailOf(Buffer.concat(chunks).toString(), cwd),
             };
         }
         if (deps.now() >= deadline) {
             child.unref();
             return {
                 kind: "timeout",
-                logTail: logTailOf(log, cwd),
+                logTail: logTailOf(Buffer.concat(chunks).toString(), cwd),
                 logFile,
             };
         }
@@ -298,12 +314,23 @@ export const defaultUpWaitDeps = (invocation) => ({
         closeSync(fd);
         return child;
     },
-    readLog(logFile) {
+    readLog(logFile, offset) {
         try {
-            return readFileSync(logFile, "utf-8");
+            const fd = openSync(logFile, "r");
+            try {
+                const remaining = fstatSync(fd).size - offset;
+                if (remaining <= 0)
+                    return Buffer.alloc(0);
+                const buffer = Buffer.alloc(remaining);
+                const count = readSync(fd, buffer, 0, remaining, offset);
+                return buffer.subarray(0, count);
+            }
+            finally {
+                closeSync(fd);
+            }
         }
         catch {
-            return "";
+            return Buffer.alloc(0);
         }
     },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
