@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { cliInvocation } from "../../utils/cli-invocation.js";
 import { DEFAULT_MCP_CLI_TIMEOUT_MS } from "../../utils/container-restart.js";
 import type { McpToolResult } from "../server.js";
@@ -22,7 +22,15 @@ export interface FliskRun {
  * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
  */
 export function killProcessTree(child: ChildProcess): void {
-  if (child.pid !== undefined && process.platform !== "win32") {
+  if (child.pid !== undefined && process.platform === "win32") {
+    // Windows has no process groups: taskkill /T walks the child's descendants (docker, tilt) and /F forces them down.
+    try {
+      execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {});
+      return;
+    } catch {
+      // taskkill is unavailable; fall back to signalling the direct child below.
+    }
+  } else if (child.pid !== undefined) {
     try {
       process.kill(-child.pid, "SIGTERM");
       return;
