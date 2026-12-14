@@ -141,7 +141,7 @@ export async function createHostPortPlan(options: HostPortPlanOptions = {}): Pro
     reasons.ingressHttps = GATEWAY_DISABLED_REASON;
   }
 
-  for (const key of keys) {
+  const plannedKeys = keys.map((key) => {
     const override = explicitPorts.get(key);
     const explicit = override !== undefined;
     const range = options.ranges?.[key] ?? DEFAULT_HOST_PORT_RANGES[key];
@@ -152,7 +152,29 @@ export async function createHostPortPlan(options: HostPortPlanOptions = {}): Pro
           ...(preferred === undefined ? [] : [preferred]),
           ...Array.from({ length: range.end - range.start + 1 }, (_, index) => range.start + index),
         ];
+    return { key, override, explicit, range, candidates };
+  });
 
+  // Each key's first candidate is probed now, so the keys' first probes overlap instead of running one key after another.
+  // Every probe is memoized per port, and the decisions below still run in key order, so results are unchanged.
+  const probes = new Map<number, Promise<boolean>>();
+  const probe = (port: number): Promise<boolean> => {
+    let pending = probes.get(port);
+    if (pending === undefined) {
+      pending = isAvailable(port);
+      pending.catch(() => undefined);
+      probes.set(port, pending);
+    }
+    return pending;
+  };
+  const probeNeeded = (port: number, explicit: boolean) =>
+    (explicit || !explicitOwners.has(port)) && options.heldPorts?.has(port) !== true;
+  for (const planned of plannedKeys) {
+    const first = planned.candidates[0];
+    if (first !== undefined && probeNeeded(first, planned.explicit)) probe(first);
+  }
+
+  for (const { key, explicit, range, candidates } of plannedKeys) {
     let chosen: number | undefined;
     let held: { port: number; owner: string } | undefined;
     // Probe in small concurrent batches, but decide in candidate order so the first free port wins.
@@ -166,7 +188,7 @@ export async function createHostPortPlan(options: HostPortPlanOptions = {}): Pro
       start += size;
       size = FRESH_PROBE_BATCH_SIZE;
       const free = await Promise.all(
-        batch.map((port) => (needsProbe(port) ? isAvailable(port) : Promise.resolve(false))),
+        batch.map((port) => (needsProbe(port) ? probe(port) : Promise.resolve(false))),
       );
       for (const [index, port] of batch.entries()) {
         if (reserved.has(port)) continue;
