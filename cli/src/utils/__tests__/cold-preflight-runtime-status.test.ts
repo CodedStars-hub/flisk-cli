@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 // #861: the machine preflight already runs `docker ps`; it reports that result so `up` does not ask Docker again.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const probes = vi.hoisted(() => ({
@@ -33,7 +36,7 @@ vi.mock("../tilt.js", async (importOriginal) => ({
   isTiltAvailable: probes.isTiltAvailable,
 }));
 
-import { createTempProject } from "../../test-support/index.js";
+import { createTempProject, runFlisk } from "../../test-support/index.js";
 import { assertMachineReadyOrExit } from "../cold-preflight.js";
 import { withTiltCheck } from "../errors.js";
 
@@ -94,5 +97,53 @@ describe("withTiltCheck with the preflight's Docker status", () => {
 
     await withTiltCheck(async () => "done");
     expect(probes.getContainerRuntimeStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Runs `flisk up` as a subprocess with logging docker and tilt shims first on PATH, so the probe counts are observable.
+describe("flisk up probe counts through the entry point", () => {
+  it("runs the docker ps and tilt version probes once each", () => {
+    const root = createTempProject({
+      resources: {
+        "app/api": { appType: "backend", stack: "app", schemaVersion: 1, port: 3000 },
+      },
+    });
+    const shimDir = mkdtempSync(join(tmpdir(), "flisk-probe-shim-"));
+    const log = join(shimDir, "calls.log");
+    try {
+      const shims: Record<string, string> = {
+        docker: `case "$1 $2 $3" in
+  "compose version --short") echo "2.29.0" ;;
+  "compose version "*) echo "Docker Compose version v2.29.0" ;;
+  "--version "*) echo "Docker version 27.0.0, build stub" ;;
+  "version --format "*) echo "27.0.0" ;;
+  "info "*|"ps "*) echo "stub" ;;
+esac
+exit 0
+`,
+        tilt: `[ "$1" = "version" ] && echo "v0.37.8, built 2025-01-01"
+exit 0
+`,
+      };
+      for (const [name, body] of Object.entries(shims)) {
+        const file = join(shimDir, name);
+        writeFileSync(file, `#!/bin/sh\necho "${name} $*" >> "${log}"\n${body}`);
+        chmodSync(file, 0o755);
+      }
+      const result = runFlisk(["up"], {
+        cwd: root,
+        timeout: 120_000,
+        env: { PATH: `${shimDir}${delimiter}${process.env.PATH ?? ""}` },
+      });
+      const calls = existsSync(log) ? readFileSync(log, "utf-8").split("\n").filter(Boolean) : [];
+      const count = (prefix: string): number =>
+        calls.filter((call) => call.startsWith(prefix)).length;
+      // The preflight's own `docker ps` answers for the Tilt check, and `tilt version` runs once.
+      expect(count("docker ps ")).toBe(1);
+      expect(count("tilt version")).toBe(1);
+      expect(result.stderr).not.toContain("Failed to start Flisk");
+    } finally {
+      rmSync(shimDir, { recursive: true, force: true });
+    }
   });
 });
