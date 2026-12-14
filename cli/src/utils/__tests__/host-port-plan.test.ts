@@ -47,6 +47,21 @@ describe("createHostPortPlan", () => {
     expect(peak).toBeGreaterThan(1);
   });
 
+  it("starts the first probe of every key before deciding any of them (#873)", async () => {
+    const started: number[] = [];
+    const isAvailable = async (port: number) => {
+      started.push(port);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return true;
+    };
+    const plan = await createHostPortPlan({ env: {}, isAvailable });
+    expect(plan.ingressHttp).toBe(80);
+    expect(plan.ingressHttps).toBe(443);
+    expect(plan.postgres).toBe(15432);
+    // All three first candidates are in flight before the first probe resolves.
+    expect(started.slice(0, 3).sort((a, b) => a - b)).toEqual([80, 443, 15432]);
+  });
+
   it("throws FliskError with suggestions on invalid port or exhausted ranges", async () => {
     await expect(
       createHostPortPlan({ env: { FLISK_HTTP_PORT: "70000" }, isAvailable: async () => true }),
