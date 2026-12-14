@@ -189,7 +189,20 @@ export function detectInstallationForPath(fliskPath) {
 }
 /** @internal Exported for unit tests only; not part of the package API. */
 export function detectAllInstallations() {
-    const candidates = findAllOnPath(executableName()).map(detectInstallationForPath);
+    // Collapse PATH aliases that resolve to the same file before classifying, so each binary is read once.
+    const seenRealPaths = new Set();
+    const pathCandidates = findAllOnPath(executableName()).filter((candidate) => {
+        let key = candidate;
+        try {
+            key = realpathSync(candidate);
+        }
+        catch { }
+        if (seenRealPaths.has(key))
+            return false;
+        seenRealPaths.add(key);
+        return true;
+    });
+    const candidates = pathCandidates.map(detectInstallationForPath);
     const current = detectInstallation();
     if (current.method !== "unknown")
         candidates.unshift(current);

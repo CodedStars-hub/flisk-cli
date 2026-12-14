@@ -490,4 +490,24 @@ describe("detectAllInstallations", () => {
     const all = upgrade.detectAllInstallations();
     expect(Array.isArray(all)).toBe(true);
   });
+
+  it("classifies a binary once when two PATH aliases resolve to it", () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    m.findOnPathMock.mockReturnValue(null);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-alias-test-"));
+    try {
+      const real = join(dir, "flisk-real");
+      writeFileSync(real, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const alias = join(dir, "flisk-alias");
+      symlinkSync(real, alias);
+      m.findAllOnPathMock.mockReturnValueOnce([real, alias]);
+
+      const all = upgrade.detectAllInstallations();
+      const aliased = all.filter((install) => install.path === realpathSync(real));
+      expect(aliased).toHaveLength(1);
+      expect(aliased[0]?.method).toBe("binary");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

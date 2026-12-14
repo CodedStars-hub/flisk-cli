@@ -134,8 +134,7 @@ export function windowsNpmUpgradeMessage(
     : null;
 }
 
-/** The package manager whose global directory a path lives in, or null. Checks `.bun` before 
-ode_modules`. */
+/** The package manager whose global directory a path lives in, or null. Checks `.bun` before `node_modules`. */
 function packageManagerForPath(path: string): "npm" | "bun" | null {
   if (path.includes(".bun")) return "bun";
   if (path.includes("node_modules") || path.includes(".npm")) return "npm";
@@ -220,7 +219,18 @@ export function detectInstallationForPath(fliskPath: string): InstallInfo {
 
 /** @internal Exported for unit tests only; not part of the package API. */
 export function detectAllInstallations(): InstallInfo[] {
-  const candidates = findAllOnPath(executableName()).map(detectInstallationForPath);
+  // Collapse PATH aliases that resolve to the same file before classifying, so each binary is read once.
+  const seenRealPaths = new Set<string>();
+  const pathCandidates = findAllOnPath(executableName()).filter((candidate) => {
+    let key = candidate;
+    try {
+      key = realpathSync(candidate);
+    } catch {}
+    if (seenRealPaths.has(key)) return false;
+    seenRealPaths.add(key);
+    return true;
+  });
+  const candidates = pathCandidates.map(detectInstallationForPath);
   const current = detectInstallation();
   if (current.method !== "unknown") candidates.unshift(current);
   const unique = new Map<string, InstallInfo>();
@@ -768,8 +778,7 @@ export async function getLatestVersion(options: { quiet?: boolean } = {}): Promi
  */
 function removeLegacyInstallation(manager: "npm" | "bun"): void {
   const command =
-    manager === "npm" ? 
-pm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
+    manager === "npm" ? `npm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
   try {
     execSync(command, { stdio: ["ignore", "ignore", "ignore"], timeout: 60000 });
   } catch {
@@ -797,8 +806,7 @@ export async function upgradeViaNpm(): Promise<boolean> {
     if (errorStderr) process.stderr.write(errorStderr);
 
     logVerbose("npm upgrade error", err);
-    spinner.fail(
-pm upgrade failed: ${getErrorMessage(err)}`);
+    spinner.fail(`npm upgrade failed: ${getErrorMessage(err)}`);
     console.log(chalk.yellow("\nTo retry manually, install the latest published npm release:"));
     console.log(chalk.cyan("   npm install -g @flisk-sh/flisk@latest"));
 
