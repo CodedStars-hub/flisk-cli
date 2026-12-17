@@ -118,8 +118,82 @@ describe("parseEnv Compose-compatible parsing", () => {
     ]);
   });
 
-  it("returns an unterminated quoted value verbatim", () => {
-    expect(envValidator.parseEnv('VALUE="unterminated').get("VALUE")).toBe('"unterminated');
+  it.each([
+    {
+      name: "multiline double-quoted value",
+      content: 'PRIVATE_KEY="-----BEGIN KEY-----\nAAAA\n-----END KEY-----"\nAFTER=kept\n',
+      expected: [
+        ["PRIVATE_KEY", "-----BEGIN KEY-----\nAAAA\n-----END KEY-----"],
+        ["AFTER", "kept"],
+      ],
+    },
+    {
+      name: "multiline single-quoted value with a blank line",
+      content: "CERT='line one\n\nline three'\nAFTER=kept\n",
+      expected: [
+        ["CERT", "line one\n\nline three"],
+        ["AFTER", "kept"],
+      ],
+    },
+    {
+      name: "hash inside and after values",
+      content: "A=\"x # y\" # comment\nB='x # y' # comment\nC=x # comment\nD=x#y\n",
+      expected: [
+        ["A", "x # y"],
+        ["B", "x # y"],
+        ["C", "x"],
+        ["D", "x#y"],
+      ],
+    },
+    {
+      name: "export prefix on a multiline value",
+      content: 'export TOKEN="one\ntwo"\n',
+      expected: [["TOKEN", "one\ntwo"]],
+    },
+    {
+      name: "equals signs in values",
+      content: 'A="x=y=z"\nB=x=y\n',
+      expected: [
+        ["A", "x=y=z"],
+        ["B", "x=y"],
+      ],
+    },
+    {
+      name: "dollar signs stay literal unless escaped in double quotes",
+      content: 'A="$HOME and ${HOME}"\nB="cost \\$5"\nC=$HOME\n',
+      expected: [
+        ["A", "$HOME and ${HOME}"],
+        ["B", "cost $5"],
+        ["C", "$HOME"],
+      ],
+    },
+    {
+      name: "escaped quote does not close a multiline value",
+      content: 'A="one \\"still inside\ntwo" # comment\nB=kept\n',
+      expected: [
+        ["A", 'one "still inside\ntwo'],
+        ["B", "kept"],
+      ],
+    },
+    {
+      name: "CRLF multiline value",
+      content: 'A="one\r\ntwo"\r\nB=kept\r\n',
+      expected: [
+        ["A", "one\ntwo"],
+        ["B", "kept"],
+      ],
+    },
+  ])("parses $name", ({ content, expected }) => {
+    expect([...envValidator.parseEnv(content)]).toEqual(expected);
+  });
+
+  it("reports an unterminated quoted value with its source and line", () => {
+    expect(() =>
+      envValidator.parseEnv('A=1\nVALUE="unterminated\nstill open\n', { source: "custom.env" }),
+    ).toThrow(/Unterminated quoted value for VALUE in custom\.env at line 2/);
+    expect(() => envValidator.parseEnv("VALUE='unterminated")).toThrow(
+      /Unterminated quoted value for VALUE in \.env at line 1/,
+    );
   });
 
   it("decodes the specified double-quoted escapes", () => {
