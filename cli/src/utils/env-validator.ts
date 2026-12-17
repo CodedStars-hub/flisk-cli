@@ -120,7 +120,7 @@ function generatedValue(name: string, password: string, projectRoot?: string): s
 }
 
 function parseEnvValue(raw: string): string {
-  const value = raw.trim();
+  const value = raw.trimStart();
   const quote = value[0];
 
   if (quote === '"' || quote === "'") {
@@ -203,7 +203,7 @@ export function parseEnv(content: string, options: { source?: string } = {}): Ma
   const normalized = content.startsWith("\uFEFF") ? content.slice(1) : content;
   const lines = normalized.split(/\r?\n/);
   for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index].trim();
+    const line = lines[index].trimStart();
     if (!line || line.startsWith("#")) continue;
     const assignment = line.replace(/^export[ \t]+/, "");
     const equals = assignment.indexOf("=");
