@@ -183,6 +183,15 @@ describe("parseEnv Compose-compatible parsing", () => {
         ["B", "kept"],
       ],
     },
+    {
+      name: "trailing whitespace on the first line of a multiline value",
+      content: "A=\"first   \nsecond\"\nB='one\t \ntwo'\nAFTER=kept\n",
+      expected: [
+        ["A", "first   \nsecond"],
+        ["B", "one\t \ntwo"],
+        ["AFTER", "kept"],
+      ],
+    },
   ])("parses $name", ({ content, expected }) => {
     expect([...envValidator.parseEnv(content)]).toEqual(expected);
   });
