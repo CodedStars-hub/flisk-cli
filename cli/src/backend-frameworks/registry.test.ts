@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { getCustomAgentIndexTemplate } from "../agent-runtimes/custom-index-template.js";
 import { resolveAgentRuntime } from "../agent-runtimes/registry.js";
 import {
   getBackendIndexTemplate,
@@ -16,6 +17,7 @@ import {
   DRIZZLE_CONFIG_TEMPLATE,
   DRIZZLE_DB_TEMPLATE,
   DRIZZLE_SCHEMA_TEMPLATE,
+  RESOURCE_BIOME_CONFIG,
 } from "../commands/resource.js";
 import { getBackendTestTemplate } from "../generator/resource-templates.js";
 import { FliskError } from "../utils/errors.js";
@@ -272,12 +274,31 @@ console.log('a' + 'b');
       const cases: Array<{
         id: string;
         index: string;
+        test?: string;
+        biomeConfig?: object;
         extraFiles?: Array<[string, string]>;
       }> = [
         ...Object.entries(BACKEND_FRAMEWORKS).map(([id, provider]) => ({
           id,
           index: provider.createIndex("sample-api"),
         })),
+        {
+          // mcp and agent resources get the shared resource biome config, not the backend one (#1005).
+          id: "mcp",
+          index: mcpBackendProvider.createIndex("sample-mcp"),
+          test: mcpBackendProvider.createTest?.("sample-mcp"),
+          biomeConfig: RESOURCE_BIOME_CONFIG,
+        },
+        {
+          id: "agent-files",
+          index: getCustomAgentIndexTemplate("sample-agent", "files"),
+          biomeConfig: RESOURCE_BIOME_CONFIG,
+        },
+        {
+          id: "agent-postgres",
+          index: getCustomAgentIndexTemplate("sample-agent", "postgres"),
+          biomeConfig: RESOURCE_BIOME_CONFIG,
+        },
         {
           id: "hono-drizzle",
           index: getDrizzleBackendIndexTemplate("sample-api"),
@@ -288,19 +309,19 @@ console.log('a' + 'b');
           ] as Array<[string, string]>,
         },
       ];
-      for (const { id, index, extraFiles } of cases) {
+      for (const { id, index, test, biomeConfig, extraFiles } of cases) {
         const appDir = join(scratch, id);
         mkdirSync(join(appDir, "src"), { recursive: true });
         mkdirSync(join(appDir, "tests"), { recursive: true });
         mkdirSync(join(appDir, "dist"), { recursive: true });
         writeFileSync(
           join(appDir, "biome.json"),
-          `${JSON.stringify(BACKEND_BIOME_CONFIG, null, 2)}\n`,
+          `${JSON.stringify(biomeConfig ?? BACKEND_BIOME_CONFIG, null, 2)}\n`,
         );
         writeFileSync(join(appDir, "src/index.ts"), index);
         writeFileSync(
           join(appDir, "tests/sample-api.test.ts"),
-          getBackendTestTemplate("sample-api"),
+          test ?? getBackendTestTemplate("sample-api"),
         );
         for (const [filename, content] of extraFiles ?? []) {
           const target = join(appDir, filename);

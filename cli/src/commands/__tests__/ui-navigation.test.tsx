@@ -735,7 +735,9 @@ it("covers files and config tabs, filter/mouse/tooltip toggles, and error recove
 
     await send("\r");
     expect(cleanOutput()).toContain("Service: api");
-    expect(cleanOutput()).toMatch(/(?:▶|\[\+\]) api/);
+    expect(cleanOutput()).toMatch(/(?:▼|\[-\]) api/);
+    expect(cleanOutput()).toContain("Dockerfile");
+    expect(cleanOutput()).toContain("(128 B)");
 
     await send("\r");
     expect(cleanOutput()).toContain("Selected file: Dockerfile (docker)");

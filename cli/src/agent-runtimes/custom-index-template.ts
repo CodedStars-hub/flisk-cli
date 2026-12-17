@@ -11,8 +11,8 @@ import { portFromEnv } from "../utils/generated-port.js";
  */
 /** Head of the files-durability template: imports, contract, state dir. */
 function filesHead(portLine: string): string {
-  return `import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
+  return `import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 // Contract with Flisk (see docs/agents/ai-agents.md):
@@ -360,7 +360,7 @@ class PayloadTooLargeError extends Error {
   }
 }
 
-async function readJson(req: IncomingMessage): Promise<any> {
+async function readJson(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
   for await (const chunk of req) {
@@ -416,7 +416,7 @@ function serverTurnSection(name: string): string {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
         return sendJson(res, 400, { error: 'x-session-id header is required (1-128 letters, digits, - or _)' });
       }
-      let body: any;
+      let body: unknown;
       try {
         body = await readJson(req);
       } catch (error) {
@@ -435,10 +435,11 @@ function serverTurnSection(name: string): string {
         return sendJson(res, 400, { error: 'invalid_json' });
       }
       // Only "input" is read: answer 400 instead of running a turn on an empty prompt when a client sends another field.
-      if (typeof body.input !== 'string' || body.input.length === 0) {
+      const inputValue = (body as { input?: unknown }).input;
+      if (typeof inputValue !== 'string' || inputValue.length === 0) {
         return sendJson(res, 400, { error: 'input_required', hint: 'send {"input": "..."}' });
       }
-      const input: string = body.input;
+      const input: string = inputValue;
       // Queue the turn operation per-session to serialize activeTurns updates and prevent race conditions
       return await queueSessionOperation(sessionId, async () => {
         activeTurns.set(sessionId, (activeTurns.get(sessionId) ?? 0) + 1);

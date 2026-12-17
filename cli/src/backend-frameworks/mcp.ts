@@ -212,8 +212,8 @@ if (isEntryPoint()) {
  * client does (initialize, tools/list, prompts/list, one tools/call), then checks the 405 on GET /mcp and the icon.
  */
 export function getMcpTestTemplate(name: string) {
-  return `import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+  return `import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import type { AddressInfo } from 'node:net';
 import { httpServer } from '../src/index';
 
 let baseUrl = '';

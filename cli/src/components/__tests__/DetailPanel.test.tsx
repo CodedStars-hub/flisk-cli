@@ -324,4 +324,76 @@ describe("DetailPanel", () => {
       expect(output).not.toContain("Press [Esc] to close");
     });
   });
+
+  describe("with long service and stack names", () => {
+    const longServiceName = "customer-notifications-webhook-worker";
+    const longStackName = "customer-engagement-platform-services";
+
+    it.each([
+      ["Unicode", UNICODE_ENVIRONMENT],
+      ["ASCII", ASCII_ENVIRONMENT],
+    ] as const)(
+      "keeps long service titles and field labels intact on single lines (%s)",
+      async (_label, environment) => {
+        const isAscii = environment === ASCII_ENVIRONMENT;
+        const output = await renderPanel(
+          {
+            stack: null,
+            service: makeService({ name: longServiceName, stack: longStackName }),
+            stackMetadata: null,
+            visible: true,
+          },
+          { environment },
+        );
+        const lines = output.split(/\r?\n/).filter((line) => line.length > 0);
+        expect(lines.every((line) => Array.from(line).length <= 40)).toBe(true);
+
+        const titleLines = lines.filter((line) => line.includes("CUSTOMER-"));
+        expect(titleLines).toHaveLength(1);
+        expect(titleLines[0]).toMatch(isAscii ? /--- .+ ---/ : /\u250C\u2500 .+ \u2500\u2510/);
+
+        expect(output).toContain("Name: customer-");
+        expect(output).toContain("Stack: customer-");
+        expect(output).not.toContain("Name:customer-");
+        expect(output).not.toContain("Stackcustomer-");
+
+        if (isAscii) {
+          expect([...output].every((ch) => ch === "\n" || (ch >= " " && ch <= "~"))).toBe(true);
+        }
+      },
+    );
+
+    it.each([
+      ["Unicode", UNICODE_ENVIRONMENT],
+      ["ASCII", ASCII_ENVIRONMENT],
+    ] as const)(
+      "keeps long stack titles and resource tree rows intact on single lines (%s)",
+      async (_label, environment) => {
+        const isAscii = environment === ASCII_ENVIRONMENT;
+        const longSvc = makeService({ name: longServiceName, stack: longStackName });
+        const output = await renderPanel(
+          {
+            stack: { name: longStackName, resources: [longSvc], resourceCount: 1 },
+            service: null,
+            stackMetadata: makeStackMetadata({ name: longStackName, resourceCount: 1 }),
+            visible: true,
+          },
+          { environment },
+        );
+        const lines = output.split(/\r?\n/).filter((line) => line.length > 0);
+        expect(lines.every((line) => Array.from(line).length <= 40)).toBe(true);
+
+        const titleLines = lines.filter((line) => line.includes("CUSTOMER-"));
+        expect(titleLines).toHaveLength(1);
+        expect(titleLines[0]).toMatch(isAscii ? /--- .+ ---/ : /\u250C\u2500 .+ \u2500\u2510/);
+
+        const branchPrefix = isAscii ? "L- customer-" : "\u2514\u2500 customer-";
+        expect(output).toContain(branchPrefix);
+
+        if (isAscii) {
+          expect([...output].every((ch) => ch === "\n" || (ch >= " " && ch <= "~"))).toBe(true);
+        }
+      },
+    );
+  });
 });

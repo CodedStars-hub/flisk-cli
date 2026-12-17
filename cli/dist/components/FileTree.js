@@ -2,7 +2,6 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { Box, Text } from "ink";
-import { useState } from "react";
 import { formatBytes } from "../utils/formatting.js";
 import { useTUITheme } from "./ui-theme.js";
 const FILE_ICONS = {
@@ -27,22 +26,35 @@ export function expandMarker(ascii, isExpanded) {
         return isExpanded ? "[-]" : "[+]";
     return isExpanded ? "\u25BC" : "\u25B6";
 }
-// biome-ignore lint/correctness/noUnusedFunctionParameters: reserved callback prop kept in the component API
-export const FileTree = ({ nodes, onSelect, selectedPath }) => {
+/** Collect directory paths that contain a descendant matching `targetPath`. */
+function collectAncestorPaths(nodes, targetPath, ancestors) {
+    let found = false;
+    for (const node of nodes) {
+        if (node.path === targetPath) {
+            found = true;
+        }
+        if (node.type === "directory" && node.children?.length) {
+            if (collectAncestorPaths(node.children, targetPath, ancestors)) {
+                ancestors.add(node.path);
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+/** Return the set of ancestor directory paths that must be expanded to reveal `targetPath`. */
+export function findAncestorDirectoryPaths(nodes, targetPath) {
+    const ancestors = new Set();
+    if (targetPath) {
+        collectAncestorPaths(nodes, targetPath, ancestors);
+    }
+    return ancestors;
+}
+export const FileTree = ({ nodes, selectedPath, defaultExpanded = false, }) => {
     const theme = useTUITheme();
-    const [expandedNodes, setExpandedNodes] = useState(new Set());
-    const _toggleNode = (path) => {
-        const newExpanded = new Set(expandedNodes);
-        if (newExpanded.has(path)) {
-            newExpanded.delete(path);
-        }
-        else {
-            newExpanded.add(path);
-        }
-        setExpandedNodes(newExpanded);
-    };
+    const expandedAncestors = findAncestorDirectoryPaths(nodes, selectedPath);
     const renderNode = (node, depth = 0) => {
-        const isExpanded = expandedNodes.has(node.path);
+        const isExpanded = defaultExpanded || expandedAncestors.has(node.path);
         const isSelected = selectedPath === node.path;
         const indent = "  ".repeat(depth);
         if (node.type === "directory") {
