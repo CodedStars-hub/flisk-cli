@@ -51,6 +51,21 @@ export declare function getTUIStatusColor(theme: TUITheme, color: string | undef
 export declare function getTUIStatusIcon(theme: TUITheme, icon: string, color: string | undefined): string;
 /** Return a tab section heading suited to the active terminal character set. */
 export declare function sectionTitle(theme: TUITheme, title: string): string;
+export interface TuiTextSegment {
+    text: string;
+    color?: TUIColor;
+    bold?: boolean;
+}
+/**
+ * Fit single-line TUI text within `maxWidth` columns without emitting Unicode
+ * ellipsis (`…`) when ASCII mode is active.
+ */
+export declare function fitTuiText(text: string, maxWidth: number, ascii: boolean): string;
+/**
+ * Fit a styled multi-segment single-line TUI row within `maxWidth` columns,
+ * preserving per-segment color/bold styling and avoiding Unicode ellipsis in ASCII mode.
+ */
+export declare function fitTuiSegments(segments: readonly TuiTextSegment[], maxWidth: number, ascii: boolean): TuiTextSegment[];
 export declare const TUIThemeContext: import("react").Context<TUITheme>;
 /** Read the theme provided to the current TUI subtree. */
 export declare function useTUITheme(): TUITheme;
