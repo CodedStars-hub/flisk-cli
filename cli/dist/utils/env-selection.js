@@ -109,7 +109,7 @@ export function readEnvFileValues(path) {
     catch (error) {
         throw new EnvFileError("ENV_FILE_INVALID", `Could not read env file ${path}: ${error instanceof Error ? error.message : String(error)}`, ["Check the permissions of the env file"]);
     }
-    return parseEnv(content);
+    return parseEnv(content, { source: path });
 }
 /** The platform keys the file is missing, so the run would start without them. */
 export function missingRequiredEnvKeys(values) {
