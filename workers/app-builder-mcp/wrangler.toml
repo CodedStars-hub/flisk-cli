@@ -10,6 +10,11 @@ routes = [
   { pattern = "mcp.flisk.sh", custom_domain = true },
 ]
 
+# The answers to a Claude session's two opening questions, as files (see test/mcp-lists.test.js). Cloudflare serves files without
+# running the Worker, so they do not use the free plan's daily requests. A redirect rule on the zone sends clients there.
+[assets]
+directory = "./public"
+
 [vars]
 # Per caller IP, counted in the Cache API (approximate per data center), like the demo worker. See src/limits.js.
 MAX_CALLS_PER_IP_MINUTE = "30"
