@@ -85,7 +85,7 @@ function generatedValue(name, password, projectRoot) {
     return REQUIRED_ENV_VARS.find((v) => v.name === name)?.default ?? "";
 }
 function parseEnvValue(raw) {
-    const value = raw.trim();
+    const value = raw.trimStart();
     const quote = value[0];
     if (quote === '"' || quote === "'") {
         let escaped = false;
@@ -163,7 +163,7 @@ export function parseEnv(content, options = {}) {
     const normalized = content.startsWith("\uFEFF") ? content.slice(1) : content;
     const lines = normalized.split(/\r?\n/);
     for (let index = 0; index < lines.length; index += 1) {
-        const line = lines[index].trim();
+        const line = lines[index].trimStart();
         if (!line || line.startsWith("#"))
             continue;
         const assignment = line.replace(/^export[ \t]+/, "");
