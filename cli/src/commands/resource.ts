@@ -1050,6 +1050,11 @@ export function createResourceTestTsconfig(hasOwnTsconfig = false): ResourceTsco
       declarationMap: false,
       sourceMap: false,
       rootDir: ".",
+      // The scaffolded tests import `bun:test`. A backend tsconfig lists only "node" and a
+      // frontend lists nothing, and TypeScript 7 does not auto-include @types, so without
+      // this the typecheck script fails on an untouched scaffold with TS2307 (#1004).
+      // "node" stays because the tests and the generated Vite config use Node globals.
+      types: ["node", "bun"],
       ...(hasOwnTsconfig ? { incremental: false } : {}),
     },
     include: [
