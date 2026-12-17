@@ -59,7 +59,7 @@ describe("TUI prop types", () => {
       width: 40,
     };
     const table: ResourceTableProps = { resources: [], maxWidth: 80 };
-    const tree: FileTreeProps = { nodes: [] };
+    const tree: FileTreeProps = { nodes: [], defaultExpanded: true };
     const loading: LoadingScreenProps = { message: "loading", animated: false };
     const error: ErrorScreenProps = { error: "boom", onRetry: () => {} };
     const help: HelpPanelProps = { onClose: () => {}, activeTab: "overview" };

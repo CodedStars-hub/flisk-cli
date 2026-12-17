@@ -15,7 +15,7 @@ function loadReadJson(source: string) {
   const js = source
     .slice(start, end + 2)
     .replace(
-      "async function readJson(req: IncomingMessage): Promise<any> {",
+      "async function readJson(req: IncomingMessage): Promise<unknown> {",
       "async function readJson(req) {",
     )
     .replace("const chunks: Buffer[] = [];", "const chunks = [];")
