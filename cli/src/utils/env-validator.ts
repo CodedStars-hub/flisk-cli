@@ -161,19 +161,74 @@ function parseEnvValue(raw: string): string {
   return (commentIndex === -1 ? raw : raw.slice(0, commentIndex)).trim();
 }
 
-/** Parses the Compose-compatible subset used by Flisk for project environment files. */
-export function parseEnv(content: string): Map<string, string> {
+/** The name one physical line assigns, or undefined when the line is not an assignment. */
+function envAssignmentName(line: string): string | undefined {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith("#")) return undefined;
+  const assignment = trimmed.replace(/^export[ \t]+/, "");
+  const equals = assignment.indexOf("=");
+  if (equals <= 0) return undefined;
+  const name = assignment.slice(0, equals).trim();
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : undefined;
+}
+
+/** True when a quoted raw value has its closing quote, honouring backslash escapes. */
+function hasClosingQuote(raw: string, quote: string): boolean {
+  let escaped = false;
+  for (let index = 1; index < raw.length; index += 1) {
+    const char = raw[index];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (char === quote) return true;
+  }
+  return false;
+}
+
+/**
+ * Parses the Compose-compatible subset used by Flisk for project environment files. A quoted
+ * value may span physical lines (a PEM key, a certificate, pretty-printed JSON), so `flisk run`
+ * and the local-process `flisk up` path, which both read through here, hand a child process the
+ * same value Compose gives the container.
+ *
+ * @throws FliskError when a quoted value is never closed, naming the source and the line it starts on
+ */
+export function parseEnv(content: string, options: { source?: string } = {}): Map<string, string> {
   const result = new Map<string, string>();
   const normalized = content.startsWith("\uFEFF") ? content.slice(1) : content;
-  for (const rawLine of normalized.split(/\r?\n/)) {
-    const line = rawLine.trim();
+  const lines = normalized.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index].trim();
     if (!line || line.startsWith("#")) continue;
-    const assignment = line.startsWith("export ") ? line.slice("export ".length).trim() : line;
+    const assignment = line.replace(/^export[ \t]+/, "");
     const equals = assignment.indexOf("=");
     if (equals <= 0) continue;
     const name = assignment.slice(0, equals).trim();
+    let rawValue = assignment.slice(equals + 1);
+    const quote = rawValue.trimStart()[0];
+    if (quote === '"' || quote === "'") {
+      const startLine = index + 1;
+      while (!hasClosingQuote(rawValue.trimStart(), quote)) {
+        index += 1;
+        if (index >= lines.length) {
+          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+            throw new FliskError(
+              `Unterminated quoted value for ${name} in ${options.source ?? ".env"} at line ${startLine}`,
+              [`Close the ${quote} quote on the ${name} value, or remove it`],
+            );
+          }
+          break;
+        }
+        rawValue += `\n${lines[index]}`;
+      }
+    }
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
-    result.set(name, parseEnvValue(assignment.slice(equals + 1)));
+    result.set(name, parseEnvValue(rawValue));
   }
   return result;
 }
@@ -239,7 +294,7 @@ export function validateEnvFile(
     };
   }
 
-  const env = parseEnv(readFileSync(envPath, "utf-8"));
+  const env = parseEnv(readFileSync(envPath, "utf-8"), { source: envPath });
 
   for (const envVar of keysFor(options)) {
     if (envVar.required && !env.has(envVar.name)) {
@@ -270,8 +325,7 @@ export function validateEnvFile(
  * The caller only uses this for assignments whose parsed value is empty or whitespace.
  */
 function replaceEmptyEnvValue(line: string, name: string, value: string): string {
-  const parsed = parseEnv(line);
-  if (!parsed.has(name)) return line;
+  if (envAssignmentName(line) !== name) return line;
 
   const equalsIndex = line.indexOf("=");
   if (equalsIndex < 0) return line;
@@ -296,7 +350,7 @@ export function completeEnvFile(projectRoot: string, options?: EnvKeyOptions): s
   }
 
   const existing = readFileSync(envPath, "utf-8");
-  const env = parseEnv(existing);
+  const env = parseEnv(existing, { source: envPath });
   const toComplete = keysFor(options).filter((v) => {
     if (!v.complete) return false;
     if (!env.has(v.name)) return true;
@@ -315,7 +369,7 @@ export function completeEnvFile(projectRoot: string, options?: EnvKeyOptions): s
   for (const envVar of toRepair) {
     let lineIndex = -1;
     for (let index = 0; index < lines.length; index += 2) {
-      if (parseEnv(lines[index]).has(envVar.name)) lineIndex = index;
+      if (envAssignmentName(lines[index]) === envVar.name) lineIndex = index;
     }
     if (lineIndex < 0) {
       throw new FliskError(`Could not locate empty .env assignment for ${envVar.name}`, [
@@ -366,14 +420,14 @@ export function scopeCheckoutEnvFile(projectRoot: string): boolean {
   if (!existsSync(envPath)) return false;
 
   const existing = readFileSync(envPath, "utf-8");
-  const url = parseEnv(existing).get("DATABASE_URL");
+  const url = parseEnv(existing, { source: envPath }).get("DATABASE_URL");
   const generatedUrl =
     url && /^postgres(?:ql)?:\/\/[^@/]+@postgres:5432\/app_dev(?:[?#]|$)/.test(url);
   if (!url || !generatedUrl || databaseNameFromUrl(url).endsWith(suffix)) return false;
 
   const lines = existing.split(/(\r\n|\n|\r)/);
   for (let index = 0; index < lines.length; index += 2) {
-    if (parseEnv(lines[index]).has("DATABASE_URL")) {
+    if (envAssignmentName(lines[index]) === "DATABASE_URL") {
       lines[index] = replaceEmptyEnvValue(
         lines[index],
         "DATABASE_URL",
@@ -405,7 +459,9 @@ export function ensureEnvFile(projectRoot: string, options?: EnvKeyOptions): boo
  */
 export function regenerateEnvFile(projectRoot: string, options?: EnvKeyOptions): string[] {
   const envPath = join(projectRoot, ".env");
-  const existing = existsSync(envPath) ? parseEnv(readFileSync(envPath, "utf-8")) : new Map();
+  const existing = existsSync(envPath)
+    ? parseEnv(readFileSync(envPath, "utf-8"), { source: envPath })
+    : new Map();
   const names = keysFor(options).map((variable) => variable.name);
   const content = generateEnvFile(options)
     .split("\n")
