@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { Box, Text } from "ink";
 import type React from "react";
-import { useTUITheme } from "./ui-theme.js";
+import { fitTuiText, useTUITheme } from "./ui-theme.js";
 
 const TRUNCATE = "truncate-end" as const;
 
@@ -23,6 +23,7 @@ export const TUIHeader: React.FC<TUIHeaderProps> = ({
   tiltStatus,
 }) => {
   const theme = useTUITheme();
+  const truncateWrap = theme.ascii ? undefined : TRUNCATE;
   const compact = terminalWidth < 80;
   const title = compact
     ? `Flisk v${version}`
@@ -34,8 +35,8 @@ export const TUIHeader: React.FC<TUIHeaderProps> = ({
   const contentWidth = Math.max(1, terminalWidth - paddingX * 2);
   const tiltLine = tiltLabel ? (
     <Box width={contentWidth}>
-      <Text color={tiltColor} wrap={TRUNCATE}>
-        {tiltLabel}
+      <Text color={tiltColor} wrap={truncateWrap}>
+        {fitTuiText(tiltLabel, contentWidth, theme.ascii)}
       </Text>
     </Box>
   ) : null;
@@ -53,20 +54,20 @@ export const TUIHeader: React.FC<TUIHeaderProps> = ({
         {splitHeading ? (
           <>
             <Box width={contentWidth}>
-              <Text color={theme.accent} bold wrap={TRUNCATE}>
-                {title}
+              <Text color={theme.accent} bold wrap={truncateWrap}>
+                {fitTuiText(title, contentWidth, theme.ascii)}
               </Text>
             </Box>
             <Box width={contentWidth}>
-              <Text color={theme.success} wrap={TRUNCATE}>
-                {resourceLabel}
+              <Text color={theme.success} wrap={truncateWrap}>
+                {fitTuiText(resourceLabel, contentWidth, theme.ascii)}
               </Text>
             </Box>
             {tiltLine}
           </>
         ) : (
           <Box width={contentWidth}>
-            <Text wrap={TRUNCATE}>
+            <Text wrap={truncateWrap}>
               <Text color={theme.accent} bold>
                 {title}
               </Text>
@@ -82,8 +83,8 @@ export const TUIHeader: React.FC<TUIHeaderProps> = ({
           </Box>
         )}
         <Box width={contentWidth}>
-          <Text color={theme.foreground} wrap={TRUNCATE}>
-            {projectRoot}
+          <Text color={theme.foreground} wrap={truncateWrap}>
+            {fitTuiText(projectRoot, contentWidth, theme.ascii)}
           </Text>
         </Box>
       </Box>
@@ -101,19 +102,19 @@ export const TUIHeader: React.FC<TUIHeaderProps> = ({
     return (
       <Box flexDirection="column" paddingX={paddingX} width={terminalWidth}>
         <Box width={contentWidth}>
-          <Text color={theme.accent} bold wrap={TRUNCATE}>
-            {title}
+          <Text color={theme.accent} bold wrap={truncateWrap}>
+            {fitTuiText(title, contentWidth, theme.ascii)}
           </Text>
         </Box>
         <Box width={contentWidth}>
-          <Text color={theme.success} wrap={TRUNCATE}>
-            {resourceLabel}
+          <Text color={theme.success} wrap={truncateWrap}>
+            {fitTuiText(resourceLabel, contentWidth, theme.ascii)}
           </Text>
         </Box>
         {tiltLine}
         <Box width={contentWidth}>
-          <Text color={theme.foreground} wrap={TRUNCATE}>
-            {projectRoot}
+          <Text color={theme.foreground} wrap={truncateWrap}>
+            {fitTuiText(projectRoot, contentWidth, theme.ascii)}
           </Text>
         </Box>
       </Box>
@@ -129,8 +130,8 @@ export const TUIHeader: React.FC<TUIHeaderProps> = ({
       </Text>
       <Text color={theme.muted}> | </Text>
       <Box flexShrink={0} width={rootWidth}>
-        <Text color={theme.foreground} wrap={TRUNCATE}>
-          {projectRoot}
+        <Text color={theme.foreground} wrap={truncateWrap}>
+          {fitTuiText(projectRoot, rootWidth, theme.ascii)}
         </Text>
       </Box>
       <Text color={theme.muted}> | </Text>

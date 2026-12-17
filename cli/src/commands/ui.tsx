@@ -6,7 +6,13 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DetailPanel, HelpPanel, TabBar, TUIHeader } from "../components/index.js";
 import { TABS } from "../components/TabBar.js";
-import { createTUITheme, TUIThemeContext, useTUITheme } from "../components/ui-theme.js";
+import {
+  createTUITheme,
+  fitTuiSegments,
+  TUIThemeContext,
+  type TuiTextSegment,
+  useTUITheme,
+} from "../components/ui-theme.js";
 import type {
   DiscoveredResource,
   DiscoveredStack,
@@ -782,6 +788,37 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
   const noStackCount = services.filter((s: DiscoveredResource) => !s.stack).length;
   const footerRow1Full = footerInnerWidth >= 42;
   const footerRow2Full = footerInnerWidth >= 76;
+  const compactFooterRow1: TuiTextSegment[] = fitTuiSegments(
+    [
+      { text: activeTab, color: theme.accent, bold: true },
+      { text: theme.separator, color: theme.muted },
+      { text: `${inStackCount} in stack`, color: theme.success },
+      { text: theme.separator, color: theme.muted },
+      { text: `${noStackCount} no stack`, color: theme.warning },
+    ],
+    footerInnerWidth,
+    theme.ascii,
+  );
+  const compactFooterRow2: TuiTextSegment[] = fitTuiSegments(
+    [
+      { text: `Stacks: ${stacks.length}`, color: theme.muted },
+      { text: theme.separator, color: theme.muted },
+      { text: `Services: ${services.length}`, color: theme.muted },
+      ...(footerInnerWidth >= 50
+        ? [
+            { text: theme.separator, color: theme.muted },
+            {
+              text: enabledFilterLabel(showEnabledOnly, theme.ascii),
+              color: showEnabledOnly ? theme.success : theme.warning,
+            },
+          ]
+        : []),
+      { text: theme.separator, color: theme.muted },
+      { text: formatUiKeyHint("quit", "Quit", theme.ascii), color: theme.muted },
+    ],
+    footerInnerWidth,
+    theme.ascii,
+  );
 
   if (loading) {
     return <LoadingScreen message="Discovering resources..." animated={animated} />;
@@ -934,14 +971,17 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
               </Box>
             ) : (
               <Box width={footerInnerWidth}>
-                <Text wrap="truncate-end">
-                  <Text color={theme.accent} bold>
-                    {activeTab}
-                  </Text>
-                  <Text color={theme.muted}>{theme.separator}</Text>
-                  <Text color={theme.success}>{inStackCount} in stack</Text>
-                  <Text color={theme.muted}>{theme.separator}</Text>
-                  <Text color={theme.warning}>{noStackCount} no stack</Text>
+                <Text wrap={theme.ascii ? undefined : "truncate-end"}>
+                  {compactFooterRow1.map((segment, index) => (
+                    <Text
+                      // biome-ignore lint/suspicious/noArrayIndexKey: static ordered footer segments
+                      key={index}
+                      color={segment.color}
+                      bold={segment.bold}
+                    >
+                      {segment.text}
+                    </Text>
+                  ))}
                 </Text>
               </Box>
             )}
@@ -965,20 +1005,17 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
               </Box>
             ) : (
               <Box width={footerInnerWidth}>
-                <Text color={theme.muted} wrap="truncate-end">
-                  Stacks: {stacks.length}
-                  {theme.separator}
-                  Services: {services.length}
-                  {footerInnerWidth >= 50 && (
-                    <>
-                      {theme.separator}
-                      <Text color={showEnabledOnly ? theme.success : theme.warning}>
-                        {enabledFilterLabel(showEnabledOnly, theme.ascii)}
-                      </Text>
-                    </>
-                  )}
-                  {theme.separator}
-                  {formatUiKeyHint("quit", "Quit", theme.ascii)}
+                <Text color={theme.muted} wrap={theme.ascii ? undefined : "truncate-end"}>
+                  {compactFooterRow2.map((segment, index) => (
+                    <Text
+                      // biome-ignore lint/suspicious/noArrayIndexKey: static ordered footer segments
+                      key={index}
+                      color={segment.color}
+                      bold={segment.bold}
+                    >
+                      {segment.text}
+                    </Text>
+                  ))}
                 </Text>
               </Box>
             )}
