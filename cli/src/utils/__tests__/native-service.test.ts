@@ -336,3 +336,12 @@ describe("Bun requirement", () => {
     expect(projectNeedsBun([makeResource("api", "backend")])).toBe(true);
   });
 });
+
+describe("sdk resources in the runtime decision", () => {
+  it("does not count a registered SDK as a Docker service in a local-process project", () => {
+    const api = nativeResource("api", { appType: "backend" });
+    const shared = makeResource("shared", "sdk", { appType: "sdk" });
+    expect(isNativeProject([api, shared])).toBe(true);
+    expect(resolveRuntimeMode([api, shared], [api, shared])).toEqual({ mode: "native", mixed: [] });
+  });
+});

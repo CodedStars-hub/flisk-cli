@@ -43,4 +43,17 @@ describe("container service selection with enabled: false (#363)", () => {
     expect(run.serviceNames).toEqual(["web"]);
     expect(run.focusServiceNames).toEqual(["web"]);
   });
+
+  it("never counts, starts or focuses a registered SDK, even when it is requested with --only", () => {
+    const run = createUpRun(undefined, { ...baseOptions, only: ["shared", "api"] });
+    run.resources = [
+      makeResource("api", "backend"),
+      makeResource("shared", "sdk", { appType: "sdk" }),
+    ].map((resource) => ({ ...resource, stack: "main" }));
+
+    containerServiceSelection(run);
+
+    expect(run.serviceNames).toEqual(["api"]);
+    expect(run.focusServiceNames).toEqual(["api"]);
+  });
 });

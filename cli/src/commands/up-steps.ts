@@ -103,6 +103,7 @@ import {
   formatMixedRuntimeRefusal,
   isNativeProject,
   isNativeService,
+  isSdkResource,
   resolveRuntimeMode,
 } from "../utils/native-service.js";
 import { runNativeUp } from "../utils/native-up.js";
@@ -656,22 +657,32 @@ export function selectNativeRun(
   // A process cannot start before what it depends on, so a stack or --only selection always brings its dependsOn closure.
   const names = only ?? requested.map((service) => service.name);
   const selection = resolveOnlySelection(names, committed);
-  const { mode, mixed } = resolveRuntimeMode(selection.selected, committed);
+  // An SDK is a library, never a process: it stays out of the runtime decision and out of the run.
+  const runnable = selection.selected.filter((service) => !isSdkResource(service));
+  // `--only <sdk>` alone has nothing to start: say so, instead of blaming the SDK as a Docker service in a mixed run.
+  if (runnable.length === 0 && selection.selected.length > 0) {
+    fail(
+      "NOTHING_TO_START",
+      `${selection.selected.map((service) => service.name).join(", ")} ${selection.selected.length === 1 ? "is an SDK" : "are SDKs"}: a library has no process, image or port, so flisk up has nothing to start. Name a service with --only.`,
+    );
+  }
+  const { mode, mixed } = resolveRuntimeMode(runnable, committed);
   if (mode === "container") {
     // A selection of ready-made images alone is not a mixed run: there is no local process in it, and an image can only
     // start next to one (#3698).
-    if (selection.selected.length > 0 && selection.selected.every(isNativeContainerService)) {
+    if (runnable.length > 0 && runnable.every(isNativeContainerService)) {
       fail(
         "MIXED_RUNTIME",
         formatImageOnlyRuntimeRefusal(
-          selection.selected.map((service) => service.name),
+          runnable.map((service) => service.name),
           mixed,
         ),
       );
     }
-    const blamed = selection.selected.some(isNativeService) ? selection.selected : committed;
+    const blamed = runnable.some(isNativeService) ? runnable : committed;
     const blockers = blamed.filter(
-      (service) => !isNativeService(service) && !isNativeContainerService(service),
+      (service) =>
+        !isNativeService(service) && !isNativeContainerService(service) && !isSdkResource(service),
     );
     const sharedDatabaseNames = blockers
       .filter((service) => service.type === DATABASE_RESOURCE_TYPE)
@@ -707,7 +718,7 @@ export function selectNativeRun(
     projectRoot,
     isNewProject: !foundRoot,
     all,
-    selected: overriddenSelection.selected,
+    selected: overriddenSelection.selected.filter((service) => !isSdkResource(service)),
     dependencies: only ? overriddenSelection.dependencies : [],
     overrides,
   };
@@ -2190,6 +2201,12 @@ export function containerServiceSelection(run: UpRun): void {
     focusServiceNames = servicesToStart.map((s) => s.name);
     if (!run.options.quiet) console.log(chalk.gray(skippedProfilesNote(profileSelection.skipped)));
   }
+
+  // An SDK is a library with no process, image or port: it is never started, so it is not counted or focused either.
+  servicesToStart = servicesToStart.filter((s) => !isSdkResource(s));
+  focusServiceNames = focusServiceNames.filter((name) =>
+    servicesToStart.some((s) => s.name === name),
+  );
 
   if (run.options.verbose && !run.options.quiet) {
     console.log(
