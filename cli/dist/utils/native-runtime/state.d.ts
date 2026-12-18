@@ -76,9 +76,12 @@ export declare function runServicesRecord(services: ReadonlyMap<string, {
 export declare function writeNativeRunState(projectRoot: string, state: NativeRunState): void;
 /** The reason of a live process that has not passed its readiness check yet (the only pending state with a running process). */
 export declare const NATIVE_STARTING_REASON = "starting";
+/** The reason of a service still serving after its supervisor died, naming the commands that fix it (#1000). */
+export declare const NATIVE_UNSUPERVISED_REASON = "running unsupervised; run flisk up to re-adopt or flisk down to stop";
 /**
  * Each service's state from the run on record, in the shape `flisk status` reports Tilt's: ready once it passed its readiness
- * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). Unknown is only for a
+ * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). A service
+ * still alive after its supervisor died keeps its ready or pending state with the unsupervised reason (#1000). Unknown is only for a
  * check that fails: a run file that exists but cannot be read leaves the state undecided.
  */
 export declare function nativeServiceStates(projectRoot: string, services: readonly string[]): Record<string, ServiceRuntimeState>;
