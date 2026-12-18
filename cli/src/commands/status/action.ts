@@ -25,6 +25,7 @@ import { createMachineEnvelope, writeMachineError } from "../../utils/machine-ou
 import {
   isNativeRunSupervisorAlive,
   isProcessAlive,
+  NATIVE_UNSUPERVISED_REASON,
   nativeRuntimePorts,
   nativeRuntimeUrls,
   nativeServiceStates,
@@ -156,7 +157,11 @@ export async function statusAction(options: StatusActionOptions, command: Comman
         const runState = readNativeRunState(stateRoot);
         const runIsAlive = await isNativeRunSupervisorAlive(runState);
         const recorded = runState?.services[service.name];
-        const states = runIsAlive ? nativeServiceStates(stateRoot, [service.name]) : null;
+        const recordedStates = nativeServiceStates(stateRoot, [service.name]);
+        // A dead supervisor whose service still serves is running unsupervised (#1000), not stopped.
+        const isUnsupervised =
+          recordedStates[service.name]?.reason?.includes(NATIVE_UNSUPERVISED_REASON) ?? false;
+        const states = runIsAlive || isUnsupervised ? recordedStates : null;
         // An inferred dev server is not a one-shot job. Its old ready flag cannot mean it finished successfully.
         if (
           states?.[service.name]?.status === "ready" &&
@@ -164,7 +169,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
         ) {
           states[service.name] = { status: "pending", reason: "restarting" };
         }
-        // A run on record whose supervisor is gone means the service is stopped; a live pid whose identity cannot be
+        // A run on record whose supervisor and service are both gone means the service is stopped; a live pid whose identity cannot be
         // confirmed leaves the check, not the service, undecided (#5131).
         const inferredStatus =
           states?.[service.name]?.status ??
@@ -186,7 +191,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
           showStep("Flisk Status\n");
           console.log(chalk.bold("Runtime:"), "local processes (no Docker, no Tilt)");
           console.log(
-            `  ${inferredStatus === "ready" ? "✓" : "…"} ${service.name} ${inferredStatus}\n`,
+            `  ${inferredStatus === "ready" ? "✓" : "…"} ${service.name} ${inferredStatus}${states?.[service.name]?.reason ? ` (${states[service.name]?.reason})` : ""}\n`,
           );
           if (options.usage && process.platform === "win32") {
             showDetail("Usage is not available on Windows; every service reports usage: null.");
@@ -221,6 +226,9 @@ export async function statusAction(options: StatusActionOptions, command: Comman
                     // The one address a local process answers on; null when no port is on record (#5131).
                     url: inferredUrl,
                     status: inferredStatus,
+                    ...(states?.[service.name]?.reason
+                      ? { statusReason: states[service.name]?.reason }
+                      : {}),
                     ...(options.usage
                       ? {
                           usage: inferredUsage?.[inferredProject.service.name] ?? null,
