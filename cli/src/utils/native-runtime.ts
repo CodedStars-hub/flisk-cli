@@ -52,6 +52,7 @@ export {
   isNativeRunSupervisorAlive,
   NATIVE_DIR,
   NATIVE_STARTING_REASON,
+  NATIVE_UNSUPERVISED_REASON,
   type NativeLogLine,
   type NativeRunState,
   nativeControlDir,
