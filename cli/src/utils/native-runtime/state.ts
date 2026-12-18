@@ -178,9 +178,14 @@ export function writeNativeRunState(projectRoot: string, state: NativeRunState):
 /** The reason of a live process that has not passed its readiness check yet (the only pending state with a running process). */
 export const NATIVE_STARTING_REASON = "starting";
 
+/** The reason of a service still serving after its supervisor died, naming the commands that fix it (#1000). */
+export const NATIVE_UNSUPERVISED_REASON =
+  "running unsupervised; run flisk up to re-adopt or flisk down to stop";
+
 /**
  * Each service's state from the run on record, in the shape `flisk status` reports Tilt's: ready once it passed its readiness
- * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). Unknown is only for a
+ * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). A service
+ * still alive after its supervisor died keeps its ready or pending state with the unsupervised reason (#1000). Unknown is only for a
  * check that fails: a run file that exists but cannot be read leaves the state undecided.
  */
 export function nativeServiceStates(
@@ -189,6 +194,10 @@ export function nativeServiceStates(
 ): Record<string, ServiceRuntimeState> {
   const state = readNativeRunState(projectRoot);
   const isUp = state !== null && isProcessAlive(state.pid);
+  // A run recorded before this boot cannot still be serving: its pids may have been handed to other processes.
+  const recordedThisBoot =
+    state !== null &&
+    (!Number.isFinite(Date.parse(state.startedAt)) || Date.parse(state.startedAt) >= bootTimeMs());
   const runStateUnreadable = state === null && existsSync(nativeRunStatePath(projectRoot));
   return Object.fromEntries(
     services.map((name) => {
@@ -196,6 +205,33 @@ export function nativeServiceStates(
       const withExitCode = <T extends object>(value: T) =>
         service?.lastExitCode === undefined ? value : { ...value, exitCode: service.lastExitCode };
       if (!isUp || !service) {
+        // The supervisor can die while its services keep serving (#1000): a recorded service pid that is
+        // still alive is running unsupervised, not stopped. Everything else keeps the stopped report.
+        if (
+          !isUp &&
+          recordedThisBoot &&
+          service &&
+          !service.failed &&
+          !service.container &&
+          service.pid &&
+          isProcessAlive(service.pid)
+        ) {
+          if (service.unhealthy) {
+            return [
+              name,
+              {
+                status: "unhealthy",
+                reason: `${service.unhealthy}; ${NATIVE_UNSUPERVISED_REASON}`,
+              },
+            ];
+          }
+          return [
+            name,
+            service.ready
+              ? { status: "ready", reason: NATIVE_UNSUPERVISED_REASON }
+              : withExitCode({ status: "pending", reason: NATIVE_UNSUPERVISED_REASON }),
+          ];
+        }
         return [
           name,
           runStateUnreadable
