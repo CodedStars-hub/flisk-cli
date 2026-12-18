@@ -78,7 +78,7 @@ export const DOCTOR_WIRING_CHECKS = [
         name: "Frontend backend URLs",
         requires: null,
         slot: "wiring",
-        run: (context) => checkFrontendBackendUrls(context.projectRoot),
+        run: (context) => checkFrontendBackendUrls(context.projectRoot, context.sourceScan),
     },
     {
         name: "Stack API routes",
@@ -114,7 +114,7 @@ export const DOCTOR_WIRING_CHECKS = [
         name: "Migrations outside the API",
         requires: null,
         slot: "wiring",
-        run: (context) => checkMigrationsInApi(context.projectRoot),
+        run: (context) => checkMigrationsInApi(context.projectRoot, context.sourceScan),
     },
     {
         name: "Health check tools",

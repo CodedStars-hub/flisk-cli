@@ -41,6 +41,18 @@ export declare function dryRunResult(answers: CreateAnswers, projectDir: string,
     start?: boolean;
 }): JsonCommandResult;
 /**
+ * How to spawn an install command. On Windows npm and friends are .cmd or .bat wrappers, which Node cannot start
+ * directly, so cmd.exe runs them. A native executable is started directly with its argument boundaries intact.
+ * The program and its arguments come from the generators, never from anything a person typed, and no shell option
+ * is involved. That matters for the cmd.exe line: cmd still expands %VAR% inside quotes, and doubling a quote only
+ * escapes it for some programs, so do not pass user input through here.
+ */
+export declare function installSpawn(program: string, args: readonly string[]): {
+    exe: string;
+    args: readonly string[];
+    verbatim: boolean;
+};
+/**
  * Runs every planned step in order, marking each done. The first failure aborts with the recovery
  * message for the half-written project.
  */

@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 import type { execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CheckResult, HostPortPlan } from "../../../types/index.js";
 import { CONTAINER_RUNTIME_CHECK } from "../../../utils/constants.js";
 import { DOCTOR_WIRING_CHECKS, DOCTOR_WIRING_SLOTS } from "../../../utils/doctor/checks/table.js";
+import { createDoctorSourceScan } from "../../../utils/doctor/source-scan.js";
 import type { DoctorProbeEnvironment } from "../../../utils/doctor-probe-cache.js";
 import {
   type DoctorCheckFn,
+  doctorCheckName,
   isContainerDependentCheck,
   runChecks,
 } from "../../../utils/doctor-runner.js";
@@ -34,7 +36,8 @@ let root: string;
 let originalCwd: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "flisk-doctor-check-table-"));
+  // Resolved: chdir makes cwd the real path, and macOS's temp folder is a symlink.
+  root = realpathSync(mkdtempSync(join(tmpdir(), "flisk-doctor-check-table-")));
   originalCwd = process.cwd();
 });
 
@@ -235,5 +238,61 @@ describe("doctor check table", () => {
     expect(crash.name).toBe(crashLoopingContainersCheck.name);
     expect(crash.isSkipped).toBe(true);
     serializable(crash);
+  });
+
+  it("shares one source scan across the expanded health-route and migration checks (#879)", async () => {
+    process.chdir(root);
+    mkdirSync(join(root, ".flisk"), { recursive: true });
+    writeFileSync(
+      join(root, ".flisk", "project.json"),
+      JSON.stringify({ project: { name: "shop" } }),
+    );
+    const apiDir = join(root, "services", "shop", "orders-api");
+    mkdirSync(join(apiDir, "src"), { recursive: true });
+    writeFileSync(
+      join(apiDir, "service.json"),
+      JSON.stringify({ appName: "orders-api", stack: "shop", appType: "backend", port: 4000 }),
+    );
+    writeFileSync(join(apiDir, "package.json"), "{}");
+    writeFileSync(
+      join(apiDir, "src", "index.ts"),
+      "app.get('/health', (c) => c.json({ status: 'ok' }));",
+    );
+    writeFileSync(
+      join(apiDir, "src", "db.ts"),
+      'execFileSync("bunx", ["prisma", "migrate", "deploy"]);',
+    );
+
+    const counts = new Map<string, number>();
+    const sourceScan = createDoctorSourceScan({
+      readFile: (path) => {
+        const key = resolve(path);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        return readFileSync(path, "utf-8");
+      },
+    });
+    const checks = doctorProjectChecks(stubContext({ sourceScan }));
+    const byName = new Map(checks.map((check) => [doctorCheckName(check), check]));
+    const health = byName.get("Health Routes");
+    const migrations = byName.get("Migrations outside the API");
+    expect(health).toBeDefined();
+    expect(migrations).toBeDefined();
+
+    expect((await health?.())?.didPass).toBe(true);
+    const migrationResult = await migrations?.();
+    expect(migrationResult?.message?.replace(/\\/g, "/")).toContain("src/db.ts");
+    expect(counts.get(resolve(join(apiDir, "src", "index.ts")))).toBe(1);
+    expect(counts.get(resolve(join(apiDir, "src", "db.ts")))).toBe(1);
+  });
+
+  it("creates one shared source scan for a run context built without one (#879)", () => {
+    const ctx = stubContext();
+    expect(ctx.sourceScan).toBeUndefined();
+    doctorProjectChecks(ctx);
+    const created = ctx.sourceScan;
+    expect(created).toBeDefined();
+    // A second expansion in the same run (machine + project, or --all) reuses it.
+    doctorProjectChecks(ctx);
+    expect(ctx.sourceScan).toBe(created);
   });
 });

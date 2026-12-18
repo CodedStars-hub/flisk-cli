@@ -397,7 +397,7 @@ export async function tryFastNoop(
   let urlChecks: UrlCheck[] = [];
   if (urlTargets.length > 0) {
     urlChecks = await d.checkUrls(urlTargets);
-    if (urlChecks.some((check) => !check.didAnswer)) return null;
+    if (urlChecks.some((check) => !check.didAnswer || check.warning)) return null;
   }
 
   return {

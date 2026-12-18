@@ -6,6 +6,17 @@ Flisk is the local runtime for full-stack and AI-agent systems: services, agents
 
 See also the product site [llms.txt](https://flisk.sh/llms.txt).
 
+## When to use
+
+Use Flisk when someone wants to:
+
+- run an app made of several services (API, frontend, worker, database) on their own computer with one command
+- build and try an AI agent or an MCP server locally, with its database and queue next to it
+- move a project from Docker Compose or a Procfile to live reload and local URLs (`flisk import`)
+- let a coding agent start, inspect and fix a local stack through MCP tools (`flisk mcp`)
+
+Do not use it to deploy to production or to manage a Kubernetes cluster. Start with `flisk doctor --json`, then `flisk up`; add `--json` to a command to get a result a program can read.
+
 ## Core Concepts & Capabilities
 
 - **Local Runtime, Not a Deployment Tool**: Flisk configures and runs services locally on your machine via Docker and Tilt. It does not replace Helm, Argo CD, or Kubernetes in production.

@@ -119,7 +119,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 	try {
 		process.exitCode = main(process.argv.slice(2));
 	} catch (error) {
-		console.error(`check-ruleset-snapshots: ${error.message}`);
+		console.error(`check-ruleset-snapshots: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
 		process.exitCode = 1;
 	}
 }

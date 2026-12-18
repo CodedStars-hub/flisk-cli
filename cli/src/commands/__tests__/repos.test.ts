@@ -422,4 +422,66 @@ describe("repos command", () => {
     expect(cloneMissingReposMock).not.toHaveBeenCalled();
     logSpy.mockRestore();
   });
+
+  it("redacts embedded credentials in text, --json, and --dry-run --json clone output", async () => {
+    const credentialRepos = [
+      { url: "https://user:secret1@github.com/acme/orders.git", dir: "services/orders" },
+      { url: "https://ghp_secret2@github.com/acme/billing.git", dir: "services/billing" },
+    ];
+    readProjectConfigMock.mockReturnValue({ name: "mock-proj", repos: credentialRepos });
+    cloneMissingReposMock.mockResolvedValue([
+      {
+        url: credentialRepos[0].url,
+        dir: "services/orders",
+        cloned: true,
+        skipped: false,
+        failed: false,
+      },
+      {
+        url: credentialRepos[1].url,
+        dir: "services/billing",
+        cloned: false,
+        skipped: true,
+        failed: false,
+        reason: "destination directory already exists",
+      },
+    ]);
+
+    const textSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    await reposCommand.parseAsync(["node", "flisk", "clone"]);
+    const textOutput = textSpy.mock.calls.map((call) => String(call[0])).join("\n");
+    expect(textOutput).toContain("https://***@github.com/acme/orders.git");
+    expect(textOutput).not.toContain("secret1");
+    expect(textOutput).not.toContain("secret2");
+    textSpy.mockRestore();
+
+    const jsonSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    await reposCommand.parseAsync(["node", "flisk", "clone", "--json"]);
+    const jsonRaw = String(jsonSpy.mock.calls[0]?.[0] ?? "");
+    const jsonParsed = JSON.parse(jsonRaw);
+    expect(jsonRaw).not.toContain("secret1");
+    expect(jsonRaw).not.toContain("secret2");
+    expect(jsonParsed.data.results[0].url).toBe("https://***@github.com/acme/orders.git");
+    expect(jsonParsed.data.cloned).toEqual([
+      { url: "https://***@github.com/acme/orders.git", dir: "services/orders" },
+    ]);
+    expect(jsonParsed.data.existing).toEqual([
+      { url: "https://***@github.com/acme/billing.git", dir: "services/billing" },
+    ]);
+    jsonSpy.mockRestore();
+
+    const root = setUpRealProjectRoot();
+    const drySpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    await reposCommand.parseAsync(["node", "flisk", "clone", "--dry-run", "--json"]);
+    rmSync(root, { recursive: true, force: true });
+    const dryRaw = String(drySpy.mock.calls[0]?.[0] ?? "");
+    const dryParsed = JSON.parse(dryRaw);
+    expect(dryRaw).not.toContain("secret1");
+    expect(dryRaw).not.toContain("secret2");
+    expect(dryParsed.data.cloned).toEqual([
+      { url: "https://***@github.com/acme/orders.git", dir: "services/orders" },
+      { url: "https://***@github.com/acme/billing.git", dir: "services/billing" },
+    ]);
+    drySpy.mockRestore();
+  });
 });

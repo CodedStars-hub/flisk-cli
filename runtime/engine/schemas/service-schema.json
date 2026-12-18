@@ -216,7 +216,7 @@
     "apiBasePath": {
       "default": "/api",
       "description": "Base path for API routes in Traefik.",
-      "pattern": "^/[a-z0-9/-]*$",
+      "pattern": "^/[A-Za-z0-9._~/-]*$",
       "type": "string"
     },
     "appName": {
@@ -253,7 +253,7 @@
     },
     "basePath": {
       "description": "Base path for frontend routing on flisk.localhost. Default is /{stack}s when omitted.",
-      "pattern": "^/[a-z0-9/-]*$",
+      "pattern": "^/[A-Za-z0-9._~/-]*$",
       "type": "string"
     },
     "databaseName": {
@@ -773,7 +773,7 @@
             "startPeriod": { "type": "number", "exclusiveMinimum": 0, "description": "Seconds after the container starts before failed probes count (Compose start_period), for an app that is slow to boot." },
             "retries": { "type": "integer", "minimum": 0, "description": "Consecutive failed probes before the container is unhealthy, or a ready local process is reported unhealthy (default 3)." },
             "onFailure": { "type": "string", "enum": ["report", "restart"], "default": "report", "description": "For a ready local process that becomes unhealthy: keep reporting it (default), or stop and restart it with the existing crash-loop limit. Containers keep using their Compose restart policy." },
-            "path": { "type": "string", "pattern": "^/(?:[a-z0-9/-]|\\$\\{[A-Za-z_][A-Za-z0-9_]*(?::-[a-z0-9/-]*)?\\})*$", "description": "HTTP path to probe; replaces healthCheckPath. Supports ${VAR} and ${VAR:-default} expansion (such as ${FLISK_CHECKOUT_ID})." },
+            "path": { "type": "string", "pattern": "^/(?:[A-Za-z0-9._~/-]|\\$\\{[A-Za-z_][A-Za-z0-9_]*(?::-[A-Za-z0-9._~/-]*)?\\})*$", "description": "HTTP path to probe; replaces healthCheckPath. Supports ${VAR} and ${VAR:-default} expansion (such as ${FLISK_CHECKOUT_ID})." },
             "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Ready when this TCP port accepts a connection, for a service with no HTTP route (a gRPC server, a database proxy). Replaces the HTTP probe." },
             "command": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Ready when this command exits 0, such as [\"grpc_health_probe\", \"-addr=:9090\"]. It runs inside the container (exec form, no shell), or on the host from the service folder for a local process. Replaces the HTTP probe." }
           },
@@ -791,7 +791,7 @@
     "healthCheckPath": {
       "default": "/health",
       "description": "HTTP endpoint for health checks. Must return 200 OK. Optional for bring-your-own: omit it for a service that does not speak HTTP (Postgres, Redis, SMTP, ...), and Flisk then skips the HTTP health probes for it. Supports ${VAR} and ${VAR:-default} expansion (such as ${FLISK_CHECKOUT_ID}).",
-      "pattern": "^/(?:[a-z0-9/-]|\\$\\{[A-Za-z_][A-Za-z0-9_]*(?::-[a-z0-9/-]*)?\\})*$",
+      "pattern": "^/(?:[A-Za-z0-9._~/-]|\\$\\{[A-Za-z_][A-Za-z0-9_]*(?::-[A-Za-z0-9._~/-]*)?\\})*$",
       "type": "string"
     },
     "dependsOn": {

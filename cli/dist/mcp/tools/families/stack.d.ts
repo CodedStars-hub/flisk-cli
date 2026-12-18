@@ -1,3 +1,4 @@
+import type { McpToolResult } from "../../server.js";
 /**
  * The stack family: stack topology (`stack_list`), the ingress URLs across stacks (`network_list`) and assigning
  * resources between stacks (`stack_assign`). Each tool's arguments are declared once in an argSpec table bound to the
@@ -7,6 +8,11 @@
 export declare const stackListArgs: import("../../spec-args.js").ArgSpec;
 /** `flisk stacks [--services] [--verbose] --json`. */
 export declare function buildStackListArgs(args: Record<string, unknown>): string[];
+/**
+ * `stack_list` without a child process: the command's own report runs in the server, so a warm call costs the
+ * project's discovery cache and nothing else (#887).
+ */
+export declare const stackListRun: () => (args: Record<string, unknown>) => Promise<McpToolResult>;
 /** The `network_list` tool's arguments, bound to the `flisk networks` spec. */
 export declare const networkListArgs: import("../../spec-args.js").ArgSpec;
 /** `flisk networks [--stack=<stack>] --json`. */

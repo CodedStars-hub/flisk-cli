@@ -62,7 +62,12 @@
     "agent-surface": "report"
   },
   "report_reasons": {
-    "frozen-install": "4 CI installs (npm install on windows and in flisk-import, bun add for Stryker) and 7 template/example package.json files have no lockfile; each needs a CI change that only a green run can prove"
+    "frozen-install": "4 CI installs (npm install on windows and in flisk-import, bun add for Stryker) and 7 template/example package.json files have no lockfile; each needs a CI change that only a green run can prove",
+    "curl-https-only": "the baseline is curl whose URL is a variable or a command's output, which the guard cannot resolve: e2e, smoke and scorecard scripts calling the local stack, and the registry ping in build-and-publish-lib.sh; every download from the internet has --proto '=https'",
+    "log-injection": "the baseline is the CLI and the startup benchmark printing their own multi-line error to the terminal that ran them; scripts whose output lands in a CI log strip line breaks",
+    "package-metadata": "the cli/templates package.json files become a user's own private project, so they do not declare a license for it",
+    "wrangler-observability": "build.flisk.si tells its users that the MCP server stores and logs nothing, so workers/app-builder-mcp keeps its logs off",
+    "worker-request-budget": "needs a measurement from the Cloudflare account (gel worker-usage with CLOUDFLARE_API_TOKEN), repeated every 7 days"
   },
   "checks_green": {
     "ignore": [
@@ -116,7 +121,6 @@
   "sonar_patterns": {
     "baseline": {
       "cli/src/commands/import/run.ts": 1,
-      "cli/src/commands/import/summary.ts": 2,
       "cli/src/utils/command-helpers.ts": 1,
       "cli/src/utils/doctor-fix/deps.ts": 1,
       "cli/src/utils/doctor-project/checks/generated-files.ts": 2,
@@ -135,7 +139,6 @@
       "scripts/e2e/collect-evidence.sh": 7,
       "scripts/e2e/select-journeys.sh": 7,
       "scripts/measure-idle-footprint.sh": 2,
-      "scripts/package-lifecycle-smoke.sh": 5,
       "scripts/release/push-flisk-image.sh": 8,
       "scripts/sync-byo-templates.sh": 9,
       "scripts/wsl2-demo.sh": 7,
@@ -161,7 +164,6 @@
       "tests/e2e/resource-types/bring-your-own/verify-byo-infra.sh": 10,
       "tests/e2e/resource-types/bring-your-own/verify-byo-job.sh": 1,
       "tests/e2e/resource-types/bring-your-own/verify-byo-mixed.sh": 6,
-      "tests/e2e/resource-types/bring-your-own/verify-byo-pair.sh": 5,
       "tests/e2e/resource-types/bring-your-own/verify-byo-ports.sh": 10,
       "tests/e2e/resource-types/bring-your-own/verify-byo-providers.sh": 10,
       "tests/e2e/resource-types/combined/run.sh": 5,
@@ -203,6 +205,35 @@
       "answer": "each time a developer starts or restarts a local stack",
       "metric": "pageviews per visit on flisk.sh",
       "target": 3
+    }
+  },
+  "curl_https_only": {
+    "baseline": {
+      "runtime/engine/scripts/build-and-publish-lib.sh": 3,
+      "scripts/pilot-scorecard.sh": 1,
+      "scripts/wsl2-demo.sh": 1,
+      "scripts/wsl2-smoke.sh": 5,
+      "tests/e2e/examples/default/run.sh": 6,
+      "tests/e2e/examples/python/run.sh": 2,
+      "tests/e2e/examples/real-apps/run.sh": 2,
+      "tests/e2e/journeys/agent-templates/run.sh": 11,
+      "tests/e2e/journeys/cold-start/cold-start.sh": 2,
+      "tests/e2e/journeys/demo/run.sh": 4,
+      "tests/e2e/journeys/night-city/run.sh": 6,
+      "tests/e2e/journeys/quickstart/run.sh": 4,
+      "tests/e2e/lib/lib.sh": 1,
+      "tests/e2e/resource-types/bring-your-own/verify-byo-python-boot.sh": 1,
+      "tests/e2e/scale/erp/run.sh": 2
+    }
+  },
+  "log_injection": {
+    "baseline": {
+      "cli/src/commands/doctor/run.ts": 2,
+      "cli/src/commands/down-all.ts": 1,
+      "cli/src/commands/import/run.ts": 1,
+      "cli/src/utils/json-command.ts": 1,
+      "cli/src/utils/machine-output.ts": 1,
+      "scripts/benchmark/cli-startup.mjs": 1
     }
   }
 }

@@ -43,6 +43,8 @@ Your versions and numbers will differ.
 | `○` | Skipped. For example, the Bun check waits until you are inside a project. |
 | `✗` | A problem you must fix before `flisk up` will work. |
 
+When something must be fixed, doctor lists one command per problem under `Fix first`, most blocking first. Warnings never go there: their commands are listed under `Warnings`, and a run with only warnings ends with `⚠ Doctor passed with 1 warning.` and exit code 0.
+
 ## What just happened
 
 `flisk doctor` looked at your machine only. It checked that Docker is running, that Tilt exists, that the ports Flisk wants are free, and that Docker can create networks. It changed nothing.

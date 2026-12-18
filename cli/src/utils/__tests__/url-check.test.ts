@@ -50,6 +50,69 @@ describe("classifyProbe", () => {
     });
   });
 
+  it("tells a service's Go-style 404 from Traefik's own by the response headers (#822)", () => {
+    // Traefik's own 404: Go's content type, 19 bytes and no header of a server behind it.
+    const traefik = {
+      status: 404,
+      body: "404 page not found\n",
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "x-content-type-options": "nosniff",
+        "content-length": "19",
+      },
+    };
+    // A stock Go service writes the same bytes and headers, so this shape is a missing route only until another URL of the
+    // service shows it has one: it is reported as ambiguous, not as proof the service is unreachable.
+    expect(classifyProbe(traefik)).toEqual({
+      didAnswer: false,
+      cause: "route-not-found",
+      ambiguous: true,
+    });
+
+    // Gin's default 404 writes the same text as text/plain without the charset, so the route reached the service.
+    expect(
+      classifyProbe({
+        status: 404,
+        body: "404 page not found",
+        headers: { "content-type": "text/plain", "content-length": "18" },
+      }),
+    ).toEqual({ didAnswer: true });
+
+    // A Go service that adds any header of its own is an answer too.
+    expect(
+      classifyProbe({
+        status: 404,
+        body: "404 page not found\n",
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "content-length": "19",
+          server: "nginx/1.27.3",
+        },
+      }),
+    ).toEqual({ didAnswer: true });
+
+    expect(
+      classifyProbe({
+        status: 404,
+        body: "404 page not found\n",
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "content-length": "19",
+          "set-cookie": "sid=1",
+        },
+      }),
+    ).toEqual({ didAnswer: true });
+
+    // A body that is not Traefik's own length is not Traefik's 404 either.
+    expect(
+      classifyProbe({
+        status: 404,
+        body: "404 page not found\n",
+        headers: { "content-type": "text/plain; charset=utf-8", "content-length": "23" },
+      }),
+    ).toEqual({ didAnswer: true });
+  });
+
   it.each([
     [502, "Bad Gateway"],
     [503, "Service Unavailable"],
@@ -424,6 +487,58 @@ describe("checkPrintedUrls", () => {
     expect(checks.map((c) => c.cause)).toEqual(["container-exited", "container-exited"]);
   });
 
+  it("counts a stock Go 404 as the service's answer when another URL of the service answers (#822)", async () => {
+    const stock404 = {
+      status: 404,
+      body: "404 page not found\n",
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "x-content-type-options": "nosniff",
+        "content-length": "19",
+      },
+    };
+    const { probe } = fakeProbe({
+      "http://api.demo.localhost/api/api": stock404,
+      "http://api.demo.localhost/api/api/health": { status: 200, body: "ok" },
+    });
+    const checks = await checkPrintedUrls(targets, { probe, ...instant });
+    expect(checks.map((c) => c.didAnswer)).toEqual([true, true]);
+  });
+
+  it("only warns about a stock Go 404 when no other URL answers and the service is running (#822)", async () => {
+    const stock404 = {
+      status: 404,
+      body: "404 page not found\n",
+      headers: { "content-type": "text/plain; charset=utf-8", "content-length": "19" },
+    };
+    const { probe } = fakeProbe({
+      "http://api.demo.localhost/api/api": stock404,
+      "http://api.demo.localhost/api/api/health": stock404,
+    });
+    const checks = await checkPrintedUrls(targets, { probe, ...instant });
+    expect(checks.map((c) => c.didAnswer)).toEqual([true, true]);
+    expect(checks[0]?.warning).toContain("cannot be told from the service's own 404");
+    expect(checks[0]?.warning).toContain("flisk networks");
+  });
+
+  it("still fails that 404 when Tilt shows the service has exited (#822)", async () => {
+    const stock404 = {
+      status: 404,
+      body: "404 page not found\n",
+      headers: { "content-type": "text/plain; charset=utf-8", "content-length": "19" },
+    };
+    const { probe } = fakeProbe({
+      "http://api.demo.localhost/api/api": stock404,
+      "http://api.demo.localhost/api/api/health": stock404,
+    });
+    const checks = await checkPrintedUrls(targets, {
+      probe,
+      ...instant,
+      diagnosis: { logs: async () => "boom", hasExited: async () => true },
+    });
+    expect(checks.map((c) => c.didAnswer)).toEqual([false, false]);
+  });
+
   it("keeps the probe's cause when the service is still running", async () => {
     const { probe } = fakeProbe({
       "http://api.demo.localhost/api/api": { status: 502, body: "Bad Gateway" },
@@ -506,17 +621,34 @@ describe("probeUrl against a real server", () => {
     return (created.address() as AddressInfo).port;
   }
 
-  it("sends a *.localhost host to loopback with its Host header, and keeps the start of the body", async () => {
+  it("sends a *.localhost host to loopback with its Host header, and keeps the start of the body and the headers", async () => {
     let host: string | undefined;
     const port = await listen((req, res) => {
       host = req.headers.host;
-      res.statusCode = 404;
+      res.writeHead(404, {
+        "content-type": "text/plain; charset=utf-8",
+        "content-length": "19",
+        "x-content-type-options": "nosniff",
+      });
       res.end("404 page not found\n");
     });
     const probe = await probeUrl(urlFor("api.demo.localhost", port, "/api/x"), 2_000);
     expect(host).toBe(`api.demo.localhost:${port}`);
-    expect(probe).toEqual({ status: 404, body: "404 page not found\n" });
+    expect(probe.status).toBe(404);
+    expect(probe.body).toBe("404 page not found\n");
+    expect(probe.headers?.["content-type"]).toBe("text/plain; charset=utf-8");
     expect(classifyProbe(probe).cause).toBe("route-not-found");
+  });
+
+  it("counts a Go-style 404 from the service as an answer, not as a missing route (#822)", async () => {
+    const port = await listen((_req, res) => {
+      // Gin's default 404: the same text as Traefik's, as text/plain without the charset.
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("404 page not found");
+    });
+    const probe = await probeUrl(urlFor("localhost", port, "/"), 2_000);
+    expect(probe.status).toBe(404);
+    expect(classifyProbe(probe, "http://localhost/")).toEqual({ didAnswer: true });
   });
 
   it("reports a refused connection by its code", async () => {

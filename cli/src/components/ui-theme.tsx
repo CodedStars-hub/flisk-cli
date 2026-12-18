@@ -212,6 +212,74 @@ export function sectionTitle(theme: TUITheme, title: string): string {
   return theme.ascii ? `[ ${title} ]` : `┌─ ${title} ─`;
 }
 
+export interface TuiTextSegment {
+  text: string;
+  color?: TUIColor;
+  bold?: boolean;
+}
+
+/**
+ * Fit single-line TUI text within `maxWidth` columns without emitting Unicode
+ * ellipsis (`…`) when ASCII mode is active.
+ */
+export function fitTuiText(text: string, maxWidth: number, ascii: boolean): string {
+  const budget = Number.isFinite(maxWidth) ? Math.max(0, Math.floor(maxWidth)) : 0;
+  if (budget === 0) return "";
+  const chars = Array.from(text);
+  if (chars.length <= budget) return text;
+  if (!ascii) {
+    if (budget === 1) return "\u2026";
+    return `${chars.slice(0, budget - 1).join("")}\u2026`;
+  }
+  if (budget <= 3) return chars.slice(0, budget).join("");
+  return `${chars.slice(0, budget - 3).join("")}...`;
+}
+
+/**
+ * Fit a styled multi-segment single-line TUI row within `maxWidth` columns,
+ * preserving per-segment color/bold styling and avoiding Unicode ellipsis in ASCII mode.
+ */
+export function fitTuiSegments(
+  segments: readonly TuiTextSegment[],
+  maxWidth: number,
+  ascii: boolean,
+): TuiTextSegment[] {
+  const budget = Number.isFinite(maxWidth) ? Math.max(0, Math.floor(maxWidth)) : 0;
+  const nonEmpty = segments.filter((segment) => segment.text.length > 0);
+  if (budget === 0 || nonEmpty.length === 0) return [];
+
+  const totalLength = nonEmpty.reduce((sum, segment) => sum + Array.from(segment.text).length, 0);
+  if (totalLength <= budget) return nonEmpty;
+
+  const ellipsis = ascii ? (budget <= 3 ? "" : "...") : "\u2026";
+  let remaining = budget - ellipsis.length;
+  const kept: TuiTextSegment[] = [];
+
+  for (const segment of nonEmpty) {
+    if (remaining <= 0) break;
+    const chars = Array.from(segment.text);
+    if (chars.length <= remaining) {
+      kept.push(segment);
+      remaining -= chars.length;
+    } else {
+      kept.push({ ...segment, text: chars.slice(0, remaining).join("") });
+      remaining = 0;
+    }
+  }
+
+  if (ellipsis) {
+    const last = kept.at(-1);
+    if (last) {
+      kept[kept.length - 1] = { ...last, text: `${last.text}${ellipsis}` };
+    } else {
+      const first = nonEmpty[0];
+      if (first) kept.push({ ...first, text: ellipsis });
+    }
+  }
+
+  return kept;
+}
+
 export const TUIThemeContext = createContext(createTUITheme(false));
 
 /** Read the theme provided to the current TUI subtree. */

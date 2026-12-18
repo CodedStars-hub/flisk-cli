@@ -57,6 +57,7 @@ function mockStaleReport(staleProjects: ReturnType<typeof stale>[], totalSize = 
     totalImages: staleProjects.reduce((n, p) => n + p.imageCount, 0),
     totalProjects: staleProjects.length,
     totalSize,
+    totalSizeBytes: staleProjects.reduce((sum, project) => sum + project.estimatedSizeBytes, 0),
   });
 }
 
@@ -152,14 +153,19 @@ describe("flisk projects --stale --prune confirmation", () => {
     const textResult = await runProjects(["--stale"], false);
     expect(textResult.stdout).toContain("running: false");
     expect(textResult.stdout).toContain("running: true");
-    expect(textResult.stdout).toContain("Found 1 stale project (10.0 MB total space used):");
+    expect(textResult.stdout).toContain("Found 2 stale projects (210.0 MB total space used):");
+    expect(textResult.stdout).toContain("Stopped (1 project, 10.0 MB):");
     expect(textResult.stdout).toContain(
       "Directory missing, containers still running (1 project, 200.0 MB):",
     );
-    expect(textResult.stdout).not.toContain("210.0 MB");
 
     const jsonResult = await runProjects(["--stale", "--json"], false);
     const envelope = parseEnvelope(jsonResult.stdout);
+    expect(envelope.data).toMatchObject({
+      totalProjects: 2,
+      totalSize: "210.0 MB",
+      totalSizeBytes: 210 * 1024 * 1024,
+    });
     const listed = (envelope.data as { staleProjects: Array<{ name: string; running: boolean }> })
       .staleProjects;
     expect(listed.find((p) => p.name === "stopped-proj")?.running).toBe(false);

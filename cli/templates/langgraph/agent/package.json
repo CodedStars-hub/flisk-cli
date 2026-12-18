@@ -1,6 +1,9 @@
 {
   "name": "langgraph-agent",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "description": "The LangGraph agent. The setup job runs `npm install` here before the agent starts.",
   "dependencies": {

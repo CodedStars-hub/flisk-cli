@@ -23,8 +23,12 @@ export {
   tiltResourceLogs,
 } from "./up-readiness/format.js";
 export {
+  configuredReadyTimeoutFromEnv,
   DEFAULT_FAILURE_GRACE_MS,
+  DEFAULT_READY_TIMEOUT_MS,
   failureGraceFromEnv,
+  nativeReadyTimeoutMs,
+  readyTimeoutFromEnv,
   trackFailingSince,
   withinFailureGrace,
 } from "./up-readiness/grace.js";

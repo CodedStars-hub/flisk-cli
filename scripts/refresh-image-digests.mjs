@@ -72,7 +72,8 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-	const changes = refresh(root, { dryRun: process.argv.includes("--dry-run") });
+	const dryRun = process.argv.includes("--dry-run");
+	const changes = refresh(root, { dryRun });
 	for (const c of changes) console.log(`${c.ref}: ${c.from.slice(0, 19)} -> ${c.to.slice(0, 19)}`);
-	console.log(changes.length ? `${changes.length} digest(s) ${process.argv.includes("--dry-run") ? "would change" : "refreshed"}` : "all digests current");
+	console.log(changes.length ? `${changes.length} digest(s) ${dryRun ? "would change" : "refreshed"}` : "all digests current");
 }

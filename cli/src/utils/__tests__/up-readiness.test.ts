@@ -4,9 +4,12 @@ import { describe, expect, it } from "vitest";
 import { isStartupStalled } from "../startup-report.js";
 import {
   checkExpectedResources,
+  configuredReadyTimeoutFromEnv,
   evaluateTiltReadiness,
   failureGraceFromEnv,
   isAdvisoryResource,
+  nativeReadyTimeoutMs,
+  readyTimeoutFromEnv,
   waitForTiltResourcesReady,
 } from "../up-readiness.js";
 
@@ -476,6 +479,69 @@ describe("failureGraceFromEnv", () => {
     expect(failureGraceFromEnv("0")).toBe(0);
     for (const bad of [undefined, "", "120000ms", "-5", "Infinity"]) {
       expect(failureGraceFromEnv(bad)).toBe(120_000);
+    }
+  });
+});
+
+describe("FLISK_UP_READY_TIMEOUT_MS", () => {
+  /** Waits on a service that never becomes ready, one minute of fake time per poll, and returns when it gave up. */
+  async function giveUpAfter(value: string): Promise<number> {
+    const before = process.env.FLISK_UP_READY_TIMEOUT_MS;
+    process.env.FLISK_UP_READY_TIMEOUT_MS = value;
+    let clock = 0;
+    try {
+      const result = await waitForTiltResourcesReady(1, {
+        intervalMs: 1,
+        deferred: new Set(),
+        failureGraceMs: 0,
+        now: () => clock,
+        sleep: async () => {},
+        fetchJson: async () => {
+          clock += 60_000;
+          // A wait that never ends would hang the test instead of failing it.
+          if (clock > 3_600_000) throw new Error(`still waiting after an hour with "${value}"`);
+          return json(item("postgres", "ok", "pending"));
+        },
+        fetchLogs: async () => null,
+      });
+      expect(result.timedOut).toBe(true);
+      return clock;
+    } finally {
+      if (before === undefined) delete process.env.FLISK_UP_READY_TIMEOUT_MS;
+      else process.env.FLISK_UP_READY_TIMEOUT_MS = before;
+    }
+  }
+
+  it("falls back to 15 minutes for a value that is not a positive number of milliseconds", async () => {
+    for (const bad of ["15m", "", "0"]) {
+      const gaveUpAt = await giveUpAfter(bad);
+      expect(gaveUpAt).toBeGreaterThan(900_000);
+      expect(gaveUpAt).toBeLessThanOrEqual(900_000 + 2 * 60_000);
+    }
+  });
+
+  it("still honours a valid value", async () => {
+    expect(await giveUpAfter("300000")).toBeLessThanOrEqual(300_000 + 2 * 60_000);
+  });
+
+  it("leaves the local-process default alone unless the variable is set to a valid value", () => {
+    expect(configuredReadyTimeoutFromEnv("120000")).toBe(120_000);
+    for (const bad of [undefined, "", "  ", "15m", "0", "-5", "Infinity"]) {
+      expect(configuredReadyTimeoutFromEnv(bad)).toBeUndefined();
+    }
+    // No flag and no valid env value: undefined, so the native 60s default stands (not the 15-minute Tilt one).
+    expect(nativeReadyTimeoutMs(undefined, undefined)).toBeUndefined();
+    expect(nativeReadyTimeoutMs(undefined, "120000")).toBe(120_000);
+    expect(nativeReadyTimeoutMs(undefined, "15m")).toBeUndefined();
+    // An explicit --wait-timeout wins over the environment, as on the container path.
+    expect(nativeReadyTimeoutMs(300_000, "120000")).toBe(300_000);
+  });
+
+  it("parses only finite, positive values", () => {
+    expect(readyTimeoutFromEnv("900000")).toBe(900_000);
+    expect(readyTimeoutFromEnv("1")).toBe(1);
+    for (const bad of [undefined, "", "  ", "15m", "900s", "NaN", "0", "-5", "Infinity"]) {
+      expect(readyTimeoutFromEnv(bad)).toBe(900_000);
     }
   });
 });

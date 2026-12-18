@@ -132,6 +132,52 @@ describe("usage errors without --json (#4246, #469)", () => {
     expect(result.stderr).not.toContain("error: unknown");
   });
 
+  it.each([["version"], ["doctor"]])(
+    "an extra positional argument on %s is styled like an unknown command (#468)",
+    (command) => {
+      const result = runFlisk([command, "extra"], { cwd: process.cwd() });
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(
+        `❌ Too many arguments for '${command}'. Expected 0 arguments but got 1: extra.`,
+      );
+      expect(result.stderr).toContain(`In flisk ${command}`);
+      expect(result.stderr).toContain("💡 Suggestions:");
+      expect(result.stderr).toContain(`Run \`flisk ${command} --help\`.`);
+      expect(result.stderr).not.toContain("error: too many arguments");
+    },
+  );
+
+  it("an extra positional argument on status keeps its hint exactly once (#468)", () => {
+    const result = runFlisk(["status", "extra"], { cwd: process.cwd() });
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("❌ Too many arguments for 'status'");
+    expect(result.stderr).toContain("💡 Suggestions:");
+    expect(result.stderr).not.toContain("error: too many arguments");
+    expect(result.stderr.split("status shows the whole project")).toHaveLength(2);
+  });
+
+  it("an extra positional argument with --json keeps the USAGE envelope (#468)", () => {
+    const { status, stderr, error } = usageError(["version", "extra", "--json"]);
+    expect(status).toBe(2);
+    expect(stderr.trim()).toBe(
+      "Too many arguments for 'version'. Expected 0 arguments but got 1: extra.",
+    );
+    expect(error.code).toBe("USAGE");
+    expect(error.message).toBe(
+      "Too many arguments for 'version'. Expected 0 arguments but got 1: extra.",
+    );
+    expect(error.suggestions).toEqual([helpHint]);
+  });
+
+  it("a normal invocation is unchanged", () => {
+    const result = runFlisk(["version"], { cwd: process.cwd() });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(result.stderr).toBe("");
+  });
+
   it("--help with --json still prints help and exits 0", () => {
     const result = runFlisk(["config", "--help", "--json"], { cwd: process.cwd() });
     expect(result.status).toBe(0);

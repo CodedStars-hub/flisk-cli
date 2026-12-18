@@ -110,13 +110,16 @@ ${POWERSHELL_TYPE}
 
 ${typeValueBlocks}
 
-  # The stacks and the resources of the current project.
+  # The stacks and the resources of the current project. Each is looked up only when this completion uses it.
+  $positionalKind = ''
+  if ($positional.Contains($commandPath)) { $positionalKind = $positional[$commandPath] }
+  $isPositional = $wordToComplete -notlike '-*'
+  $needsStacks = $previous -eq '--stack' -or ($isPositional -and ($positionalKind -eq 'stacks' -or $positionalKind -eq 'stacks-and-resources'))
+  $needsResources = $previous -eq '--only' -or ($isPositional -and ($positionalKind -eq 'resources' -or $positionalKind -eq 'stacks-and-resources'))
   $stacks = @()
   $resources = @()
-  if ($previous -eq '--stack' -or $previous -eq '--only' -or $positional.Contains($commandPath)) {
-    try { $stacks = (flisk stacks --json | ConvertFrom-Json).data.stacks.name } catch { }
-    try { $resources = (flisk resources --json | ConvertFrom-Json).data.resources.name } catch { }
-  }
+  if ($needsStacks) { try { $stacks = (flisk stacks --json | ConvertFrom-Json).data.stacks.name } catch { } }
+  if ($needsResources) { try { $resources = (flisk resources --json | ConvertFrom-Json).data.resources.name } catch { } }
 
   # The stacks and the resources behind the flags of the current project.
   if ($previous -eq '--stack') {

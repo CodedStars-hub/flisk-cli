@@ -1,0 +1,201 @@
+{
+ "_": "Every place this repo touches an LLM. Written by `gel llm-surface --write`, checked by the llm-surface guard. Add \"accepted\": \"<reason>\" to an entry to accept its finding.",
+ "entries": [
+  {
+   "id": "input:cli/src/agent-runtimes/custom-index-template.ts:user:input",
+   "kind": "input",
+   "file": "cli/src/agent-runtimes/custom-index-template.ts",
+   "line": 447,
+   "name": "user:input",
+   "hash": "f9d86f7b",
+   "source": "user text",
+   "cap": false,
+   "fence": false,
+   "label": false,
+   "accepted": "saved to the session checkpoint, not sent to a model: the generated runtime has no model call until its owner adds one"
+  },
+  {
+   "id": "input:cli/src/backend-frameworks/mcp.ts:user:type+text+message",
+   "kind": "input",
+   "file": "cli/src/backend-frameworks/mcp.ts",
+   "line": 93,
+   "name": "user:type+text+message",
+   "hash": "00f08924",
+   "source": "user text",
+   "cap": true,
+   "fence": false,
+   "label": false,
+   "accepted": "placeholder prompt in a scaffolded MCP server: the user types the argument and their own assistant reads it"
+  },
+  {
+   "id": "input:cli/src/test-support/fake-mcp-server.ts:user:type+text+args",
+   "kind": "input",
+   "file": "cli/src/test-support/fake-mcp-server.ts",
+   "line": 140,
+   "name": "user:type+text+args",
+   "hash": "58ee546c",
+   "source": "user text",
+   "cap": true,
+   "fence": false,
+   "label": false,
+   "accepted": "test fixture: no model reads it"
+  },
+  {
+   "id": "call:cli/src/utils/tool-loop-template.ts:anthropic",
+   "kind": "call",
+   "file": "cli/src/utils/tool-loop-template.ts",
+   "line": 91,
+   "name": "anthropic",
+   "hash": "48b1fc89",
+   "stream": false
+  },
+  {
+   "id": "call:cli/src/utils/tool-loop-template.ts:chat/completions",
+   "kind": "call",
+   "file": "cli/src/utils/tool-loop-template.ts",
+   "line": 94,
+   "name": "chat/completions",
+   "hash": "27c8be42",
+   "stream": false
+  },
+  {
+   "id": "input:cli/templates/super-agent/planner/plan.mjs:user:goal",
+   "kind": "input",
+   "file": "cli/templates/super-agent/planner/plan.mjs",
+   "line": 41,
+   "name": "user:goal",
+   "hash": "a0310aeb",
+   "source": "dynamic",
+   "cap": true,
+   "fence": true,
+   "label": false
+  },
+  {
+   "id": "prompt:cli/templates/tool-loop/agent/server.mjs:systemPrompt",
+   "kind": "prompt",
+   "file": "cli/templates/tool-loop/agent/server.mjs",
+   "line": 24,
+   "name": "systemPrompt",
+   "hash": "b1f315c6",
+   "system": true,
+   "chars": 206,
+   "safety": true,
+   "refusal": true
+  },
+  {
+   "id": "input:cli/templates/tool-loop/agent/server.mjs:user:fenceQuestion+question",
+   "kind": "input",
+   "file": "cli/templates/tool-loop/agent/server.mjs",
+   "line": 97,
+   "name": "user:fenceQuestion+question",
+   "hash": "572fcb81",
+   "source": "user text",
+   "cap": true,
+   "fence": true,
+   "label": false
+  },
+  {
+   "id": "call:cli/templates/tool-loop/agent/server.mjs:chat/completions",
+   "kind": "call",
+   "file": "cli/templates/tool-loop/agent/server.mjs",
+   "line": 99,
+   "name": "chat/completions",
+   "hash": "7fb4bc4a",
+   "stream": false
+  },
+  {
+   "id": "call:cli/templates/tool-loop/agent/server.mjs:chat/completions#2",
+   "kind": "call",
+   "file": "cli/templates/tool-loop/agent/server.mjs",
+   "line": 123,
+   "name": "chat/completions",
+   "hash": "968ec2ef",
+   "stream": false
+  },
+  {
+   "id": "call:cli/templates/tool-loop/agent/server.mjs:chat/completions#3",
+   "kind": "call",
+   "file": "cli/templates/tool-loop/agent/server.mjs",
+   "line": 131,
+   "name": "chat/completions",
+   "hash": "c479603d",
+   "stream": false
+  },
+  {
+   "id": "input:cli/templates/tool-loop/agent/server.mjs:user:fenceQuestion+question#2",
+   "kind": "input",
+   "file": "cli/templates/tool-loop/agent/server.mjs",
+   "line": 179,
+   "name": "user:fenceQuestion+question",
+   "hash": "572fcb81",
+   "source": "user text",
+   "cap": true,
+   "fence": true,
+   "label": false
+  },
+  {
+   "id": "call:cli/templates/tool-loop/model/server.mjs:/v1/messages",
+   "kind": "call",
+   "file": "cli/templates/tool-loop/model/server.mjs",
+   "line": 73,
+   "name": "/v1/messages",
+   "hash": "694c22c0",
+   "stream": false
+  },
+  {
+   "id": "call:scripts/benchmark/compose-comparison/stacks.mjs:/v1/messages",
+   "kind": "call",
+   "file": "scripts/benchmark/compose-comparison/stacks.mjs",
+   "line": 284,
+   "name": "/v1/messages",
+   "hash": "027cb961",
+   "stream": false
+  },
+  {
+   "id": "prompt:scripts/wolf-review.mjs:buildPrompt",
+   "kind": "prompt",
+   "file": "scripts/wolf-review.mjs",
+   "line": 24,
+   "name": "buildPrompt",
+   "hash": "67df1deb",
+   "system": false,
+   "chars": 551,
+   "safety": true,
+   "refusal": true
+  },
+  {
+   "id": "call:scripts/wolf-review.mjs:chat/completions",
+   "kind": "call",
+   "file": "scripts/wolf-review.mjs",
+   "line": 63,
+   "name": "chat/completions",
+   "hash": "8f0f8f73",
+   "stream": false
+  },
+  {
+   "id": "input:scripts/wolf-review.mjs:user:buildPrompt+path+content",
+   "kind": "input",
+   "file": "scripts/wolf-review.mjs",
+   "line": 68,
+   "name": "user:buildPrompt+path+content",
+   "hash": "0fd4cc75",
+   "source": "user text",
+   "cap": true,
+   "fence": true,
+   "label": false
+  },
+  {
+   "id": "input:workers/app-builder-mcp/src/mcp.js:user:type+text",
+   "kind": "input",
+   "file": "workers/app-builder-mcp/src/mcp.js",
+   "line": 77,
+   "name": "user:type+text",
+   "hash": "b4216ca5",
+   "source": "user text",
+   "cap": false,
+   "fence": false,
+   "label": false,
+   "accepted": "the user types this argument and their own assistant reads it; capped at 600 characters"
+  }
+ ]
+}

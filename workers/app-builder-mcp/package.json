@@ -1,6 +1,8 @@
 {
   "name": "flisk-app-builder-mcp",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "type": "module",
   "scripts": {
     "test": "node --test",

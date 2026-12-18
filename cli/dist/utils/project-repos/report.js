@@ -4,7 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { readProjectConfig } from "../../generator/template-engine.js";
 import { defaultGitRunner } from "./clone.js";
-import { validateRepoList } from "./validate.js";
+import { redactRepoUrl, validateRepoList } from "./validate.js";
 /**
  * Doctor check for configured service repositories. Read-only: never modifies repository state.
  */
@@ -47,7 +47,7 @@ export async function checkProjectRepos(projectRoot, repos, runner = defaultGitR
     for (const repo of repoList) {
         const targetPath = resolve(projectRoot, repo.dir);
         if (!existsSync(targetPath)) {
-            missing.push(`${repo.url} at ${repo.dir}`);
+            missing.push(`${redactRepoUrl(repo.url)} at ${repo.dir}`);
             continue;
         }
         // Target exists: verify it is the top level of its own git repo. Git searches parent directories,

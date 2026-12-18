@@ -4,9 +4,9 @@ import { Box, measureElement, Text, useInput } from "ink";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ResourceSelectInputProps } from "../types/index.js";
-import { useTUITheme } from "./ui-theme.js";
+import { fitTuiText, useTUITheme } from "./ui-theme.js";
 
-// Keys match what ink-select-input handled: up/down or k/j (wrapping), 1-9 to pick, Enter to select.
+// Handles up/down or k/j (wrapping) and Enter to select; digit keys 1-5 are reserved for TUIApp tab switching.
 export const ResourceSelectInput: React.FC<ResourceSelectInputProps> = ({
   items,
   onSelect,
@@ -44,36 +44,48 @@ export const ResourceSelectInput: React.FC<ResourceSelectInputProps> = ({
         setSelected((i) => (i === 0 ? items.length - 1 : i - 1));
       if ((plainKey && input === "j") || key.downArrow)
         setSelected((i) => (i === items.length - 1 ? 0 : i + 1));
-      if (/^[1-9]$/.test(input)) {
-        const item = items[Number(input) - 1];
-        if (item) onSelect(item);
-      }
       const current = items[selected];
       if (key.return && current) onSelect(current);
     },
     { isActive },
   );
 
+  const rowWidth = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : undefined;
+
   return (
     <Box ref={listRef} flexDirection="column" width={width}>
       {items.slice(firstVisible, firstVisible + visibleCount).map((item, index) => {
         const isSelected = firstVisible + index === selected;
+        const prefix = isSelected ? `${theme.selectionMarker} ` : "    ";
+        const prefixWidth = Array.from(prefix).length;
+        const displayPrefix =
+          rowWidth !== undefined && rowWidth <= prefixWidth
+            ? fitTuiText(`${prefix}${item.label}`, rowWidth, theme.ascii)
+            : prefix;
+        const displayLabel =
+          rowWidth === undefined
+            ? item.label
+            : rowWidth <= prefixWidth
+              ? ""
+              : fitTuiText(item.label, rowWidth - prefixWidth, theme.ascii);
         return (
           <Box key={item.value} width={width}>
-            <Text wrap="truncate-end">
+            <Text wrap={theme.ascii ? undefined : "truncate-end"}>
               <Text
                 color={isSelected ? theme.selectedForeground : theme.muted}
                 backgroundColor={isSelected ? theme.selectedBackground : undefined}
               >
-                {isSelected ? `${theme.selectionMarker} ` : "    "}
+                {displayPrefix}
               </Text>
-              <Text
-                color={isSelected ? theme.selectedForeground : theme.foreground}
-                bold={isSelected || theme.highContrast}
-                backgroundColor={isSelected ? theme.selectedBackground : undefined}
-              >
-                {item.label}
-              </Text>
+              {displayLabel && (
+                <Text
+                  color={isSelected ? theme.selectedForeground : theme.foreground}
+                  bold={isSelected || theme.highContrast}
+                  backgroundColor={isSelected ? theme.selectedBackground : undefined}
+                >
+                  {displayLabel}
+                </Text>
+              )}
             </Text>
           </Box>
         );

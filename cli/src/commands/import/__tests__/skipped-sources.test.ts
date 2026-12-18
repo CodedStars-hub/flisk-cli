@@ -158,7 +158,11 @@ describe("executeImport skipped Procfile report", () => {
         files: { "docker-compose.yml": COMPOSE },
       });
       await executeImport([dir], { dryRun: true });
-      expect(err).not.toHaveBeenCalled();
+      // The import-target notice (#538) is the only line on stderr; no skipped-sources notice is printed.
+      const printed = err.mock.calls
+        .flat()
+        .filter((line) => !String(line).startsWith("-> Import target:"));
+      expect(printed).toEqual([]);
     } finally {
       err.mockRestore();
       mocks.spawn.mockReset();

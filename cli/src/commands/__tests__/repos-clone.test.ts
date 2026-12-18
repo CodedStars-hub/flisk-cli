@@ -114,4 +114,25 @@ describe("flisk repos clone", () => {
       },
     ]);
   });
+
+  it("redacts embedded URL credentials in --dry-run --json and failed --json output", () => {
+    const secretUrl = "https://user:ghp_SecretToken999@example.invalid/acme/orders.git";
+    const root = projectWithRepos([{ url: secretUrl, dir: "services/orders" }]);
+
+    const dryRun = runFlisk(["repos", "clone", "--dry-run", "--json"], { cwd: root });
+    expect(dryRun.status, dryRun.stdout + dryRun.stderr).toBe(0);
+    expect(dryRun.stdout + dryRun.stderr).not.toContain("ghp_SecretToken999");
+    expect(parseEnvelope(dryRun.stdout).data.cloned).toEqual([
+      { url: "https://***@example.invalid/acme/orders.git", dir: "services/orders" },
+    ]);
+
+    const failed = runFlisk(["repos", "clone", "--json"], { cwd: root });
+    expect(failed.status, failed.stdout + failed.stderr).toBe(1);
+    expect(failed.stdout + failed.stderr).not.toContain("ghp_SecretToken999");
+    expect(parseEnvelope(failed.stdout).data.results[0]).toMatchObject({
+      url: "https://***@example.invalid/acme/orders.git",
+      dir: "services/orders",
+      status: "failed",
+    });
+  });
 });

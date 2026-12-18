@@ -152,17 +152,24 @@ export async function statusAction(options: StatusActionOptions, command: Comman
           throw errorFactories.stackNotFound(options.stack);
         }
         const stateRoot = inferredStateRoot(process.cwd());
+        const { service } = inferredProject;
         const runState = readNativeRunState(stateRoot);
         const runIsAlive = await isNativeRunSupervisorAlive(runState);
+        const recorded = runState?.services[service.name];
+        const states = runIsAlive ? nativeServiceStates(stateRoot, [service.name]) : null;
+        // An inferred dev server is not a one-shot job. Its old ready flag cannot mean it finished successfully.
+        if (
+          states?.[service.name]?.status === "ready" &&
+          (recorded?.pid === undefined || !isProcessAlive(recorded.pid))
+        ) {
+          states[service.name] = { status: "pending", reason: "restarting" };
+        }
         // A run on record whose supervisor is gone means the service is stopped; a live pid whose identity cannot be
         // confirmed leaves the check, not the service, undecided (#5131).
-        const inferredStatus = runIsAlive
-          ? "ready"
-          : runState === null || !isProcessAlive(runState.pid)
-            ? "stopped"
-            : "unknown";
+        const inferredStatus =
+          states?.[service.name]?.status ??
+          (runState === null || !isProcessAlive(runState.pid) ? "stopped" : "unknown");
         // The run on record holds the port and address `flisk up` actually assigned; the script's --port is only a hint.
-        const recorded = runState?.services[inferredProject.service.name];
         const inferredPort = recorded?.port ?? inferredProject.service.config?.port ?? null;
         const inferredUrl =
           recorded?.url ?? (inferredPort === null ? null : `http://localhost:${inferredPort}`);
@@ -179,7 +186,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
           showStep("Flisk Status\n");
           console.log(chalk.bold("Runtime:"), "local processes (no Docker, no Tilt)");
           console.log(
-            `  ${runIsAlive ? "✓" : "…"} ${inferredProject.service.name} ${inferredStatus}\n`,
+            `  ${inferredStatus === "ready" ? "✓" : "…"} ${service.name} ${inferredStatus}\n`,
           );
           if (options.usage && process.platform === "win32") {
             showDetail("Usage is not available on Windows; every service reports usage: null.");
@@ -203,15 +210,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
                 // root), so the reported identity is the one the service actually received.
                 checkout: getCheckoutIdentity(stateRoot),
                 // The readiness question a local-process report answers at data.readiness (#5131); null when no run is up.
-                readiness: runIsAlive
-                  ? {
-                      ready: true,
-                      failures: [],
-                      pending: 0,
-                      timedOut: false,
-                      enabled: [inferredProject.service.name],
-                    }
-                  : null,
+                readiness: states ? readinessFromNativeStates(states) : null,
                 resourceCount: 1,
                 resources: [
                   {
@@ -234,7 +233,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
           );
         }
         if (options.strict) {
-          failStrictStatus(runIsAlive ? [] : null);
+          failStrictStatus(strictNotReadyForRun([service], states, 1));
         }
         return;
       }

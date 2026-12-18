@@ -106,12 +106,9 @@ async function checkHttpStatus(
     });
     await response.body?.cancel();
 
-    // 401 and 403 mean the service answered and asked for credentials.
-    const { status } = response;
-    if ((status >= 200 && status < 400) || status === 401 || status === 403) {
-      return "running";
-    }
-    return "stopped";
+    // Any HTTP reply means the service is listening: a 404 at `/` or a 401 is a healthy API with no route there.
+    // Only a refused or failed connection (no reply at all) counts as stopped.
+    return "running";
   } catch (err: unknown) {
     report({ kind: "http", message: `Could not reach ${url} (HTTP check failed)` });
     logVerbose(`HTTP check error details for ${url}`, err);
@@ -123,6 +120,7 @@ export function determineDefaultDomain(
   dockerUp = true,
   report: (message: string) => void = (message) => console.warn(chalk.yellow(`⚠️ ${message}`)),
   projectRoot: string | null = findProjectRoot(),
+  runningLabels?: readonly string[],
 ): string {
   if (projectRoot) {
     const checkoutDomain = getCheckoutDomain(projectRoot);
@@ -136,11 +134,16 @@ export function determineDefaultDomain(
   const domains = new Set<string>();
   if (dockerUp) {
     try {
-      const traefikLabels = execFileSync(
-        findOnPath("docker") ?? "docker",
-        ["ps", "--filter", "label=traefik.enable=true", "--format", "{{.Labels}}"],
-        { encoding: "utf-8", windowsHide: process.platform === "win32" },
-      );
+      // A run that already listed the containers reuses their labels instead of spawning another `docker ps`.
+      const traefikLabels = runningLabels
+        ? runningLabels
+            .filter((labels) => labels.split(",").includes("traefik.enable=true"))
+            .join("\n")
+        : execFileSync(
+            findOnPath("docker") ?? "docker",
+            ["ps", "--filter", "label=traefik.enable=true", "--format", "{{.Labels}}"],
+            { encoding: "utf-8", windowsHide: process.platform === "win32" },
+          );
 
       // Capture every Host(`...`) in a rule (multi-host rules included), avoid ReDoS with bounded classes
       const domainRegex = /Host\(`([a-zA-Z0-9_.-]{1,100})`\)/g;
@@ -218,6 +221,7 @@ export async function checkServiceStatus(
   _port?: number,
   url?: string,
   report: (warning: ServiceStatusWarning) => void = reportStatusWarning,
+  runningContainers?: readonly string[],
 ): Promise<"running" | "stopped" | "unknown"> {
   if (url) {
     let validUrl: URL;
@@ -238,8 +242,13 @@ export async function checkServiceStatus(
     if (httpStatus !== "unavailable") return httpStatus;
   }
 
+  const containerName = sanitizeForShell(serviceName);
+  // A run that already listed the containers matches the name in memory instead of spawning `docker ps` per service.
+  if (runningContainers) {
+    return runningContainers.some((name) => name.includes(containerName)) ? "running" : "stopped";
+  }
+
   try {
-    const containerName = sanitizeForShell(serviceName);
     const result = await execSafe(
       "docker",
       ["ps", "--filter", `name=${containerName}`, "--format", "{{.Names}}"],
@@ -258,16 +267,52 @@ export async function checkServiceStatus(
 }
 
 /**
- * Whether the Docker daemon answers `docker ps`, probed once per `networks` run. When it cannot, every per-service Docker
- * lookup below would fail the same way, so the run skips them behind a single warning.
+ * The names of the running containers, read with one `docker ps` per `networks` run. Null when the daemon does not answer:
+ * every per-service Docker lookup would fail the same way, so the run skips them behind a single warning.
  */
-export async function isDockerReachable(): Promise<boolean> {
+export interface RunningContainer {
+  name: string;
+  labels: string;
+}
+
+export async function listRunningContainers(): Promise<RunningContainer[] | null> {
   try {
-    await execSafe("docker", ["ps"], { timeout: 5000 });
-    return true;
+    const output = await execSafe("docker", ["ps", "--format", "{{.Names}}\t{{.Labels}}"], {
+      timeout: 5000,
+    });
+    return output
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0)
+      .map((line) => {
+        const tab = line.indexOf("\t");
+        return tab === -1
+          ? { name: line, labels: "" }
+          : { name: line.slice(0, tab), labels: line.slice(tab + 1) };
+      });
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** How many URL probes run at once, so a project with many services does not start them all together. */
+const PROBE_CONCURRENCY = 8;
+
+/** Maps `items` through `fn` with at most `limit` calls in flight; results keep the input order. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index] as T, index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 /** The one line a dead Docker produces, in place of one warning per service per check. */
@@ -300,6 +345,32 @@ function summarizeStatusWarnings(
     return [`${httpFailures.length} URLs not reachable`, ...others];
   }
   return statusWarnings.map((warning) => warning.message);
+}
+
+/** Formats the boxed header subtitle for `flisk networks`, handling both FLISK_SERVICE_BASE_URL and FLISK_PUBLIC_HOST. */
+function formatNetworksHeaderSubtitle(
+  isNative: boolean,
+  baseDomain: string | undefined,
+  httpPort: number | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (isNative) return "Local processes (no Docker, no Tilt)";
+  if (baseDomain) return `Domain: http://${baseDomain}:${httpPort}`;
+  if (env.FLISK_SERVICE_BASE_URL) return `Base URL: ${env.FLISK_SERVICE_BASE_URL}`;
+  const publicHost = env.FLISK_PUBLIC_HOST;
+  if (publicHost) {
+    if (publicHost.includes("://")) return `Base URL: ${publicHost}`;
+    let hasExplicitPort = false;
+    try {
+      hasExplicitPort = new URL(`http://${publicHost}`).port !== "";
+    } catch {
+      // Unparseable host string: display as given without appending a duplicate port.
+      return `Domain: http://${publicHost}`;
+    }
+    const portSuffix = !hasExplicitPort && httpPort && httpPort !== 80 ? `:${httpPort}` : "";
+    return `Domain: http://${publicHost}${portSuffix}`;
+  }
+  return `Domain: http://localhost${httpPort ? `:${httpPort}` : ""}`;
 }
 
 export const networksCommand = addProjectOption(
@@ -358,8 +429,13 @@ export const networksCommand = addProjectOption(
       const routableServices = services.filter(isRoutableService);
       // Probe Docker once per run: a dead daemon makes every per-service lookup fail the same way, so the run emits one
       // warning and shows every service as stopped instead of repeating a warning per service per check.
-      const dockerUp =
-        nativeStates !== null || routableServices.length === 0 ? true : await isDockerReachable();
+      const runningContainers =
+        nativeStates !== null || routableServices.length === 0
+          ? undefined
+          : await listRunningContainers();
+      const dockerUp = runningContainers !== null;
+      const runningNames = runningContainers?.map((container) => container.name);
+      const runningLabels = runningContainers?.map((container) => container.labels);
       const warnings: string[] = [];
       const collectWarning = (message: string): void => {
         warnings.push(message);
@@ -370,7 +446,7 @@ export const networksCommand = addProjectOption(
       const baseDomain =
         nativeStates !== null || process.env.FLISK_SERVICE_BASE_URL || process.env.FLISK_PUBLIC_HOST
           ? undefined
-          : determineDefaultDomain(dockerUp, collectWarning, projectRoot);
+          : determineDefaultDomain(dockerUp, collectWarning, projectRoot, runningLabels);
       const warningBuckets = routableServices.map((): ServiceStatusWarning[] => []);
       const servicesWithUrls: ServiceUrl[] = nativeStates
         ? services.flatMap((s) => {
@@ -391,35 +467,37 @@ export const networksCommand = addProjectOption(
               },
             ];
           })
-        : await Promise.all(
-            routableServices.map(async (s, index) => {
-              const url = resolveServiceUrl(s, httpPort, baseDomain) ?? "";
-              const resolvedPath = resolveServicePath(s);
-              const basePath = resolvedPath.startsWith("/") ? resolvedPath : `/${resolvedPath}`;
-              const port = s.config?.port;
-              const status = dockerUp
-                ? await checkServiceStatus(s.name, port, url, (warning) =>
-                    warningBuckets[index]?.push(warning),
-                  )
-                : "stopped";
+        : await mapWithConcurrency(routableServices, PROBE_CONCURRENCY, async (s, index) => {
+            const url = resolveServiceUrl(s, httpPort, baseDomain) ?? "";
+            const resolvedPath = resolveServicePath(s);
+            const basePath = resolvedPath.startsWith("/") ? resolvedPath : `/${resolvedPath}`;
+            const port = s.config?.port;
+            const status = dockerUp
+              ? await checkServiceStatus(
+                  s.name,
+                  port,
+                  url,
+                  (warning) => warningBuckets[index]?.push(warning),
+                  runningNames,
+                )
+              : "stopped";
 
-              return {
-                name: s.name,
-                stack: s.stack,
-                path: relativeResourceFolder(projectRoot, s.configPath),
-                basePath,
-                url,
-                // A web UI is routed by Host header, so an IP URL would never reach its router.
-                ...(process.platform === "win32" && !isWebUiBringYourOwn(s)
-                  ? {
-                      loopbackUrl: `http://127.0.0.1:${httpPort}${basePath}`.replace(/\/$/, ""),
-                    }
-                  : {}),
-                port,
-                status,
-              };
-            }),
-          );
+            return {
+              name: s.name,
+              stack: s.stack,
+              path: relativeResourceFolder(projectRoot, s.configPath),
+              basePath,
+              url,
+              // A web UI is routed by Host header, so an IP URL would never reach its router.
+              ...(process.platform === "win32" && !isWebUiBringYourOwn(s)
+                ? {
+                    loopbackUrl: `http://127.0.0.1:${httpPort}${basePath}`.replace(/\/$/, ""),
+                  }
+                : {}),
+              port,
+              status,
+            };
+          });
 
       const filteredServices = options.stack
         ? servicesWithUrls.filter((s) => s.stack === options.stack)
@@ -476,11 +554,7 @@ export const networksCommand = addProjectOption(
       }
       printBoxedHeader(
         nativeStates ? "🌐  SERVICE ADDRESSES" : "🌐  TRAEFIK NETWORKS",
-        nativeStates
-          ? "Local processes (no Docker, no Tilt)"
-          : baseDomain
-            ? `Domain: http://${baseDomain}:${httpPort}`
-            : `Base URL: ${process.env.FLISK_SERVICE_BASE_URL}`,
+        formatNetworksHeaderSubtitle(Boolean(nativeStates), baseDomain, httpPort),
         DEFAULT_BOX_WIDTH,
       );
 

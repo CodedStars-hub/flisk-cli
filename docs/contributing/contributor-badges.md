@@ -44,6 +44,9 @@ Your **tier** comes from your merged PRs across every `flisk-sh` repository:
 | Flisk Veteran | 30 |
 | Flisk Elite | 50 |
 | Flisk Legend | 100 |
+| Flisk Mythic | 250 |
+| Flisk Titan | 500 |
+| Flisk Immortal | 1000 |
 
 Your **belt** comes from the hardest `rank:` label on the issues your PRs fixed:
 

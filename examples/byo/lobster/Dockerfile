@@ -8,7 +8,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ARG LOBSTER_VERSION=v2026.8
 ARG LOBSTER_SHA256=2f03fb96fdaf6935469c99e43ffb182cab0d797faec7b26eccc9a732df32ad31
-RUN curl -fsSL -o /tmp/lobster.zip "https://github.com/aardappel/lobster/releases/download/${LOBSTER_VERSION}/lobster_linux_release.zip" \
+RUN curl --proto '=https' -fsSL -o /tmp/lobster.zip "https://github.com/aardappel/lobster/releases/download/${LOBSTER_VERSION}/lobster_linux_release.zip" \
  && echo "${LOBSTER_SHA256}  /tmp/lobster.zip" | sha256sum -c - \
  && unzip -q /tmp/lobster.zip -d /opt/lobster \
  && rm /tmp/lobster.zip

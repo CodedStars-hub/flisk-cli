@@ -6,11 +6,23 @@ import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { errorFactories, FliskError, runCommand } from "../utils/errors.js";
 import { getHostPortPlan } from "../utils/host-port-config.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
+import { DEFAULT_MCP_CHECK_TIMEOUT_MS } from "../utils/mcp-check/run.js";
 import { runMcpCheck } from "../utils/mcp-check.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
 import { buildServicePorts } from "../utils/status-ports.js";
 import { trimEndChars } from "../utils/trim-chars.js";
+const MAX_TIMEOUT_SECONDS = 600;
+/** `--timeout` as milliseconds. A value that is not a whole number of seconds from 1 to 600 is a usage error. */
+export function parseMcpCheckTimeoutMs(value) {
+    if (value === undefined)
+        return DEFAULT_MCP_CHECK_TIMEOUT_MS;
+    const seconds = typeof value === "number" ? value : Number(String(value).trim() || Number.NaN);
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_TIMEOUT_SECONDS) {
+        throw new FliskError(`--timeout must be a whole number of seconds from 1 to ${MAX_TIMEOUT_SECONDS}`, ["Pass the limit for each request in seconds, for example --timeout 5"], 2);
+    }
+    return seconds * 1000;
+}
 function isLoopbackHost(hostname) {
     const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
     return (host === "localhost" ||
@@ -119,12 +131,15 @@ export function createMcpCheckCommand() {
         .argument("<target>", "An https URL of the MCP endpoint, or the name of a resource in this project")
         .option("--call", "Also call each tool once with sample arguments (a call can reach the network)", false)
         .option("--no-icon", "Skip the icon-512.png check")
+        .option("--timeout <seconds>", `Limit for each request; a request that reaches it is not retried and ends the check (default: ${DEFAULT_MCP_CHECK_TIMEOUT_MS / 1000})`)
         .option("--json", "Print the report as a JSON envelope", false)
         .showHelpAfterError("\nPass an https URL of the MCP endpoint, or a resource name from `flisk resources`.")
         .action(async (targetArg, options) => {
         const run = async () => {
+            const timeoutMs = parseMcpCheckTimeoutMs(options.timeout);
             const target = await resolveMcpCheckTarget(targetArg);
             const report = await runMcpCheck(target.url, {
+                timeoutMs,
                 call: options.call === true,
                 icon: options.icon !== false,
                 userAgent: `flisk-mcp-check/${getPackageVersion()} (+https://flisk.sh)`,

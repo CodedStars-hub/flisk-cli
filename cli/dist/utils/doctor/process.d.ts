@@ -4,6 +4,7 @@ import { type HostCommandCache } from "../host-command-cache.js";
 import { type PortOwnerDetails } from "../port-owner.js";
 import { type HealthProbe } from "../service-urls.js";
 import type { SmokeResult } from "../smoke.js";
+import { type DoctorSourceScan } from "./source-scan.js";
 export { projectConfigEnablesVerdaccio, projectExpectsVerdaccio } from "./verdaccio-project.js";
 export declare const EXEC_TIMEOUT_MS = 10000;
 export declare const HOST_PORT_FIXES: {
@@ -122,10 +123,10 @@ export interface MissingHealthRoute {
  * Fastify and hand-rolled `url.pathname === "/health"` checks. Services
  * without a src/ directory are skipped, since there is nothing to read.
  */
-export declare function findMissingHealthRoutes(resources: DiscoveredResource[]): MissingHealthRoute[];
+export declare function findMissingHealthRoutes(resources: DiscoveredResource[], scan?: DoctorSourceScan): MissingHealthRoute[];
 /**
  * A backend without its health route never passes the container healthcheck,
  * so Traefik never routes to it and every request gets a 404 - after a slow
  * image build, with nothing in `flisk up` saying why. Catch it before starting.
  */
-export declare function checkHealthRoutes(projectRoot?: string): CheckResult;
+export declare function checkHealthRoutes(projectRoot?: string, scan?: DoctorSourceScan): CheckResult;

@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { execFileSync } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import type { CheckResult } from "../types/index.js";
 import { toComposeProjectName } from "./compose-project-name.js";
 import { parsePublishedPortHolders, probeHostPort } from "./doctor-runtime.js";
+import { execFileAsync } from "./exec-async.js";
 import { bunInstallCommand, tiltInstallCommand } from "./install-commands.js";
 import { findProjectRoot } from "./paths.js";
 import { getProjectName } from "./service-urls.js";
 import { findOnPath } from "./which.js";
+
+const PROBE_TIMEOUT_MS = 10_000;
 
 const WINDOWS_DNS_FAILURE =
   "Windows did not resolve *.flisk.localhost to 127.0.0.1. Browser URLs with hostnames will fail until you fix hosts or use the 127.0.0.1 URLs printed by flisk networks.";
@@ -39,6 +41,20 @@ export function findExternallyOccupiedPorts(
     const name = holder.name.toLowerCase();
     return !name.startsWith(`${prefix}_`) && !name.startsWith(`${prefix}-`);
   });
+}
+
+/** Run one Windows probe without blocking the event loop; resolves with its trimmed stdout. */
+async function runWindowsProbe(
+  file: string,
+  args: string[],
+  timeoutMs = PROBE_TIMEOUT_MS,
+): Promise<string> {
+  const { stdout } = await execFileAsync(file, args, {
+    encoding: "utf-8",
+    timeout: timeoutMs,
+    windowsHide: true,
+  });
+  return String(stdout).trim();
 }
 
 function checkDockerTool(): string | null {
@@ -95,30 +111,35 @@ export function checkWindowsRuntimeTools(): CheckResult {
   };
 }
 
-export function checkWindowsDockerMode(): CheckResult {
-  try {
-    const osType = execFileSync(
-      findOnPath("docker") ?? "docker",
-      ["info", "--format", "{{.OSType}}"],
-      {
-        encoding: "utf-8",
-        timeout: 10_000,
-        windowsHide: true,
-      },
-    ).trim();
-    if (osType.toLowerCase() === "windows") {
-      return {
-        name: "Docker container mode",
-        didPass: false,
-        message: "Docker Desktop is using Windows containers. Flisk requires Linux containers.",
-        fix: '1. Open Docker Desktop → Settings → General\n2. Ensure "Use WSL 2 instead of Hyper-V" is checked\n3. Click "Apply & Restart"\n4. Verify: docker info --format \'{{.OSType}}\' (should print "linux")\nDocs: https://docs.docker.com/desktop/wsl/',
-      };
-    }
+/** The Docker container-mode finding for one `docker info --format {{.OSType}}` answer. */
+export function dockerModeResult(osType: string): CheckResult {
+  if (osType.toLowerCase() === "windows") {
     return {
       name: "Docker container mode",
-      didPass: true,
-      message: "Docker Desktop is using Linux containers",
+      didPass: false,
+      message: "Docker Desktop is using Windows containers. Flisk requires Linux containers.",
+      fix: '1. Open Docker Desktop → Settings → General\n2. Ensure "Use WSL 2 instead of Hyper-V" is checked\n3. Click "Apply & Restart"\n4. Verify: docker info --format \'{{.OSType}}\' (should print "linux")\nDocs: https://docs.docker.com/desktop/wsl/',
     };
+  }
+  return {
+    name: "Docker container mode",
+    didPass: true,
+    message: "Docker Desktop is using Linux containers",
+  };
+}
+
+/**
+ * Read the Docker container mode without blocking the event loop. The caller starts this together
+ * with the host probes, so a hung daemon costs one timeout for the whole run (#863).
+ */
+export async function checkWindowsDockerMode(): Promise<CheckResult> {
+  try {
+    const osType = await runWindowsProbe(findOnPath("docker") ?? "docker", [
+      "info",
+      "--format",
+      "{{.OSType}}",
+    ]);
+    return dockerModeResult(osType);
   } catch {
     return {
       name: "Docker container mode",
@@ -129,25 +150,54 @@ export function checkWindowsDockerMode(): CheckResult {
   }
 }
 
+/** True when every *.flisk.localhost name resolves to loopback, probed together. */
+async function checkLocalhostDns(): Promise<boolean> {
+  const answers = await Promise.all(
+    ["flisk.localhost", "example.flisk.localhost"].map(async (host) => {
+      try {
+        const records = await lookup(host, { all: true, verbatim: true });
+        return loopbackAddresses(records.map((record) => record.address));
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return answers.every(Boolean);
+}
+
 export async function checkWindowsHostConfiguration(): Promise<CheckResult> {
   const warnings: string[] = [];
-  let excludedRanges: Array<[number, number]> = [];
-  try {
-    const output = execFileSync(
-      "netsh",
-      ["interface", "ipv4", "show", "excludedportrange", "protocol=tcp"],
-      { encoding: "utf-8", timeout: 10_000, windowsHide: true },
-    );
-    excludedRanges = parseExcludedPortRanges(output);
-  } catch {
+  const requiredPorts = [80, 443, 5432];
+  // Every probe below waits on an external program, and each can wait out its own timeout. Start
+  // them together so the probes overlap, the event loop keeps running, and a hung Docker daemon
+  // costs one timeout for the run instead of one per probe (#863).
+  const [excludedRanges, dockerPs, occupied, autocrlf, dnsOk] = await Promise.all([
+    runWindowsProbe("netsh", [
+      "interface",
+      "ipv4",
+      "show",
+      "excludedportrange",
+      "protocol=tcp",
+    ]).then(parseExcludedPortRanges, () => null),
+    runWindowsProbe(findOnPath("docker") ?? "docker", [
+      "ps",
+      "--format",
+      "{{.Names}}\\t{{.Ports}}",
+    ]).catch(() => null),
+    Promise.all(
+      requiredPorts.map(async (port) => ((await probeHostPort(port)) === "in-use" ? port : null)),
+    ).then((ports) => ports.filter((port): port is number => port !== null)),
+    runWindowsProbe("git", ["config", "core.autocrlf"], 5_000).catch(() => null),
+    checkLocalhostDns(),
+  ]);
+  if (excludedRanges === null) {
     warnings.push(
       "Could not inspect Windows Hyper-V excluded TCP port ranges.\n  Fix: run as Administrator: netsh interface ipv4 show excludedportrange protocol=tcp\n  If netsh fails, this check is skipped.",
     );
   }
 
-  const requiredPorts = [80, 443, 5432];
   const excluded = requiredPorts.filter((port) =>
-    excludedRanges.some(([start, end]) => port >= start && port <= end),
+    (excludedRanges ?? []).some(([start, end]) => port >= start && port <= end),
   );
   if (excluded.length > 0) {
     warnings.push(
@@ -155,34 +205,17 @@ export async function checkWindowsHostConfiguration(): Promise<CheckResult> {
     );
   }
 
-  const occupied: number[] = [];
-  for (const port of requiredPorts) {
-    if ((await probeHostPort(port)) === "in-use") occupied.push(port);
-  }
   let dockerHolders: ReturnType<typeof parsePublishedPortHolders> = [];
-  try {
-    const dockerPs = execFileSync(
-      findOnPath("docker") ?? "docker",
-      ["ps", "--format", "{{.Names}}\\t{{.Ports}}"],
-      { encoding: "utf-8", timeout: 10_000, windowsHide: true },
-    );
-    dockerHolders = parsePublishedPortHolders(dockerPs, requiredPorts);
-  } catch {
-    // Runtime checks report Docker daemon errors independently.
-  }
+  if (dockerPs !== null) dockerHolders = parsePublishedPortHolders(dockerPs, requiredPorts);
   const projectName = findProjectRoot() ? getProjectName() : "";
   const externallyOccupied = findExternallyOccupiedPorts(occupied, dockerHolders, projectName);
   if (externallyOccupied.length > 0) {
     try {
-      const owners = execFileSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-Command",
-          `$ports = '${externallyOccupied.join(",")}'.Split(','); foreach ($port in $ports) { Get-NetTCPConnection -LocalPort ([int]$port) -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $connection = $_; $service = Get-CimInstance Win32_Service | Where-Object { $_.ProcessId -eq $connection.OwningProcess } | Select-Object -First 1; if ([int]$port -eq 80 -and ($service.Name -eq 'W3SVC' -or $connection.OwningProcess -eq 4)) { '80: IIS / World Wide Web Publishing (HTTP.sys)' } elseif ($service) { '{0}: {1}' -f $port, $service.DisplayName } else { '{0}: PID {1}' -f $port, $connection.OwningProcess } } }`,
-        ],
-        { encoding: "utf-8", timeout: 10_000, windowsHide: true },
-      ).trim();
+      const owners = await runWindowsProbe("powershell.exe", [
+        "-NoProfile",
+        "-Command",
+        `$ports = '${externallyOccupied.join(",")}'.Split(','); $svc = @{}; Get-CimInstance Win32_Service | ForEach-Object { if (-not $svc.ContainsKey([int]$_.ProcessId)) { $svc[[int]$_.ProcessId] = $_ } }; foreach ($port in $ports) { Get-NetTCPConnection -LocalPort ([int]$port) -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $connection = $_; $service = $svc[[int]$connection.OwningProcess]; if ([int]$port -eq 80 -and ($service.Name -eq 'W3SVC' -or $connection.OwningProcess -eq 4)) { '80: IIS / World Wide Web Publishing (HTTP.sys)' } elseif ($service) { '{0}: {1}' -f $port, $service.DisplayName } else { '{0}: PID {1}' -f $port, $connection.OwningProcess } } }`,
+      ]);
       warnings.push(
         `⚠️ Ports ${externallyOccupied.join(", ")} are already listening${owners ? `:\n${owners}` : "."}\n  Fix: stop the conflicting service or change Flisk ports (FLISK_HTTP_PORT, etc.)\n  Verify: flisk doctor\n  Docs: https://github.com/flisk-sh/flisk-cli/blob/main/docs/wsl2.md#troubleshooting`,
       );
@@ -193,34 +226,16 @@ export async function checkWindowsHostConfiguration(): Promise<CheckResult> {
     }
   }
 
-  let dnsOk = true;
-  for (const host of ["flisk.localhost", "example.flisk.localhost"]) {
-    try {
-      const records = await lookup(host, { all: true, verbatim: true });
-      if (!loopbackAddresses(records.map((record) => record.address))) dnsOk = false;
-    } catch {
-      dnsOk = false;
-    }
-  }
   if (!dnsOk) {
     warnings.push(
       `${WINDOWS_DNS_FAILURE}\n  Fix: add these lines to C:\\Windows\\System32\\drivers\\etc\\hosts (run Notepad as Administrator):\n    127.0.0.1 flisk.localhost\n    127.0.0.1 example.flisk.localhost\n  Verify: ping flisk.localhost (should resolve to 127.0.0.1)\n  Docs: https://github.com/flisk-sh/flisk-cli/blob/main/docs/wsl2.md#troubleshooting`,
     );
   }
 
-  try {
-    const autocrlf = execFileSync("git", ["config", "core.autocrlf"], {
-      encoding: "utf-8",
-      timeout: 5_000,
-      windowsHide: true,
-    }).trim();
-    if (autocrlf.toLowerCase() === "true") {
-      warnings.push(
-        'git core.autocrlf is true; generated files may get CRLF while Docker Linux containers expect LF.\n  Fix: git config core.autocrlf input (run in Flisk repo root)\n  Verify: git config core.autocrlf (should show "input")',
-      );
-    }
-  } catch {
-    // No repository-local setting to report.
+  if (autocrlf?.toLowerCase() === "true") {
+    warnings.push(
+      'git core.autocrlf is true; generated files may get CRLF while Docker Linux containers expect LF.\n  Fix: git config core.autocrlf input (run in Flisk repo root)\n  Verify: git config core.autocrlf (should show "input")',
+    );
   }
 
   warnings.push(

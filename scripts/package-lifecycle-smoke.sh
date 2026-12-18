@@ -16,19 +16,19 @@ readonly PACKAGE="@flisk-sh/flisk"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 
-if [ "$#" -ne 2 ]; then
+if [[ "$#" -ne 2 ]]; then
   echo "usage: bash scripts/package-lifecycle-smoke.sh <tarball> <cli/package.json>" >&2
   exit 2
 fi
 tarball="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 package_json="$2"
-if [ ! -f "$tarball" ]; then
+if [[ ! -f "$tarball" ]]; then
   echo "packed tarball not found: $tarball" >&2
   exit 1
 fi
 
 expected="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version)' "$package_json")"
-if [ -z "$expected" ]; then
+if [[ -z "$expected" ]]; then
   echo "no version in $package_json" >&2
   exit 1
 fi
@@ -60,7 +60,7 @@ check_installed_version() {
   local got
   hash -r
   got="$(flisk --version)"
-  if [ "$got" != "$want" ]; then
+  if [[ "$got" != "$want" ]]; then
     echo "installed flisk reports '$got', expected '$want'" >&2
     exit 1
   fi
@@ -112,7 +112,7 @@ if command -v flisk >/dev/null 2>&1; then
   echo "flisk is still on PATH after uninstall: $(command -v flisk)" >&2
   exit 1
 fi
-if [ -e "$work_dir/prefix/bin/flisk" ]; then
+if [[ -e "$work_dir/prefix/bin/flisk" ]]; then
   echo "$work_dir/prefix/bin/flisk still exists after uninstall" >&2
   exit 1
 fi

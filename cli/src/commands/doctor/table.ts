@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { type DoctorCheckContext, wiringChecksFor } from "../../utils/doctor/checks/table.js";
+import { createDoctorSourceScan } from "../../utils/doctor/source-scan.js";
 import { checkNativeServiceHealth } from "../../utils/doctor-native.js";
 import {
   type DoctorCheckFn,
@@ -30,10 +31,15 @@ export function expandDoctorTable(
   table: readonly DoctorTableEntry[],
   ctx: DoctorRunContext,
 ): DoctorCheckFn[] {
+  // One scan per doctor run, shared by the wiring rows and the project-table rows
+  // that read `src/` (health routes); a context built without one gets one here.
+  const sourceScan = ctx.sourceScan ?? createDoctorSourceScan();
+  ctx.sourceScan = sourceScan;
   const wiringContext: DoctorCheckContext = {
     options: ctx.options,
     probeEnv: ctx.probeEnv,
     resources: ctx.nativeResources ?? undefined,
+    sourceScan,
   };
   const checks: DoctorCheckFn[] = [];
   for (const entry of table) {

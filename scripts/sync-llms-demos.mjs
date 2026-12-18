@@ -87,7 +87,7 @@ async function main() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	main().catch((err) => {
-		console.error(`sync-llms-demos: ${err.message}`);
+		console.error(`sync-llms-demos: ${String(err.message).replaceAll(/[\r\n]+/g, " ")}`);
 		process.exitCode = 2;
 	});
 }

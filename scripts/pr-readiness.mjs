@@ -307,7 +307,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 	try {
 		process.exitCode = main(process.argv.slice(2));
 	} catch (error) {
-		console.error(`pr-readiness: ${error.message}`);
+		console.error(`pr-readiness: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
 		process.exitCode = 2;
 	}
 }

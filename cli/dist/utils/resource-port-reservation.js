@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { FliskError } from "./errors.js";
 import { INFRA_PRESETS, isInfraFramework } from "./infra-presets.js";
-import { discoverServiceManifestPaths } from "./services.js";
+import { clearDiscoveryResultCache, discoverServiceManifestPaths } from "./services.js";
 /**
  * `flisk resource` picks a port from the resources it found when it started and writes service.json later. Several creates
  * at once (shell `&`, or agents calling the `resource_create` MCP tool together) all start from the same scan, so they
@@ -19,11 +19,20 @@ export function resourcePortClaimDir(projectRoot) {
     const key = createHash("sha256").update(path.resolve(projectRoot)).digest("hex").slice(0, 16);
     return path.join(tmpdir(), "flisk-resource-port-claims", key);
 }
+/**
+ * The service.json files on disk now. Another create, in this process or another one, may have written one since the
+ * per-root discovery cache was filled, and a stale list would let two creates take the same port (#4023), so the cached
+ * paths are dropped first.
+ */
+function freshServiceManifestPaths(projectRoot) {
+    clearDiscoveryResultCache(projectRoot);
+    return discoverServiceManifestPaths(projectRoot);
+}
 /** The ports every service.json in the project has on disk now, except the one at `ignorePath`. */
 export function readAssignedPorts(projectRoot, ignorePath) {
     const ignored = ignorePath === undefined ? undefined : path.resolve(ignorePath);
     const ports = new Set();
-    for (const file of discoverServiceManifestPaths(projectRoot)) {
+    for (const file of freshServiceManifestPaths(projectRoot)) {
         if (ignored !== undefined && path.resolve(file) === ignored)
             continue;
         try {
@@ -40,7 +49,7 @@ export function readAssignedPorts(projectRoot, ignorePath) {
 /** The path of another service.json in the project that uses `port`, or undefined. */
 export function findPortOwner(projectRoot, port, ignorePath) {
     const ignored = path.resolve(ignorePath);
-    for (const file of discoverServiceManifestPaths(projectRoot)) {
+    for (const file of freshServiceManifestPaths(projectRoot)) {
         if (path.resolve(file) === ignored)
             continue;
         try {

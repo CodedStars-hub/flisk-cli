@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +27,7 @@ import { FliskError } from "../../../utils/errors.js";
 import {
   dryRunResult,
   installServices,
+  installSpawn,
   renderStep,
   resolveStartIntent,
   runPlanSteps,
@@ -201,12 +202,47 @@ describe("installServices", () => {
       await installServices(dir, localApp, [
         { dir: "web", install: `${process.execPath} --version`, run: "npm run dev" },
       ]);
-      expect(log.mock.calls.map((call) => String(call[0]))).toEqual(["done"]);
+      const printed = log.mock.calls.map((call) => String(call[0]));
+      expect(printed[0]).toMatch(/Installing web \(/);
+      expect(printed[1]).toMatch(/web done$/);
     } finally {
       write.mockRestore();
       log.mockRestore();
     }
   });
+
+  it("installs independent local services at the same time, not one after another", async () => {
+    mkdirSync(join(dir, "a"), { recursive: true });
+    mkdirSync(join(dir, "b"), { recursive: true });
+    // Each install writes its own marker, then waits for the other service's marker. Run one after another, the first
+    // waits in vain and fails; run together, both see the other and finish.
+    const script = join(dir, "rendezvous.mjs");
+    writeFileSync(
+      script,
+      [
+        'import { existsSync, writeFileSync } from "node:fs";',
+        "const [me, other] = process.argv.slice(2);",
+        "writeFileSync('../' + me + '.started', '');",
+        "const deadline = Date.now() + 5000;",
+        "while (!existsSync('../' + other + '.started')) {",
+        "  if (Date.now() > deadline) process.exit(5);",
+        "  await new Promise((resolve) => setTimeout(resolve, 20));",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await installServices(dir, localApp, [
+        { dir: "a", install: `"${process.execPath}" "${script}" a b`, run: "npm run dev" },
+        { dir: "b", install: `"${process.execPath}" "${script}" b a`, run: "npm run dev" },
+      ]);
+    } finally {
+      write.mockRestore();
+      log.mockRestore();
+    }
+  }, 20_000);
 
   it("a failed local install says the project is fine and only the install needs a retry", async () => {
     mkdirSync(join(dir, "web"), { recursive: true });
@@ -220,6 +256,100 @@ describe("installServices", () => {
       await expect(install).rejects.toThrowError(FliskError);
     } finally {
       write.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  it("keeps a multi-byte character that arrives split across two output chunks", async () => {
+    mkdirSync(join(dir, "web"), { recursive: true });
+    // "é" is the two bytes C3 A9. Writing them with a pause between sends them as two chunks, so decoding each
+    // chunk on its own would turn the character into replacement characters in the failure output.
+    const script = join(dir, "split-utf8.mjs");
+    writeFileSync(
+      script,
+      [
+        "process.stderr.write(Buffer.from([0xc3]));",
+        "await new Promise((resolve) => setTimeout(resolve, 200));",
+        "process.stderr.write(Buffer.from([0xa9, 0x0a]));",
+        "process.exit(3);",
+        "",
+      ].join("\n"),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      const install = installServices(dir, localApp, [
+        { dir: "web", install: `"${process.execPath}" "${script}"`, run: "npm run dev" },
+      ]);
+      await expect(install).rejects.toThrowError(/did not finish in web/);
+      expect(log.mock.calls.map((call) => String(call[0]))).toContain("é");
+    } finally {
+      write.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  // The stub npm is a shebang script, which Windows cannot start.
+  it.skipIf(process.platform === "win32")(
+    "runs npm installs one after another, because they share the root workspace",
+    async () => {
+      const bin = join(dir, "bin");
+      for (const folder of ["bin", "web", "api"]) mkdirSync(join(dir, folder), { recursive: true });
+      // Fails when another npm is still inside the shared lock folder.
+      writeFileSync(
+        join(bin, "npm"),
+        [
+          `#!${process.execPath}`,
+          'const { mkdirSync, rmdirSync } = require("node:fs");',
+          "mkdirSync('../npm.lock');",
+          "setTimeout(() => rmdirSync('../npm.lock'), 300);",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(join(bin, "npm"), 0o755);
+      vi.stubEnv("PATH", bin);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await expect(
+          installServices(dir, localApp, [
+            { dir: "web", install: "npm install", run: "npm run dev" },
+            { dir: "api", install: "npm install", run: "npm run dev" },
+          ]),
+        ).resolves.toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+        log.mockRestore();
+      }
+    },
+  );
+
+  it("says which installs are still running while a slow one is silent", async () => {
+    mkdirSync(join(dir, "web"), { recursive: true });
+    const script = join(dir, "wait.mjs");
+    writeFileSync(
+      script,
+      [
+        'import { existsSync } from "node:fs";',
+        "while (!existsSync('../go')) await new Promise((resolve) => setTimeout(resolve, 20));",
+        "",
+      ].join("\n"),
+    );
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const install = installServices(dir, localApp, [
+        { dir: "web", install: `"${process.execPath}" "${script}"`, run: "npm run dev" },
+      ]);
+      vi.advanceTimersByTime(20_000);
+      const printed = () => log.mock.calls.map((call) => String(call[0]));
+      expect(printed()).toContainEqual(expect.stringContaining("still installing web (20s)"));
+      writeFileSync(join(dir, "go"), "");
+      await install;
+      const lines = printed().length;
+      vi.advanceTimersByTime(60_000);
+      expect(printed()).toHaveLength(lines);
+    } finally {
+      vi.useRealTimers();
       log.mockRestore();
     }
   });
@@ -247,6 +377,51 @@ describe("installServices", () => {
       write.mockRestore();
       log.mockRestore();
     }
+  });
+});
+
+describe("installSpawn on Windows", () => {
+  const platform = process.platform;
+  beforeEach(() => Object.defineProperty(process, "platform", { value: "win32" }));
+  afterEach(() => {
+    Object.defineProperty(process, "platform", { value: platform });
+    vi.unstubAllEnvs();
+  });
+
+  /** A Node.js folder as the Windows installer leaves it, under a path with spaces. */
+  function nodeFolder(): string {
+    const folder = join(dir, "Program Files", "nodejs");
+    mkdirSync(folder, { recursive: true });
+    for (const file of ["node.exe", "npm", "npm.cmd", "npm.ps1"]) {
+      writeFileSync(join(folder, file), "");
+    }
+    vi.stubEnv("PATH", folder);
+    return folder;
+  }
+
+  it("runs npm.cmd through cmd.exe, not the npm shell script beside it", () => {
+    const folder = nodeFolder();
+    expect(installSpawn("npm", ["install"])).toEqual({
+      exe: "cmd.exe",
+      args: ["/d", "/s", "/c", `""${join(folder, "npm.cmd")}" install"`],
+      verbatim: true,
+    });
+  });
+
+  it("starts a quoted absolute node.exe directly, keeping its arguments apart", () => {
+    const node = join(nodeFolder(), "node.exe");
+    vi.stubEnv("PATH", "");
+    const [program, ...args] = splitCommand(`"${node}" "a b.mjs" x`);
+    expect(installSpawn(program as string, args)).toEqual({
+      exe: node,
+      args: ["a b.mjs", "x"],
+      verbatim: false,
+    });
+  });
+
+  it("spawns the full path of a native program found on PATH", () => {
+    const folder = nodeFolder();
+    expect(installSpawn("node", ["-v"]).exe).toBe(join(folder, "node.exe"));
   });
 });
 

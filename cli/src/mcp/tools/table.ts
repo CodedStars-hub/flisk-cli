@@ -31,11 +31,11 @@ import {
   buildAgentListArgs,
   buildAgentSessionsArgs,
   buildResourceCreateArgs,
-  buildResourceListArgs,
   buildResourceRunArgs,
   buildToolAddArgs,
   resourceCreateArgs,
   resourceListArgs,
+  resourceListRun,
   resourceRestartArgs,
   resourceRestartRun,
   resourceRunArgs,
@@ -44,10 +44,10 @@ import {
 import {
   buildNetworkListArgs,
   buildStackAssignArgs,
-  buildStackListArgs,
   networkListArgs,
   stackAssignArgs,
   stackListArgs,
+  stackListRun,
 } from "./families/stack.js";
 import {
   buildRuntimeCheckArgs,
@@ -185,7 +185,7 @@ export const TOOL_TABLE: readonly FliskToolSpec[] = [
       "List the selected project's services (resources) with their stack, type, port and project-relative folder path, whether or not they are running. Read-only. Use `status` for live state, `stack_list` to group them by stack and `agent_list` for agents only. Set projectPath when the MCP server is not running from the project root.",
     inputSchema: resourceListArgs.inputSchema({ projectPath: true }),
     annotations: READ_ONLY,
-    run: viaCli(buildResourceListArgs),
+    run: resourceListRun,
   },
   {
     name: "resource_restart",
@@ -232,7 +232,7 @@ export const TOOL_TABLE: readonly FliskToolSpec[] = [
       "List the project's stacks with their resource counts. Read-only. Use `resource_list` for the resources themselves. Set services to include each stack's service names, and verbose for its description. Set projectPath when the MCP server is not running from the project root.",
     inputSchema: stackListArgs.inputSchema({ projectPath: true }),
     annotations: READ_ONLY,
-    run: viaCli(buildStackListArgs),
+    run: stackListRun,
   },
   {
     name: "project_info",

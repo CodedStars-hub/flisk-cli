@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { parseSizeToBytes as parseDockerHumanSize } from "./docker-build-cache.js";
@@ -19,6 +19,11 @@ const defaultRun = async (command, args) => {
     });
     return stdout;
 };
+const defaultDockerSync = (args) => execFileSync("docker", args, {
+    encoding: "utf-8",
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+});
 /**
  * Picks the size token to parse from a `docker ps` Size field.
  * When `preferVirtual` is true, uses the `(virtual …)` value when present; otherwise the writable layer.
@@ -478,4 +483,35 @@ export function pruneStaleProjects(staleProjects, options = {}) {
         skipped: staleProjects.filter((stale) => !stale.recorded).map((stale) => stale.name),
         skippedRunning,
     };
+}
+/**
+ * Removes the images of recorded projects whose folders are all gone, so a deleted project does not hold its images
+ * until someone runs `flisk projects --stale --prune`. Images only: a build brings them back, a volume it cannot.
+ * `docker image rm` refuses an image a container still uses. Never throws.
+ */
+export function removeStaleProjectImages(options = {}) {
+    try {
+        const records = options.records ?? readProjectRecords();
+        const stale = records.filter((record) => isRecordStale(record, options.holds ?? folderHoldsProject));
+        // Folder checks only: a machine with no deleted project makes no Docker call.
+        if (stale.length === 0)
+            return [];
+        const docker = options.docker ?? defaultDockerSync;
+        const listings = {
+            containers: "",
+            volumes: "",
+            networks: "",
+            images: docker(["images", "--format", "{{.Repository}}:{{.Tag}}"]),
+        };
+        const knownNames = records.map((record) => record.name);
+        const found = stale.flatMap((record) => listProjectArtifacts(record.name, { stacks: record.stacks, knownNames, roots: record.roots }, () => "", listings).images);
+        // An image shared by every project is never one deleted project's to remove.
+        const shared = new Set(sharedInfraImageRefs(found));
+        const images = [...new Set(found)].filter((ref) => !shared.has(ref));
+        return removeProjectArtifacts({ containers: [], volumes: [], networks: [], images }, docker)
+            .removed.images;
+    }
+    catch {
+        return [];
+    }
 }

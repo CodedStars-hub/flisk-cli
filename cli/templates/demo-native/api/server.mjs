@@ -38,7 +38,13 @@ const server = createServer((request, response) => {
     return;
   }
   response.writeHead(404, { "content-type": "application/json" });
-  response.end(JSON.stringify({ error: "not found" }));
+  response.end(
+    JSON.stringify({
+      error: "not found",
+      code: "not_found",
+      hint: "This API answers GET /health and GET /api/menu.",
+    }),
+  );
 });
 
 server.listen(Number(process.env.PORT), () => {

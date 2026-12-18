@@ -10,6 +10,11 @@ import { type RunFlisk } from "../run.js";
 export declare const resourceListArgs: import("../../spec-args.js").ArgSpec;
 /** `flisk resources [--stack=<stack>] --json`. */
 export declare function buildResourceListArgs(args: Record<string, unknown>): string[];
+/**
+ * `resource_list` without a child process: the command's own report runs in the server, so a warm call costs the
+ * project's discovery cache and nothing else (#887).
+ */
+export declare const resourceListRun: () => (args: Record<string, unknown>) => Promise<McpToolResult>;
 /** The `agent_list` tool's arguments, bound to the `flisk resources` spec. */
 export declare const agentListArgs: import("../../spec-args.js").ArgSpec;
 /** `flisk resources --type=agent [--stack=<stack>] --json` for agent_list. */

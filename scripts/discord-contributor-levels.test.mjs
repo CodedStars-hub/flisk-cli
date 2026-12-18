@@ -38,10 +38,10 @@ function setup({ entries, work = {}, members = {}, missingRole, failFor }) {
 test("tierFor uses the agreed thresholds", () => {
   assert.equal(tierFor(4), null);
   assert.deepEqual(
-    [5, 14, 15, 30, 50, 99, 100, 500].map((prs) => tierFor(prs).name),
-    ["Regular", "Regular", "Core", "Veteran", "Elite", "Elite", "Legend", "Legend"],
+    [5, 14, 15, 30, 50, 99, 100, 249, 250, 500, 1000].map((prs) => tierFor(prs).name),
+    ["Regular", "Regular", "Core", "Veteran", "Elite", "Elite", "Legend", "Legend", "Mythic", "Titan", "Immortal"],
   );
-  assert.deepEqual(TIERS.map((tier) => tier.at), [5, 15, 30, 50, 100]);
+  assert.deepEqual(TIERS.map((tier) => tier.at), [5, 15, 30, 50, 100, 250, 500, 1000]);
 });
 
 test("beltFor groups the ranks and takes the hardest", () => {

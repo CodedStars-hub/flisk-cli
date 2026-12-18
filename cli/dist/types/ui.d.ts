@@ -55,6 +55,8 @@ export interface FileTreeProps {
     nodes: FileNode[];
     onSelect?: (node: FileNode) => void;
     selectedPath?: string;
+    /** Expand all directory nodes by default. */
+    defaultExpanded?: boolean;
 }
 export interface LoadingScreenProps {
     message?: string;
@@ -68,4 +70,5 @@ export interface ErrorScreenProps {
 export interface HelpPanelProps {
     onClose: () => void;
     activeTab?: TabId;
+    maxWidth?: number;
 }

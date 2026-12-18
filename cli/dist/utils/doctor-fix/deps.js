@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, realpathSync, statfsSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statfsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, extname, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { checkColimaAsync, nativeLimaPath } from "../colima.js";
 import { isColimaDiskBloated, readColimaDisk, runColimaTrim } from "../colima-disk.js";
@@ -266,7 +266,70 @@ export async function runColima(action, run = execFilePromise, findNativeLima = 
         : process.env;
     await run("colima", [action], { encoding: "utf-8", timeout: 300_000, env });
 }
+const NPM_PACKAGE_NAME = "@flisk-sh/flisk";
+const SHIM_EXTENSIONS = new Set([".cmd", ".bat", ".ps1"]);
+/** Each `flisk --version` start is a full CLI process, so only this many run at once. */
+const VERSION_READ_CONCURRENCY = 4;
+function isShim(path) {
+    return SHIM_EXTENSIONS.has(extname(path).toLowerCase());
+}
+/** An npm install's own entries: its shims and the extensionless bin, never a program with its own extension. */
+function isNpmEntry(path) {
+    return isShim(path) || extname(path) === "";
+}
+/** The version in an installed `@flisk-sh/flisk` package.json, or null when the file is not that package. */
+function readPackageVersion(file) {
+    try {
+        const pkg = JSON.parse(readFileSync(file, "utf-8"));
+        return pkg.name === NPM_PACKAGE_NAME && typeof pkg.version === "string" ? pkg.version : null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * An npm global install's version, read from disk without starting it: the package sits beside a Windows
+ * `flisk.cmd` shim, or above the real file a Unix bin symlink points to.
+ */
+function readNpmInstallVersion(path) {
+    // Only an npm entry (a shim or an extensionless bin) belongs to the package beside it; an independent `.exe` does not.
+    const candidates = isNpmEntry(path)
+        ? [join(dirname(path), "node_modules", NPM_PACKAGE_NAME, "package.json")]
+        : [];
+    const real = realpathOrSelf(path);
+    // Only a symlink (the Unix bin link) leads up into the package; a shim is never walked up from.
+    if (!isShim(path) && real !== path) {
+        let dir = dirname(real);
+        for (let depth = 0; depth < 4; depth++) {
+            candidates.push(join(dir, "package.json"));
+            const parent = dirname(dir);
+            if (parent === dir)
+                break;
+            dir = parent;
+        }
+    }
+    for (const file of candidates) {
+        const version = readPackageVersion(file);
+        if (version)
+            return version;
+    }
+    return null;
+}
+function realpathOrSelf(path) {
+    try {
+        return realpathSync(path);
+    }
+    catch {
+        return path;
+    }
+}
 async function readFliskVersion(path) {
+    const fromPackage = readNpmInstallVersion(path);
+    if (fromPackage)
+        return fromPackage;
+    // A `.cmd`/`.ps1` shim is a wrapper script, not a program that execFile can start without a shell.
+    if (isShim(path))
+        return null;
     try {
         const { stdout } = await execFilePromise(path, ["--version"], {
             encoding: "utf-8",
@@ -281,22 +344,57 @@ async function readFliskVersion(path) {
 }
 /** Every distinct `flisk` on PATH (symlinks to one binary count once), in PATH order. */
 export async function findFliskInstalls(paths = findAllOnPath("flisk"), readVersion = readFliskVersion) {
-    const seen = new Set();
-    const installs = [];
+    // An npm global install puts `flisk` and its `flisk.cmd` / `flisk.ps1` shims side by side: one install, not two.
+    // Only npm entries share a group; an independent `flisk.exe` stays its own install.
+    const groupOf = (path) => isNpmEntry(path)
+        ? `${dirname(path)}${sep}${basename(path, extname(path)).toLowerCase()}`
+        : path;
+    const shimGroups = new Set(paths.filter(isShim).map(groupOf));
+    // Keep the program (no shim extension) from a shim group, since the shim itself is never started.
+    const program = new Map();
     for (const path of paths) {
-        let real = path;
-        try {
-            real = realpathSync(path);
-        }
-        catch {
-            // Keep the PATH entry as is.
-        }
-        if (seen.has(real))
+        const group = groupOf(path);
+        if (!shimGroups.has(group))
             continue;
-        seen.add(real);
-        installs.push({ path, version: await readVersion(path) });
+        const kept = program.get(group);
+        if (kept === undefined || (isShim(kept) && !isShim(path)))
+            program.set(group, path);
     }
-    return installs;
+    const seenReal = new Set();
+    const seenGroups = new Set();
+    const unique = [];
+    for (const path of paths) {
+        const group = groupOf(path);
+        let chosen = path;
+        if (shimGroups.has(group)) {
+            if (seenGroups.has(group))
+                continue;
+            seenGroups.add(group);
+            chosen = program.get(group) ?? path;
+        }
+        const real = realpathOrSelf(chosen);
+        if (seenReal.has(real))
+            continue;
+        seenReal.add(real);
+        unique.push(chosen);
+    }
+    return mapWithConcurrency(unique, VERSION_READ_CONCURRENCY, async (path) => ({
+        path,
+        version: await readVersion(path),
+    }));
+}
+/** `map` with at most `limit` calls in flight; results keep the input order. */
+async function mapWithConcurrency(items, limit, fn) {
+    const results = new Array(items.length);
+    let next = 0;
+    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (next < items.length) {
+            const index = next++;
+            results[index] = await fn(items[index]);
+        }
+    });
+    await Promise.all(workers);
+    return results;
 }
 /** Two `flisk` binaries can disagree (a dashboard or MCP client may launch the older one), so say which is which. */
 export async function checkDuplicateFliskInstalls(installs) {

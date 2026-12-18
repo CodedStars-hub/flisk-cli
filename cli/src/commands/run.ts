@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
+import { constants as osConstants } from "node:os";
 import { Command } from "commander";
 import type { DiscoveredResource } from "../types/index.js";
 import { errorFactories, FliskError, runCommand, UnknownResourceError } from "../utils/errors.js";
@@ -30,6 +31,8 @@ import { readProjectName } from "../utils/shared-infra.js";
 
 /** The most output `--json` keeps of each stream (the tail): enough for a status check, bounded for an agent. */
 const JSON_OUTPUT_LIMIT = 64 * 1024;
+const JSON_BUFFER_MIB = 32;
+const JSON_TIMEOUT_MINUTES = 10;
 
 export interface RunTarget {
   service: string;
@@ -151,6 +154,10 @@ function tail(text: string): string {
   return text.length > JSON_OUTPUT_LIMIT ? text.slice(-JSON_OUTPUT_LIMIT) : text;
 }
 
+function commandExitCode(code: number | null, signal: NodeJS.Signals | null): number {
+  return code ?? (signal ? 128 + (osConstants.signals[signal] ?? 1) : 1);
+}
+
 function runInteractive(target: RunTarget): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(target.file, target.args, {
@@ -165,7 +172,7 @@ function runInteractive(target: RunTarget): Promise<number> {
         ]),
       ),
     );
-    child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 + 1 : 1)));
+    child.once("exit", (code, signal) => resolve(commandExitCode(code, signal)));
   });
 }
 
@@ -180,7 +187,7 @@ export const runServiceCommand = addProjectOption(new Command("run"), "run")
   )
   .addHelpText(
     "after",
-    "\nExamples:\n  flisk run orders-api -- printenv DATABASE_URL\n  flisk run orders-api -- bun run seed\n  flisk run orders-api -- sh",
+    `\nJSON mode stops the command after ${JSON_TIMEOUT_MINUTES} minutes or when stdout or stderr exceeds ${JSON_BUFFER_MIB} MiB.\n\nExamples:\n  flisk run orders-api -- printenv DATABASE_URL\n  flisk run orders-api -- bun run seed\n  flisk run orders-api -- sh`,
   )
   .showHelpAfterError("\nRun `flisk resources` to see the resource names you can run a command in.")
   .action(async (service: string, command: string[], options: { json?: boolean }) => {
@@ -205,10 +212,24 @@ export const runServiceCommand = addProjectOption(new Command("run"), "run")
           env: target.env ?? process.env,
           encoding: "utf-8",
           stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: 32 * 1024 * 1024,
-          timeout: 10 * 60_000,
+          maxBuffer: JSON_BUFFER_MIB * 1024 * 1024,
+          timeout: JSON_TIMEOUT_MINUTES * 60_000,
         });
         if (result.error) {
+          const errorCode = (result.error as NodeJS.ErrnoException).code;
+          if (errorCode === "ETIMEDOUT") {
+            throw new JsonCommandError(
+              "RUN_FAILED",
+              `"${target.file}" timed out after ${JSON_TIMEOUT_MINUTES} minutes in JSON mode.`,
+            );
+          }
+          if (errorCode === "ENOBUFS") {
+            throw new JsonCommandError(
+              "RUN_FAILED",
+              `"${target.file}" exceeded the ${JSON_BUFFER_MIB} MiB output limit in JSON mode.`,
+              ["Run without --json to stream the output"],
+            );
+          }
           throw new JsonCommandError(
             "RUN_FAILED",
             `Could not start "${target.file}": ${result.error.message}`,
@@ -217,7 +238,7 @@ export const runServiceCommand = addProjectOption(new Command("run"), "run")
             ],
           );
         }
-        const exitCode = result.status ?? 1;
+        const exitCode = commandExitCode(result.status, result.signal);
         process.exitCode = exitCode;
         return {
           data: {
@@ -225,6 +246,7 @@ export const runServiceCommand = addProjectOption(new Command("run"), "run")
             runtime: target.runtime,
             command,
             exitCode,
+            ...(result.signal ? { signal: result.signal } : {}),
             stdout: tail(result.stdout ?? ""),
             stderr: tail(result.stderr ?? ""),
           },

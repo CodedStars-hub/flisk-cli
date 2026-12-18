@@ -4,7 +4,7 @@
 FROM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS build
 WORKDIR /work
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl unzip >/dev/null \
- && curl -fsSL "https://launch.micronaut.io/create/default/dev.flisk.app?lang=JAVA&build=MAVEN&test=JUNIT&javaVersion=JDK_25&features=management" -o starter.zip \
+ && curl --proto '=https' -fsSL "https://launch.micronaut.io/create/default/dev.flisk.app?lang=JAVA&build=MAVEN&test=JUNIT&javaVersion=JDK_25&features=management" -o starter.zip \
  && unzip -q starter.zip && rm starter.zip
 WORKDIR /work/app
 # The project's own Maven wrapper (the generator pins the Maven version).

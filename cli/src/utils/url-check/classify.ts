@@ -32,6 +32,41 @@ export type UrlFailureCause =
 /** Traefik's own body when no router matches (Go's http.NotFound). A service's own 404 is an answer: the route reached it. */
 const TRAEFIK_NOT_FOUND = "404 page not found";
 
+/** Traefik's own 404 content type: Go's http.Error sets it, and it is the only type that body comes with. */
+const TRAEFIK_NOT_FOUND_CONTENT_TYPE = "text/plain; charset=utf-8";
+
+/** Traefik's own 404 body is 19 bytes with Go's trailing newline, 18 without it (Gin writes the same text). */
+const TRAEFIK_NOT_FOUND_BYTES = new Set(["18", "19"]);
+
+/**
+ * Headers Traefik never adds to its own 404. One of them means something behind the gateway wrote the answer, so the route
+ * reached the service (#822).
+ */
+const SERVICE_ANSWER_HEADERS = [
+  "server",
+  "x-powered-by",
+  "x-request-id",
+  "x-runtime",
+  "x-aspnet-version",
+  "set-cookie",
+] as const;
+
+/**
+ * True when a 404 carrying Traefik's default body is Traefik's own. Go's `http.NotFound` and Gin write the same "404 page not
+ * found" text, so the body alone cannot tell them apart; the headers can. Traefik's own 404 is that exact content type, 18 or
+ * 19 bytes, and carries no header of a server behind it. Anything else, or no recorded headers at all, reads as the service's
+ * own 404 and therefore as an answer (#822).
+ */
+function isTraefikNotFound(probe: UrlProbe): boolean {
+  const headers = probe.headers;
+  if (!headers) return true;
+  if (headers["content-type"]?.trim().toLowerCase() !== TRAEFIK_NOT_FOUND_CONTENT_TYPE)
+    return false;
+  const length = headers["content-length"]?.trim();
+  if (length !== undefined && !TRAEFIK_NOT_FOUND_BYTES.has(length)) return false;
+  return !SERVICE_ANSWER_HEADERS.some((name) => headers[name] !== undefined);
+}
+
 /**
  * The bodies Traefik writes for its own gateway errors: the status text from its proxy error handler (502, 504), the same for a
  * 503, and "no available server" when the load balancer has no healthy server. A 502/503/504 with any other body came from the
@@ -95,6 +130,8 @@ export interface UrlProbe {
   status?: number;
   /** The first bytes of the body, to tell Traefik's own 404 from the service's. */
   body?: string;
+  /** Response headers with lowercased names, when the prober recorded them: they settle a 404 body both sides can write (#822). */
+  headers?: Readonly<Record<string, string>>;
   /** Why the request failed when no response came back (an error code such as ECONNREFUSED, or "timeout"). */
   error?: string;
 }
@@ -108,7 +145,7 @@ export interface UrlProbe {
 export function classifyProbe(
   probe: UrlProbe,
   url?: string,
-): { didAnswer: boolean; cause?: UrlFailureCause } {
+): { didAnswer: boolean; cause?: UrlFailureCause; ambiguous?: boolean } {
   const { status } = probe;
   if (status === undefined) {
     if (probe.error === "timeout") return { didAnswer: false, cause: "timeout" };
@@ -118,8 +155,12 @@ export function classifyProbe(
     return { didAnswer: false, cause: "no-response" };
   }
   const body = (probe.body ?? "").trim();
-  if (status === 404 && body === TRAEFIK_NOT_FOUND) {
-    return { didAnswer: false, cause: "route-not-found" };
+  if (status === 404 && body === TRAEFIK_NOT_FOUND && isTraefikNotFound(probe)) {
+    // With recorded headers this 404 is only Traefik-shaped: a stock Go service writes the same bytes and headers, so it can
+    // also be the service's own answer. The caller settles it with routing evidence from the service's other URLs.
+    return probe.headers
+      ? { didAnswer: false, cause: "route-not-found", ambiguous: true }
+      : { didAnswer: false, cause: "route-not-found" };
   }
   if (TRAEFIK_GATEWAY_BODIES[status]?.includes(body)) {
     return { didAnswer: false, cause: "port-not-listening" };
@@ -178,7 +219,13 @@ export function findMissingEnvName(logs: string): string | null {
 /** The message and next command for a URL that did not answer. */
 export function describeUrlFailure(
   target: UrlTarget,
-  failure: { cause: UrlFailureCause; status?: number; envName?: string; error?: string },
+  failure: {
+    cause: UrlFailureCause;
+    status?: number;
+    envName?: string;
+    error?: string;
+    ambiguous?: boolean;
+  },
 ): { message: string; nextCommand: string } {
   const { service } = target;
   const logs = `flisk logs -s ${service}`;
@@ -199,8 +246,14 @@ export function describeUrlFailure(
         nextCommand: logs,
       };
     case "route-not-found":
+      if (failure.ambiguous) {
+        return {
+          message: `This URL answered 404 "page not found" in a shape Traefik and a stock Go service both write, and no other URL of ${service} answered, so a missing route cannot be told from the service's own 404`,
+          nextCommand: "flisk networks",
+        };
+      }
       return {
-        message: `Traefik has no route for this URL (its own 404), so the request never reaches ${service}`,
+        message: `Traefik has no route for this URL (its own 404, or a Go-style 404 from ${service} that carries no header of its own), so the request may never reach it`,
         nextCommand: "flisk networks",
       };
     case "gateway-not-listening":

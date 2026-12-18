@@ -3,6 +3,16 @@ import type { BackendFrameworkProvider } from "./types.js";
 export declare const DEFAULT_BACKEND_FRAMEWORK = "hono";
 export declare const honoBackendProvider: BackendFrameworkProvider;
 export declare const BACKEND_FRAMEWORKS: Record<string, BackendFrameworkProvider>;
+/**
+ * Framework names that are a language backend under its framework name, mapped to that language.
+ * The Python provider scaffolds FastAPI (its label, dependencies and `src/main.py`), so `fastapi`
+ * is an alias for `--language python` in `flisk create --backend` and `flisk resource --framework`
+ * (#548). Only names the scaffold actually is belong here: `flask`, `gin` and `actix` are hints in
+ * a language's `serverFrameworks`, and aliasing them would silently scaffold a different framework.
+ */
+export declare const BACKEND_FRAMEWORK_LANGUAGE_ALIASES: Record<string, string>;
+/** The language a framework alias names, or undefined when the id is not an alias. */
+export declare function backendFrameworkAliasLanguage(frameworkId?: string): string | undefined;
 export interface BackendFrameworkInventoryEntry {
     id: string;
     label: string;
@@ -25,6 +35,16 @@ export interface BackendFrameworkInventoryEntry {
  * scaffolds a different language than the one the listing was about.
  */
 export declare function listBackendFrameworks(languageId?: string): BackendFrameworkInventoryEntry[];
+/**
+ * The alias rows of the backend inventory: a framework name the flag accepts because it is a
+ * language backend, listed beside the registered providers so `--frameworks` is the whole
+ * discovery surface (#548). Kept out of `listBackendFrameworks`, which the generator catalogues
+ * read as framework providers; an alias has no provider of its own.
+ *
+ * With no language named the row is compatible as printed, because the alias command scaffolds
+ * its own language. A named language is compatible only when it is that language.
+ */
+export declare function listBackendFrameworkAliases(languageId?: string): BackendFrameworkInventoryEntry[];
 export declare function getBackendFramework(frameworkId?: string): BackendFrameworkProvider;
 /**
  * Returns the provider for an explicit `--framework` on a backend, or undefined when none was given

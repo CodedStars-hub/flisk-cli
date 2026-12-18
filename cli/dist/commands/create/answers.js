@@ -4,6 +4,7 @@
  * The `flisk create` prompt and answer flow: which questions are asked, how flags win over
  * questions, and how a flag or a pick is checked against the generator registries.
  */
+import { BACKEND_FRAMEWORK_LANGUAGE_ALIASES, backendFrameworkAliasLanguage, } from "../../backend-frameworks/registry.js";
 import { arrowMultiSelect, arrowSelect, arrowText, } from "../../utils/arrow-prompt.js";
 import { backendCatalog, extraCatalog, frontendCatalog, starterCatalog, } from "../../utils/create-catalog.js";
 import { CREATE_RUNTIMES, isEmptyApp, isValidProjectName, projectNameError, toProjectName, } from "../../utils/create-plan.js";
@@ -174,7 +175,19 @@ function resolveBackend(framework, language) {
         ? catalog.find((entry) => entry.frameworks.some((option) => option.id === framework))
         : undefined;
     if (framework) {
-        const everyFramework = catalog.flatMap((entry) => entry.frameworks.map((option) => option.id));
+        // A framework alias (`fastapi`) is its language backend, so it resolves exactly like
+        // `--language python` and carries no framework of its own (#548).
+        const aliasLanguage = backendFrameworkAliasLanguage(framework);
+        if (aliasLanguage) {
+            if (lang && lang !== aliasLanguage) {
+                throw new FliskError(`--backend ${framework.trim().toLowerCase()} runs on ${aliasLanguage}, not ${lang}.`, [`Use --language ${aliasLanguage}, or leave --language out.`]);
+            }
+            return { language: aliasLanguage };
+        }
+        const everyFramework = [
+            ...catalog.flatMap((entry) => entry.frameworks.map((option) => option.id)),
+            ...Object.keys(BACKEND_FRAMEWORK_LANGUAGE_ALIASES),
+        ];
         if (!everyFramework.includes(framework)) {
             unknownBackend(framework, everyFramework);
         }

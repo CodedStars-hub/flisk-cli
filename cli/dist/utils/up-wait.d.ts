@@ -98,7 +98,11 @@ export type UpWaitOutcome = {
     kind: "spawn-error";
     message: string;
 };
-/** The arguments of the detached child: the caller's own, without the wait options, asking for one JSON result. */
+/**
+ * The arguments of the detached child: the caller's own, without `--wait`, asking for one JSON result.
+ * `--wait-timeout` is forwarded: the child is the run that actually waits for readiness, so its container
+ * readiness wait and its local-process ready timeout both cap at the value the caller gave (#809).
+ */
 export declare function detachedUpArgs(argv: string[]): string[];
 /** Parses a wait timeout: a whole number of seconds from 1 to 21600 (6 hours), or the default when omitted. */
 export declare function parseTimeoutSeconds(value: unknown, flag: string): {

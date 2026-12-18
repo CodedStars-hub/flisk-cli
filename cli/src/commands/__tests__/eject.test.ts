@@ -103,6 +103,28 @@ describe("flisk eject", () => {
     expect(existsSync(join(tempDir, "EJECTED.md"))).toBe(false);
   });
 
+  it("lists files only in dry-run, never the directories that hold them (#98)", async () => {
+    mkdirSync(join(tempDir, ".flisk", ".flisk-out", "sub", "nested"), { recursive: true });
+    writeFileSync(
+      join(tempDir, ".flisk", ".flisk-out", "sub", "docker-compose.yml"),
+      "services: {}\n",
+    );
+    writeFileSync(
+      join(tempDir, ".flisk", ".flisk-out", "sub", "nested", "compose.yml"),
+      "services: {}\n",
+    );
+
+    const result = await runCommandInProcess(ejectCommand, ["--dry-run", "--json"], tempDir);
+
+    expect(result.status).toBeUndefined();
+    const generatedFiles = parseEnvelope(result.stdout).data.generatedFiles as string[];
+
+    expect(generatedFiles).toContain(join(".flisk", ".flisk-out", "sub", "docker-compose.yml"));
+    expect(generatedFiles).toContain(join(".flisk", ".flisk-out", "sub", "nested", "compose.yml"));
+    expect(generatedFiles).not.toContain(join(".flisk", ".flisk-out", "sub"));
+    expect(generatedFiles).not.toContain(join(".flisk", ".flisk-out", "sub", "nested"));
+  });
+
   it("lists no identity paths in --dry-run --json when the shipped discovery runtime is vendored (#4259)", async () => {
     // Mirror what `flisk config regenerate`/`flisk up` vendor into .flisk-out/flisk-cli-ext.
     const vendoredDiscovery = join(tempDir, ".flisk", ".flisk-out", "flisk-cli-ext", "discovery");

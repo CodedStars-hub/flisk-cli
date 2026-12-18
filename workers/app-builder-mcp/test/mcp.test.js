@@ -293,3 +293,48 @@ test("a Plan request is limited so that chat receives all of it", async () => {
   assert.match(textarea.error, /Shorten your request/);
   assert.match(note.textContent, /Limit: \d+ characters/);
 });
+
+const V = "2026-07-28";
+const modern = (method, params = {}, version = V, headers = {}) =>
+  post({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": version } } }, { headers: { "content-type": "application/json", ...headers } });
+
+test("server/discover offers 2026-07-28 first, so a client can skip initialize", async () => {
+  const res = await modern("server/discover", {}, V, { "mcp-protocol-version": V, "mcp-method": "server/discover" });
+  assert.equal(res.status, 200);
+  const { result } = await res.json();
+  assert.deepEqual(result.supportedVersions, [V, "2025-03-26"]);
+  assert.equal(result.resultType, "complete");
+  assert.deepEqual(result.capabilities, { tools: {}, prompts: {} });
+  assert.match(result.instructions, /plan_app/);
+});
+
+test("2026-07-28 lists carry a cache hint; older clients get the plain list", async () => {
+  for (const key of ["tools", "prompts"]) {
+    const { result } = await (await modern(`${key}/list`)).json();
+    assert.equal(result.resultType, "complete");
+    assert.equal(result.ttlMs, 3600000);
+    assert.equal(result._meta["io.modelcontextprotocol/serverInfo"].name, "flisk-app-builder");
+    const old = await (await post({ jsonrpc: "2.0", id: 1, method: `${key}/list` })).json();
+    assert.deepEqual(Object.keys(old.result), [key]);
+  }
+});
+
+test("a 2026-07-28 tool call answers without any initialize", async () => {
+  const body = await (await modern("tools/call", { name: "plan_app", arguments: { what: "an online shop for a bakery" } })).json();
+  assert.equal(body.result.resultType, "complete");
+  assert.equal(body.result.isError, false);
+  assert.ok(text(body).steps.length > 0);
+});
+
+test("an unknown version and headers that disagree are 400; initialize never agrees on 2026-07-28", async () => {
+  const unknown = await modern("tools/list", {}, "2099-01-01");
+  assert.equal(unknown.status, 400);
+  assert.equal((await unknown.json()).error.code, -32022);
+  for (const headers of [{ "mcp-protocol-version": "2025-03-26" }, { "mcp-method": "ping" }]) {
+    const res = await modern("tools/list", {}, V, headers);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.code, -32020);
+  }
+  const init = await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: V } })).json();
+  assert.equal(init.result.protocolVersion, "2025-03-26");
+});

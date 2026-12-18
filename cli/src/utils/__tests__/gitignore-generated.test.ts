@@ -67,6 +67,25 @@ function repo(options: { git?: boolean } = {}): string {
 }
 
 const gitignore = (root: string) => readFileSync(join(root, ".gitignore"), "utf-8");
+const ALL_CANDIDATES = [
+  "package.json",
+  "bun.lock",
+  "bun.lockb",
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  ".tiltignore",
+  "shared-platform-engineering",
+  "services/platform/database-management/docker-compose.yml",
+] as const;
+
+function gitQueryCalls() {
+  return vi
+    .mocked(spawnSync)
+    .mock.calls.filter(([, args]) =>
+      ["ls-files", "check-ignore"].includes((args as string[])[0] ?? ""),
+    );
+}
 
 /** The project.json `generateMasterConfigs` needs: the shared fixture covers phases and infra flags. */
 function writeMasterProjectJson(root: string): void {
@@ -172,23 +191,9 @@ describe("generated root files go into .gitignore (#3030)", () => {
     const root = repo();
     vi.mocked(spawnSync).mockClear();
     const added = ensureGeneratedRootIgnored(root);
-    const calls = vi
-      .mocked(spawnSync)
-      .mock.calls.filter(([, args]) =>
-        ["ls-files", "check-ignore"].includes((args as string[])[0] ?? ""),
-      );
+    const calls = gitQueryCalls();
     expect(calls.map((call) => (call[1] as string[])[0])).toEqual(["ls-files", "check-ignore"]);
-    const candidates = [
-      "package.json",
-      "bun.lock",
-      "bun.lockb",
-      "package-lock.json",
-      "pnpm-lock.yaml",
-      "yarn.lock",
-      ".tiltignore",
-      "shared-platform-engineering",
-      "services/platform/database-management/docker-compose.yml",
-    ].sort();
+    const candidates = [...ALL_CANDIDATES].sort();
     const lsFilesArgv = calls[0][1] as string[];
     expect(lsFilesArgv.slice(lsFilesArgv.indexOf("--") + 1).sort()).toEqual(candidates);
     const checkIgnoreArgv = calls[1][1] as string[];
@@ -201,6 +206,62 @@ describe("generated root files go into .gitignore (#3030)", () => {
         .sort(),
     ).toEqual(candidates);
     expect(added).toHaveLength(candidates.length);
+  });
+
+  it("passes only untracked candidates to check-ignore (#880)", () => {
+    const root = repo();
+    git(root, "add", "package.json", ".tiltignore");
+    git(root, "commit", "-q", "-m", "track generated files");
+    vi.mocked(spawnSync).mockClear();
+
+    const added = ensureGeneratedRootIgnored(root);
+    const calls = gitQueryCalls();
+
+    expect(calls.map((call) => (call[1] as string[])[0])).toEqual(["ls-files", "check-ignore"]);
+    const checkIgnoreInput = ((calls[1][2] as { input?: string }).input ?? "")
+      .split("\0")
+      .filter((entry) => entry !== "");
+    expect(checkIgnoreInput).not.toContain("package.json");
+    expect(checkIgnoreInput).not.toContain(".tiltignore");
+    expect(checkIgnoreInput).toContain("shared-platform-engineering");
+    expect(added).not.toContain("package.json");
+    expect(added).not.toContain(".tiltignore");
+  });
+
+  it("skips check-ignore when every candidate is already tracked (#880)", () => {
+    const root = repo();
+    // Keep only .tiltignore and shared-platform-engineering as candidates and track both.
+    rmSync(join(root, "package.json"));
+    rmSync(join(root, "services/platform/database-management/docker-compose.yml"));
+    git(root, "add", ".tiltignore", "shared-platform-engineering/docker-templates/a.sh");
+    git(root, "commit", "-q", "-m", "track all candidates");
+    vi.mocked(spawnSync).mockClear();
+
+    expect(ensureGeneratedRootIgnored(root)).toEqual([]);
+    const calls = gitQueryCalls();
+    expect(calls.map((call) => (call[1] as string[])[0])).toEqual(["ls-files"]);
+    expect(existsSync(join(root, ".gitignore"))).toBe(false);
+  });
+
+  it("spawns at most 2 git processes when candidates are excluded via .git/info/exclude and 0 once marked (#880)", () => {
+    const root = repo();
+    write(
+      root,
+      ".git/info/exclude",
+      `${ALL_CANDIDATES.map((p) => (p === "shared-platform-engineering" ? `${p}/` : p)).join("\n")}\n`,
+    );
+
+    for (let run = 0; run < 2; run++) {
+      vi.mocked(spawnSync).mockClear();
+      expect(ensureGeneratedRootIgnored(root)).toEqual([]);
+      expect(gitQueryCalls().length).toBeLessThanOrEqual(2);
+    }
+
+    // Once the marker block exists, subsequent calls spawn zero git processes.
+    write(root, ".gitignore", `${GENERATED_ROOT_BLOCK_START}\n/package.json\n`);
+    vi.mocked(spawnSync).mockClear();
+    expect(ensureGeneratedRootIgnored(root)).toEqual([]);
+    expect(gitQueryCalls()).toHaveLength(0);
   });
 
   it("excludes a lockfile git already tracks", () => {

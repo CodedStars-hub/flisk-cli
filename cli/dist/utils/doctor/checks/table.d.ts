@@ -3,6 +3,7 @@ import type { CheckResult, DiscoveredResource } from "../../../types/index.js";
 import type { DoctorProbeEnvironment } from "../../doctor-probe-cache.js";
 import { type DoctorCheckFn } from "../../doctor-runner.js";
 import type { ExecAsync } from "../../exec-async.js";
+import type { DoctorSourceScan } from "../source-scan.js";
 /**
  * Where a wiring check runs inside `flisk doctor`. The table is the run order:
  * doctor.ts expands each slot into the matching group of its check list, so a
@@ -38,6 +39,11 @@ export interface DoctorCheckContext {
      * stops before the Docker probes never pays for it.
      */
     probeEnv?: () => Promise<DoctorProbeEnvironment>;
+    /**
+     * The run-scoped source scan the source-reading checks share, so each `src/` file is listed and
+     * read at most once per doctor run (#879); defaults to each check's own ephemeral scan.
+     */
+    sourceScan?: DoctorSourceScan;
 }
 export interface DoctorCheckSpec {
     /** The CheckResult.name the check reports; kept stable for the JSON doctor report. */

@@ -28,6 +28,10 @@ function canonicalPath(path) {
     return resolve(realpathSync(current), ...missing);
 }
 const RESERVED_SEGMENTS = [".git", ".flisk", "node_modules"];
+/** Replaces user-info (tokens, passwords) in any URL inside a string, so it can be printed safely. */
+export function redactRepoUrl(text) {
+    return text.replace(/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^@/\s]+@/gi, "$1***@");
+}
 /** Validates that a git repository URL is safe and supported. */
 export function validateRepoUrl(url) {
     if (!url || typeof url !== "string") {
@@ -35,7 +39,10 @@ export function validateRepoUrl(url) {
     }
     const trimmed = url.trim();
     if (trimmed.startsWith("-")) {
-        return { valid: false, reason: `Repository URL cannot start with a dash: "${trimmed}"` };
+        return {
+            valid: false,
+            reason: `Repository URL cannot start with a dash: "${redactRepoUrl(trimmed)}"`,
+        };
     }
     if (hasControlCharacters(trimmed)) {
         return { valid: false, reason: "Repository URL contains illegal control characters" };
@@ -43,7 +50,7 @@ export function validateRepoUrl(url) {
     if (/[\s;`$|&><]/.test(trimmed)) {
         return {
             valid: false,
-            reason: `Repository URL contains dangerous characters or shell metacharacters: "${trimmed}"`,
+            reason: `Repository URL contains dangerous characters or shell metacharacters: "${redactRepoUrl(trimmed)}"`,
         };
     }
     // Safe URL schemes or SCP-like git syntax
@@ -51,7 +58,10 @@ export function validateRepoUrl(url) {
     const hasValidScheme = /^(https?|git|ssh|file):\/\//.test(trimmed);
     const isLocalPath = /^[a-zA-Z0-9_./~-]+$/.test(trimmed) && !trimmed.startsWith("-");
     if (!isSshScp && !hasValidScheme && !isLocalPath) {
-        return { valid: false, reason: `Unsupported or unsafe repository URL format: "${trimmed}"` };
+        return {
+            valid: false,
+            reason: `Unsupported or unsafe repository URL format: "${redactRepoUrl(trimmed)}"`,
+        };
     }
     return { valid: true };
 }

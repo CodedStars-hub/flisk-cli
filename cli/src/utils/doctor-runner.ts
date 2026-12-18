@@ -1,4 +1,5 @@
 /** Runs doctor checks, skips container checks once the runtime failed, and orders and summarises results. */
+import chalk from "chalk";
 import type { CheckResult } from "../types/index.js";
 import { CONTAINER_RUNTIME_CHECK } from "./constants.js";
 import { skippedCheck } from "./doctor-check-result.js";
@@ -25,9 +26,40 @@ export function orderDoctorResults(results: CheckResult[]): CheckResult[] {
   return [...failures, ...remaining];
 }
 
-export function getDoctorOutcomeMessage(inProject: boolean, allPassed: boolean): string {
+export function getDoctorOutcomeMessage(
+  inProject: boolean,
+  allPassed: boolean,
+  warningCount = 0,
+): string {
   if (!allPassed) return "Doctor failed. Fix the items above, then run: flisk doctor";
-  return inProject ? "Doctor passed. Next: flisk up" : "Doctor passed. Next: flisk project example";
+  // A warning never blocks, but a bare "Doctor passed" under a list of commands reads as a contradiction (#126).
+  const passed =
+    warningCount > 0
+      ? `Doctor passed with ${warningCount} warning${warningCount === 1 ? "" : "s"}`
+      : "Doctor passed";
+  return `${passed}. Next: ${inProject ? "flisk up" : "flisk project example"}`;
+}
+
+/**
+ * The final line of a human doctor run: ✓ for a clean pass, ✗ for a failure, and a yellow ⚠ for a pass with
+ * warnings, so warnings never turn the verdict red or green (#126).
+ */
+export function doctorVerdictLine(
+  inProject: boolean,
+  allPassed: boolean,
+  warningCount = 0,
+): string {
+  const outcome = getDoctorOutcomeMessage(inProject, allPassed, warningCount);
+  if (!allPassed) return `${chalk.red(chalk.bold("✗"))} ${outcome}`;
+  if (warningCount > 0) return `${chalk.yellow(chalk.bold("⚠"))} ${chalk.yellow(outcome)}`;
+  return `${chalk.green(chalk.bold("✓"))} ${outcome}`;
+}
+
+/** How many checks of a run are non-blocking warnings (skipped checks are not warnings). */
+export function countDoctorWarnings(results: readonly CheckResult[]): number {
+  return results.filter(
+    (result) => result.isWarning && !result.isSkipped && result.didPass !== null,
+  ).length;
 }
 
 export type DoctorCheckFn = ((exec?: ExecAsync) => CheckResult | Promise<CheckResult>) & {

@@ -51,4 +51,35 @@ describe("generatedFieldErrorsForFile", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("accepts safe URL-path characters in health and route paths while rejecting spaces", () => {
+    const dir = mkdtempSync(join(tmpdir(), "service-manifest-file-"));
+    try {
+      const validFile = join(dir, "valid.json");
+      for (const pathValue of ["/_cluster/health", "/Health", "/health.json", "/~user/status"]) {
+        writeFileSync(
+          validFile,
+          JSON.stringify({
+            ...manifestBase(),
+            healthCheckPath: pathValue,
+            healthCheck: { path: pathValue },
+            basePath: pathValue,
+            traefik: { pathPrefix: pathValue, healthCheck: pathValue },
+          }),
+        );
+        expect(generatedFieldErrorsForFile(validFile, "valid.json")).toEqual([]);
+      }
+
+      const spaceFile = join(dir, "space.json");
+      writeFileSync(
+        spaceFile,
+        JSON.stringify({ ...manifestBase(), healthCheckPath: "/health check" }),
+      );
+      expect(generatedFieldErrorsForFile(spaceFile, "space.json")).toContain(
+        "space.json.healthCheckPath: must be a path such as /health (no spaces, line breaks or YAML syntax)",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

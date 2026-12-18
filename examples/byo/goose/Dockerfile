@@ -7,7 +7,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ARG GOOSE_VERSION=v2026.3
 ARG GOOSE_SHA256=06ac30284338269d3996d457412bf4f2b47c1f9a5601de65b6317187fe78d5c9
-RUN curl -fsSL -o /tmp/goose.tar.gz "https://github.com/aardappel/goose/releases/download/${GOOSE_VERSION}/goose-${GOOSE_VERSION}-linux-x64.tar.gz" \
+RUN curl --proto '=https' -fsSL -o /tmp/goose.tar.gz "https://github.com/aardappel/goose/releases/download/${GOOSE_VERSION}/goose-${GOOSE_VERSION}-linux-x64.tar.gz" \
  && echo "${GOOSE_SHA256}  /tmp/goose.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/goose.tar.gz -C /opt \
  && rm /tmp/goose.tar.gz

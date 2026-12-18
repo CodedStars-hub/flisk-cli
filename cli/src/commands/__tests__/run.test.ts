@@ -166,6 +166,26 @@ describe("flisk run (#2872)", () => {
     });
   });
 
+  it("documents JSON limits and reports overflow through the built CLI", () => {
+    const root = nativeProject();
+    const help = flisk(root, ["--help"]);
+    expect(help.stdout).toContain("after 10 minutes");
+    expect(help.stdout).toContain("exceeds 32 MiB");
+
+    const overflow = flisk(root, [
+      "api",
+      "--json",
+      "--",
+      process.execPath,
+      "-e",
+      "process.stdout.write(Buffer.alloc(33 * 1024 * 1024, 97))",
+    ]);
+    expect(overflow.status).toBe(1);
+    expect(JSON.parse(overflow.stdout).errors[0]?.message).toContain(
+      "exceeded the 32 MiB output limit",
+    );
+  });
+
   it("reports an unknown resource as UNKNOWN_RESOURCE in --json, matching restart", () => {
     const root = nativeProject();
     const runResult = flisk(root, ["nope", "--json", "--", "true"]);

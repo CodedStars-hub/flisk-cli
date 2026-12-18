@@ -42,6 +42,13 @@ describe("--base-path validation", () => {
       expect(resolveBasePath("/shop/web-2")).toBe("/shop/web-2");
     });
 
+    it("accepts the URL-path characters the manifest schema allows: upper case, '_', '.' and '~'", async () => {
+      const { resolveBasePath } = await import("../../commands/resource.js");
+      expect(resolveBasePath("/Storefront")).toBe("/Storefront");
+      expect(resolveBasePath("/shop_web")).toBe("/shop_web");
+      expect(resolveBasePath("/v1.2/~me")).toBe("/v1.2/~me");
+    });
+
     it("adds the leading slash the engine would add at runtime", async () => {
       const { resolveBasePath } = await import("../../commands/resource.js");
       expect(resolveBasePath("no-slash")).toBe("/no-slash");
@@ -55,8 +62,6 @@ describe("--base-path validation", () => {
 
     it.each([
       ["Bad Path/x y", "/bad-path/x-y"],
-      ["/Storefront", "/storefront"],
-      ["/shop_web", "/shop-web"],
       ["/a\nb: c", "/a-b-c"],
       ["   ", "/storefront"],
       ["!!!", "/storefront"],

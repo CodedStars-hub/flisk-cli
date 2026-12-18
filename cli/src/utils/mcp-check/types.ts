@@ -26,8 +26,9 @@ export interface McpCheckOptions {
   /** Check that icon-512.png next to the endpoint is a PNG. On by default. */
   icon?: boolean;
   userAgent?: string;
+  /** Limit for each request, 10 s by default. A request that reaches it is not retried, and the requests after it are not sent. */
   timeoutMs?: number;
-  /** Delay before each of the two retries of a request that failed with a network error. */
+  /** Delay before each of the two retries of a request that failed with a network error other than a timeout. */
   retryDelayMs?: number;
 }
 

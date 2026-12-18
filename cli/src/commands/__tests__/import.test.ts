@@ -17,6 +17,7 @@ vi.mock("../../utils/discovery-context.js", async (importOriginal) => ({
   clearDiscoveryCache: (...args: unknown[]) => mocks.clearDiscoveryCache(...args),
 }));
 
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -38,11 +39,13 @@ import {
   importFailure,
   importInvocation,
   importReport,
+  importTargetNotice,
   isVersionAtLeast,
   MIN_CORE_VERSION,
   missingBuildContextFindings,
   nonInteractiveRefusal,
   parseSemver,
+  qualifyImportLine,
   RECOMMENDED_CORE_VERSION,
   runImport,
   runImportCaptured,
@@ -1122,5 +1125,165 @@ describe("flisk import --json stderr contract", () => {
         anchor: "cov-build-context",
       },
     ]);
+  });
+});
+
+describe("flisk import names the folder it writes into (#538)", () => {
+  it("stays quiet when the target is the current folder", () => {
+    expect(importTargetNotice(".", { cwd: "/tmp/proj" })).toBeNull();
+  });
+
+  it("prints the absolute target for another folder", () => {
+    expect(importTargetNotice("./imp", { cwd: "/tmp/proj" })).toBe(
+      `-> Import target: ${path.resolve("/tmp/proj", "imp")}`,
+    );
+  });
+
+  it("says the open project is not changed when the target is another project", () => {
+    const notice = importTargetNotice("./imp", {
+      cwd: "/tmp/proj",
+      openProjectRoot: "/tmp/proj",
+    });
+    expect(notice).toContain(`-> Import target: ${path.resolve("/tmp/proj", "imp")}`);
+    expect(notice).toContain(`the project at ${path.resolve("/tmp/proj")} is not changed`);
+  });
+
+  it("prints the notice on a terminal import from inside another project", async () => {
+    const { spawnFn } = fakeSpawn({ code: 0 });
+    mocks.spawn.mockImplementation(spawnFn);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const previousExitCode = process.exitCode;
+    const originalCwd = process.cwd();
+    const tmp = createTempDir();
+    fs.mkdirSync(path.join(tmp, ".flisk"));
+    fs.writeFileSync(path.join(tmp, ".flisk", "project.json"), "{}\n");
+    fs.mkdirSync(path.join(tmp, "imp"));
+    process.chdir(tmp);
+    try {
+      await executeImport(["./imp"], { yes: true });
+      expect(process.exitCode ?? 0).toBe(0);
+      const printed = err.mock.calls.flat().join("\n");
+      expect(printed).toContain(`-> Import target: ${path.resolve(tmp, "imp")}`);
+      expect(printed).toContain(`the project at ${tmp} is not changed`);
+    } finally {
+      mocks.spawn.mockReset();
+      err.mockRestore();
+      process.chdir(originalCwd);
+      process.exitCode = previousExitCode;
+    }
+  });
+
+  it.each([
+    ["new", false],
+    ["existing", true],
+  ])("names the target's %s AGENTS.md after the import", async (_name, hasAgentsMd) => {
+    const { spawnFn } = fakeSpawn({ code: 0 });
+    mocks.spawn.mockImplementation(spawnFn);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const previousExitCode = process.exitCode;
+    const originalCwd = process.cwd();
+    const tmp = createTempDir();
+    const target = path.join(tmp, "imp");
+    fs.mkdirSync(path.join(target, ".flisk"), { recursive: true });
+    fs.writeFileSync(path.join(target, ".flisk", "project.json"), "{}\n");
+    if (hasAgentsMd) fs.writeFileSync(path.join(target, "AGENTS.md"), "mine\n");
+    process.chdir(tmp);
+    try {
+      const agentsMd = path.join(path.resolve("imp"), "AGENTS.md");
+      await executeImport(["./imp"], { yes: true });
+      expect(err.mock.calls.flat().join("\n")).toContain(
+        hasAgentsMd ? `${agentsMd} already exists` : `wrote ${agentsMd} and`,
+      );
+    } finally {
+      mocks.spawn.mockReset();
+      err.mockRestore();
+      process.chdir(originalCwd);
+      process.exitCode = previousExitCode;
+    }
+  });
+
+  it("qualifies the paths the importer reports with the folder it wrote into", () => {
+    const target = path.resolve("/tmp/proj", "imp");
+    expect(qualifyImportLine("    write:     services/api/service.json  [create]", target)).toBe(
+      `    write:     ${path.join(target, "services/api/service.json")}  [create]`,
+    );
+    expect(qualifyImportLine("  wrote services/api/service.json", target)).toBe(
+      `  wrote ${path.join(target, "services/api/service.json")}`,
+    );
+    expect(qualifyImportLine("  api   create  services/api/service.json", target)).toBe(
+      `  api   create  ${path.join(target, "services/api/service.json")}`,
+    );
+    expect(qualifyImportLine("Read only: docker-compose.yml.", target)).toBe(
+      "Read only: docker-compose.yml.",
+    );
+    expect(qualifyImportLine("  wrote services/api/service.json", null)).toBe(
+      "  wrote services/api/service.json",
+    );
+  });
+
+  it("writes into the target project, not the open one, and reports paths inside the target", async () => {
+    const root = createTempDir();
+    const open = path.join(root, "open");
+    const sibling = path.join(root, "sibling");
+    fs.mkdirSync(open);
+    fs.mkdirSync(sibling);
+    const written = "services/api/service.json";
+    // A stand-in importer: like the real one it writes under the folder it is given and prints paths relative to it.
+    const spawnFn = ((_command: string, args: string[]) => {
+      const dir = path.resolve(args.find((arg) => arg === sibling || arg === open) ?? ".");
+      fs.mkdirSync(path.join(dir, "services/api"), { recursive: true });
+      fs.writeFileSync(path.join(dir, written), "{}\n");
+      const stdout = new EventEmitter();
+      const child = Object.assign(new EventEmitter(), { stdout });
+      queueMicrotask(() => {
+        stdout.emit("data", Buffer.from(`  wrote ${written}\n`));
+        child.emit("close", 0);
+      });
+      return child;
+    }) as never;
+    const printed: string[] = [];
+    const out = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      printed.push(String(chunk));
+      return true;
+    });
+    const originalCwd = process.cwd();
+    process.chdir(open);
+    try {
+      expect(await runImport([sibling, "--yes"], spawnFn)).toBe(0);
+    } finally {
+      process.chdir(originalCwd);
+      out.mockRestore();
+    }
+    expect(fs.existsSync(path.join(sibling, written))).toBe(true);
+    expect(fs.existsSync(path.join(open, "services"))).toBe(false);
+    const reported = printed.join("");
+    expect(reported).toContain(`wrote ${path.join(fs.realpathSync(sibling), written)}`);
+    expect(reported).not.toMatch(/wrote services\//);
+  });
+});
+
+describe("flisk import with another target folder", () => {
+  it("shows a question that has no newline before the importer is answered", async () => {
+    const stdout = new EventEmitter();
+    const child = Object.assign(new EventEmitter(), { stdout });
+    mocks.spawn.mockImplementation(() => child as never);
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((() => true) as never);
+    try {
+      const done = runImport(["./elsewhere"]);
+      stdout.emit(
+        "data",
+        Buffer.from("  wrote services/a/service.json\nWrite these files? (y/N) "),
+      );
+      const printed = () => write.mock.calls.map((call) => String(call[0])).join("");
+      expect(printed()).toContain("Write these files? (y/N) ");
+      expect(printed()).toContain(
+        path.join(path.resolve("./elsewhere"), "services/a/service.json"),
+      );
+      child.emit("close", 1);
+      await done;
+    } finally {
+      write.mockRestore();
+      mocks.spawn.mockReset();
+    }
   });
 });

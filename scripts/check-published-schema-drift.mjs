@@ -82,7 +82,7 @@ export async function main(argv = []) {
 		);
 		return 1;
 	} catch (error) {
-		console.error(`Could not compare ${args.url} with the source schema: ${error.message}`);
+		console.error(`Could not compare ${args.url} with the source schema: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
 		return 1;
 	}
 }

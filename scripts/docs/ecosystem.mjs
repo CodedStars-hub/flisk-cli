@@ -64,6 +64,12 @@ const NON_JS_LANGUAGE_FRAMEWORKS = {
   go: "Go net/http",
 };
 const NON_JS_LANGUAGE_ORDER = ["python", "rust", "go"];
+/**
+ * Framework ids that are an alias for a language backend (`--framework fastapi` is `--language python`, #548).
+ * `flisk resource --frameworks` lists them but the language row already counts that framework, so counting
+ * the alias too would make the CLI mode (92) disagree with the source mode (91) used in CI Quick checks.
+ */
+const LANGUAGE_ALIAS_FRAMEWORKS = new Set(["fastapi"]);
 
 const RESOURCE_TYPE_ORDER = [
   "backend",
@@ -320,7 +326,10 @@ export async function collectEcosystemData({
   const languageIds = orderIds(raw.languageIds, LANGUAGE_ORDER);
   const resourceTypeIds = orderIds(raw.resourceTypeIds, RESOURCE_TYPE_ORDER);
   const frontendIds = orderIds(raw.frontendIds, FRONTEND_ORDER);
-  const backendIds = orderIds(raw.backendIds, BACKEND_ORDER);
+  const backendIds = orderIds(
+    raw.backendIds.filter((id) => !LANGUAGE_ALIAS_FRAMEWORKS.has(id)),
+    BACKEND_ORDER,
+  );
   const nonJsLangIds = orderIds(
     languageIds.filter((lang) => lang !== "bun" && lang !== "node"),
     NON_JS_LANGUAGE_ORDER,

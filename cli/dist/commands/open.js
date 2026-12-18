@@ -20,6 +20,7 @@ import { suggestClosest } from "../utils/suggestions.js";
 import { getTiltPollingPort } from "../utils/tilt-startup.js";
 import { tiltGetUiResources } from "../utils/up-readiness/format.js";
 import { openUrl } from "../utils/url-actions.js";
+import { classifyProbe } from "../utils/url-check/classify.js";
 /** Raw `tilt get uiresources -o json` output on the project's Tilt port, or null when no Tilt answers. */
 async function readTiltUiResources(projectRoot) {
     const port = resolveRuntimeTiltPort(projectRoot, { envPort: process.env.TILT_PORT }) ??
@@ -229,7 +230,13 @@ export function explainFrontendNotInRun(selected) {
 /** True when the URL answers. A booting frontend needs a moment, so this is asked more than once. */
 export async function isFrontendReady(url, timeoutMs = 2000) {
     try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+        const response = await fetch(url, {
+            signal: AbortSignal.timeout(timeoutMs),
+            redirect: "manual",
+        });
+        if (response.status === 404) {
+            return classifyProbe({ status: response.status, body: await response.text() }).didAnswer;
+        }
         return response.status < 500;
     }
     catch {

@@ -20,9 +20,9 @@ const rows = (stdout: string) =>
     .map((line) => line.split("\t"));
 
 // A language that cannot use any listed framework has no options to offer, so the listing is empty and the
-// message says why; Bun keeps all seven (#269).
+// message says why; Bun keeps all seven, and Python lists fastapi, its own scaffold (#269, #548).
 describe("--frameworks with --language", () => {
-  for (const language of ["python", "go", "rust", "node"]) {
+  for (const language of ["go", "rust", "node"]) {
     it(`lists no backend framework for ${language}, and says so`, async () => {
       const result = await runFrameworkListing([
         "--type",
@@ -67,7 +67,15 @@ describe("--frameworks with --language", () => {
     expect(JSON.parse(python.stdout).data).toEqual({
       type: "backend",
       language: "python",
-      frameworks: [],
+      frameworks: [
+        {
+          id: "fastapi",
+          label: "Python 3.12 + FastAPI",
+          languages: ["python"],
+          compatible: true,
+          command: "flisk resource <name> --type backend --framework fastapi --language python",
+        },
+      ],
     });
 
     const bun = await runFrameworkListing([
@@ -83,9 +91,11 @@ describe("--frameworks with --language", () => {
     expect(data.frameworks.map((framework: { id: string }) => framework.id)).toHaveLength(7);
   });
 
-  it("keeps every row when no language is named, as the listing has always shown", async () => {
+  it("keeps every row when no language is named, fastapi included", async () => {
     const result = await runFrameworkListing(["--type", "backend", "--frameworks"]);
 
-    expect(rows(result.stdout)).toHaveLength(7);
+    const listed = rows(result.stdout);
+    expect(listed).toHaveLength(8);
+    expect(listed.at(-1)?.[0]).toBe("fastapi");
   });
 });

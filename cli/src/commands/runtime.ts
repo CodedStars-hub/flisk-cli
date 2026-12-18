@@ -59,6 +59,21 @@ export const runtimeCommand = new Command("runtime")
   .option("--json", "Print the check result as JSON")
   .action((options: { checkAssets?: boolean; json?: boolean }) => {
     if (!options.checkAssets) {
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            createMachineEnvelope(null, [
+              {
+                code: "USAGE",
+                message: "Missing required option '--check-assets'",
+                suggestions: ["Run `flisk runtime --check-assets --json`"],
+              },
+            ]),
+          ),
+        );
+        process.exitCode = 2;
+        return;
+      }
       runtimeCommand.outputHelp();
       process.exitCode = 2;
       return;

@@ -3,6 +3,33 @@
 import { asArray, asObject, buildPromptArguments, buildSampleArguments, iconUrlFor, isPng, PROTOCOL_VERSION, } from "./protocol.js";
 import { McpProbe } from "./transport.js";
 const MAX_DETAIL = 400;
+/**
+ * An `isError` result counts as a rejected generated sample only when a validation phrase is tied to an argument or its
+ * sample value. Any other error text ("database unavailable") is an execution failure of the server and stays one (#533).
+ */
+const REFUSED = "invalid|malformed|unsupported|rejected|refused|required|expected";
+/** Follows the subject: "url is required", "example is not a web address". */
+const AFTER_SUBJECT = `(?:(?:is|are|was|were)\\s+)?(?:${REFUSED}|not\\s+(?:an?\\b|valid|accepted|supported|allowed)|must\\s+(?:be|start|match|contain))`;
+/** Precedes the subject: "invalid url", "missing required argument: url". */
+const BEFORE_SUBJECT = `(?:${REFUSED}|missing|not\\s+accept\\w*)(?:\\s+(?:value|argument|parameter)(?:\\s+for)?)?(?:\\s+(?:the|an?))?`;
+/** Words of a server that failed by itself or wants credentials: such a call is never skipped. */
+const SERVER_FAILURE = /\b(?:ECONN\w*|ETIMEDOUT|connection|database|timed? ?out|unavailable|internal|upstream|authentic\w*|authori[sz]\w*|forbidden|permission)\b/i;
+/** True when an `isError` text rejects what was sent: it says an argument or its sample value is wrong. */
+function rejectsSample(text, args) {
+    if (SERVER_FAILURE.test(text))
+        return false;
+    const literal = (raw) => raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const subjects = ["arguments?", "parameters?", "input"];
+    for (const [name, value] of Object.entries(args)) {
+        subjects.push(literal(name).replace(/_/g, "[_ ]?"));
+        if (typeof value === "string" && value.length > 3)
+            subjects.push(literal(value));
+    }
+    const subject = `(?<![\\w/.-])["'\`]?(?:${subjects.join("|")})(?![\\w/-])["'\`]?`;
+    return new RegExp(`${subject}\\s*:?\\s*${AFTER_SUBJECT}|\\b${BEFORE_SUBJECT}\\s*:?\\s*${subject}`, "i").test(text);
+}
+/** Per-request limit when `timeoutMs` is not given. A server that hangs fails the check after this long (#888). */
+export const DEFAULT_MCP_CHECK_TIMEOUT_MS = 10_000;
 const SECRET_QUERY_NAME = /token|secret|pass(?:word|wd)?|api[_-]?key|^key$|auth|credential|signature|^sig$|session/i;
 function reportRedaction(url) {
     const display = new URL(url);
@@ -41,7 +68,7 @@ function statusText(response) {
 export async function runMcpCheck(url, options = {}) {
     const probe = new McpProbe(url, {
         userAgent: options.userAgent ?? "flisk-mcp-check (+https://flisk.sh)",
-        timeoutMs: options.timeoutMs ?? 30_000,
+        timeoutMs: options.timeoutMs ?? DEFAULT_MCP_CHECK_TIMEOUT_MS,
         retryDelayMs: options.retryDelayMs ?? 1_000,
     });
     return runChecks(probe, url, options);
@@ -53,7 +80,12 @@ export async function runChecks(probe, url, options = {}) {
         checks.push({ check: redact(check), didPass, detail: clip(redact(detail)) });
     };
     const skip = (check, detail) => {
-        checks.push({ check, didPass: true, isSkipped: true, detail });
+        checks.push({
+            check: redact(check),
+            didPass: true,
+            isSkipped: true,
+            detail: clip(redact(detail)),
+        });
     };
     const iconUrl = options.icon === false ? null : iconUrlFor(url);
     // 1. initialize: a server name and a tools capability.
@@ -102,7 +134,23 @@ export async function runChecks(probe, url, options = {}) {
             const content = asArray(result.content);
             const text = String(asObject(content[0]).text ?? "");
             const rpcError = call.message?.error;
-            add(`tools/call ${toolNames[index]}`, call.status === 200 && !rpcError && result.isError !== true && content.length > 0, `${statusText(call)}, arguments ${JSON.stringify(args)}, ${rpcError ? `error ${JSON.stringify(rpcError)}` : `isError ${String(result.isError ?? false)}, text ${text}`}`);
+            const passed = call.status === 200 && !rpcError && result.isError !== true && content.length > 0;
+            // A tool with required properties gets generated sample values, and a server may reject them
+            // (an address check, a licence key). That is the sample's fault, not the server's: name the
+            // sample and skip the call, so the report and the exit code still describe real server
+            // defects. A tool with no required arguments keeps failing on any error (#533).
+            const sampleRejected = !passed &&
+                call.status === 200 &&
+                Object.keys(args).length > 0 &&
+                (rpcError
+                    ? asObject(rpcError).code === -32602
+                    : result.isError === true && rejectsSample(text, args));
+            if (sampleRejected) {
+                skip(`tools/call ${toolNames[index]}`, `needs arguments: the generated sample ${JSON.stringify(args)} was rejected (${text || JSON.stringify(rpcError)}). Pass a valid value for ${Object.keys(args).join(", ")}.`);
+            }
+            else {
+                add(`tools/call ${toolNames[index]}`, passed, `${statusText(call)}, arguments ${JSON.stringify(args)}, ${rpcError ? `error ${JSON.stringify(rpcError)}` : `isError ${String(result.isError ?? false)}, text ${text}`}`);
+            }
         }
     }
     // 4. prompts/list and one prompts/get per prompt. With no prompts capability, an empty list or an error is right.

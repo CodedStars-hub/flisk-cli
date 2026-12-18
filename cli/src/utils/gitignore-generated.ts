@@ -151,13 +151,16 @@ export function ensureGeneratedRootIgnored(projectRoot: string): string[] {
 
   if (candidates.length === 0) return [];
 
-  // Two git processes answer for every candidate at once (#3866): one ls-files for the tracked
-  // paths, one check-ignore for the already-ignored ones. When ls-files cannot answer, every path
-  // counts as tracked and nothing is hidden by mistake.
+  // At most two git processes answer for every candidate (#3866, #880): one ls-files for the
+  // tracked paths, and one check-ignore for only the untracked ones (skipped when every candidate
+  // is already tracked). When ls-files cannot answer, every path counts as tracked so nothing is
+  // hidden by mistake.
   const stripped = candidates.map((path) => path.replace(/\/$/, ""));
   const tracked = trackedPaths(projectRoot, stripped);
   if (tracked === null) return [];
-  const ignored = ignoredPaths(projectRoot, stripped);
+  const untracked = stripped.filter((path) => !tracked.has(path));
+  if (untracked.length === 0) return [];
+  const ignored = ignoredPaths(projectRoot, untracked);
   const entries = candidates
     .filter((_, index) => !tracked.has(stripped[index]) && !ignored.has(stripped[index]))
     .map((path) => `/${path}`);

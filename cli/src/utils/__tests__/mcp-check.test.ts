@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createNetServer, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type FakeMcpServer,
@@ -156,6 +156,87 @@ describe("runMcpCheck", () => {
     expect(report.checks).toHaveLength(1);
     expect(report.checks[0]).toMatchObject({ check: "initialize", didPass: false });
     expect(report.checks[0]?.detail).toContain("no answer");
+  });
+
+  it("fails a hung server after one timeout, with no retry (#888)", async () => {
+    // Accepts every connection and never answers, like the listener in the issue.
+    const held = new Set<Socket>();
+    const hung = createNetServer((socket) => {
+      held.add(socket);
+      socket.on("error", () => {});
+    });
+    await new Promise<void>((resolve) => hung.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = hung.address() as AddressInfo;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const started = Date.now();
+      const report = await runMcpCheck(`http://127.0.0.1:${port}/mcp`, { timeoutMs: 300 });
+      // Three tries of 300 ms with the default 1 s retry delay would take 2.9 s.
+      expect(Date.now() - started).toBeLessThan(1_500);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(report.checks).toHaveLength(1);
+      expect(report.checks[0]).toMatchObject({ check: "initialize", didPass: false });
+      expect(report.checks[0]?.detail).toContain("no answer within 0.3 s");
+      expect(report.checks[0]?.detail).toContain("--timeout");
+    } finally {
+      fetchSpy.mockRestore();
+      for (const socket of held) socket.destroy();
+      await new Promise<void>((resolve) => hung.close(() => resolve()));
+    }
+  });
+
+  it("sends nothing more after a later request times out (#888)", async () => {
+    // initialize is answered; everything after it hangs.
+    const sockets = new Set<Socket>();
+    let requests = 0;
+    const flaky = createServer((request, response) => {
+      requests += 1;
+      request.resume();
+      if (requests > 1) return;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { serverInfo: { name: "half-alive" }, capabilities: { tools: {} } },
+        }),
+      );
+    });
+    flaky.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
+    await new Promise<void>((resolve) => flaky.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = flaky.address() as AddressInfo;
+    try {
+      const started = Date.now();
+      const report = await runMcpCheck(`http://127.0.0.1:${port}/mcp`, {
+        timeoutMs: 300,
+        retryDelayMs: 0,
+      });
+      // About a dozen requests follow initialize; each would cost 300 ms (900 ms with retries) if it were sent.
+      expect(Date.now() - started).toBeLessThan(1_500);
+      expect(requests).toBe(2);
+      expect(byName(report, "initialize")?.didPass).toBe(true);
+      expect(report.didPass).toBe(false);
+      const details = report.checks.map((item) => item.detail).join("\n");
+      expect(details).toContain("no answer within 0.3 s");
+      expect(details).toContain("not sent: an earlier request got no answer within 0.3 s");
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => flaky.close(() => resolve()));
+    }
+  });
+
+  it("uses a 10 s request limit when none is given (#888)", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    try {
+      await check({}, { timeoutMs: undefined });
+      expect(timeoutSpy).toHaveBeenCalled();
+      expect(new Set(timeoutSpy.mock.calls.map(([ms]) => ms))).toEqual(new Set([10_000]));
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 
   it("does not retry a refused connection on this machine, or wait for one (#3887)", async () => {

@@ -1,6 +1,8 @@
 {
   "name": "mikro-orm-job",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "version": "0.0.0",
   "dependencies": {
     "@mikro-orm/cli": "^6.4.0",

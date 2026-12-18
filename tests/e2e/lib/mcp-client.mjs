@@ -73,7 +73,7 @@ try {
   console.log(JSON.stringify({ initialize: init.result, tools: list.result?.tools ?? [], calls: results }));
   child.kill();
 } catch (error) {
-  console.error(`MCP client failed: ${error.message}`);
+  console.error(`MCP client failed: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
   child.kill();
   process.exit(1);
 }

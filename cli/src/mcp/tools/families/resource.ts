@@ -1,5 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+
+import { resourcesEnvelope } from "../../../commands/resources.js";
 import { RESOURCE_CREATE_TYPE_VALUES } from "../../../types/index.js";
 import {
   collectSidecarDependents,
@@ -18,6 +20,7 @@ import { addableToolIds, findTool, toolIds } from "../../../utils/tool-catalog.j
 import { KEBAB_CASE_REGEX, MAX_RESOURCE_NAME_LENGTH } from "../../../utils/validation.js";
 import type { McpToolResult } from "../../server.js";
 import { argSpec, flag, guard, mcpArg, option, optionalName, positional } from "../../spec-args.js";
+import { inProcessResult, toolProjectRoot } from "../in-process.js";
 import { type RunFlisk, toToolResult } from "../run.js";
 import { creatableResourceName, projectPath } from "../shared.js";
 
@@ -38,6 +41,19 @@ export const resourceListArgs = argSpec(
 export function buildResourceListArgs(args: Record<string, unknown>): string[] {
   return resourceListArgs.build(args);
 }
+
+/**
+ * `resource_list` without a child process: the command's own report runs in the server, so a warm call costs the
+ * project's discovery cache and nothing else (#887).
+ */
+export const resourceListRun =
+  () =>
+  async (args: Record<string, unknown>): Promise<McpToolResult> => {
+    // A bad argument throws (an invalid-params error), as it does for every tool; a bad project or a missing one is
+    // the command's error envelope.
+    const stack = optionalName(args.stack, "stack");
+    return inProcessResult(() => resourcesEnvelope(toolProjectRoot(args.projectPath), { stack }));
+  };
 
 /** The `agent_list` tool's arguments, bound to the `flisk resources` spec. */
 export const agentListArgs = argSpec(
@@ -289,7 +305,7 @@ export const resourceCreateArgs = argSpec(
     option("--framework", {
       as: "name",
       description:
-        "Frontend: react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next. Backend: hono (default), express, elysia, fastify, nestjs, koa, h3. Database: postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse (each its own container; the services that list it in dependsOn get its connection settings). Queue: nats (default), rabbitmq. Storage: minio (default). Mail: mailpit (default, local SMTP and inbox). Payment: stripe-mock (default, Stripe API emulator)",
+        "Frontend: react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next. Backend: hono (default), express, elysia, fastify, nestjs, koa, h3, fastapi (the Python backend). Database: postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse (each its own container; the services that list it in dependsOn get its connection settings). Queue: nats (default), rabbitmq. Storage: minio (default). Mail: mailpit (default, local SMTP and inbox). Payment: stripe-mock (default, Stripe API emulator)",
     }),
     option("--language", {
       as: "name",

@@ -6,6 +6,17 @@ import { buildPlan } from "./plan.js";
 import { STARTERS } from "./starters.js";
 
 const PROTOCOL = "2025-03-26";
+// The stateless revision: no initialize handshake, and lists say how long they may be cached. A client that finds it in
+// server/discover skips initialize and notifications/initialized, which saves Worker requests on every session.
+const MODERN = "2026-07-28";
+const VERSIONS = [MODERN, PROTOCOL];
+const META_VERSION = "io.modelcontextprotocol/protocolVersion";
+const META_SERVER = "io.modelcontextprotocol/serverInfo";
+const CACHE_HINT = { ttlMs: 3600 * 1000, cacheScope: "public" }; // the lists change only with a deploy
+const CAPABILITIES = { tools: {}, prompts: {} };
+const SERVER_INFO = { name: "flisk-app-builder", title: "Build Me an App MCP", version: "1.0.0", icons: [{ src: "https://build.flisk.si/icon-512.png", mimeType: "image/png", sizes: ["512x512"] }] };
+const INSTRUCTIONS =
+  "plan_app turns a plain description of an app into the parts it needs and the commands to run it on the user's own computer. list_app_starters shows ready-made apps. Prompts build_my_app and pick_a_starter start those two flows.";
 const CLI = "npx @flisk-sh/flisk";
 
 const KINDS = {
@@ -84,7 +95,7 @@ function getPrompt(name, args) {
 }
 
 const rpc = (id, result) => ({ jsonrpc: "2.0", id, result });
-const fail = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+const fail = (id, code, message, data) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data && { data }) } });
 const reply = (value, isError = false) => ({ isError, content: [{ type: "text", text: JSON.stringify(value) }] });
 const npx = (cmd) => cmd.replace(/^flisk /, `${CLI} `);
 
@@ -125,10 +136,22 @@ function listStarters() {
   });
 }
 
+// Why a request that names its version in _meta cannot be answered (sent with HTTP 400), or null. Requests without one
+// are from before 2026-07-28 and are answered as they always were.
+function versionError({ id, method }, version, headers) {
+  if (version === undefined) return null;
+  const sent = headers.get("mcp-protocol-version");
+  if (sent !== null && sent !== version) return fail(id, -32020, "MCP-Protocol-Version header does not match the request");
+  if (!VERSIONS.includes(version)) return fail(id, -32022, "Unsupported protocol version", { supported: VERSIONS, requested: version });
+  const named = headers.get("mcp-method");
+  if (named !== null && named !== method) return fail(id, -32020, "Mcp-Method header does not match the request");
+  return null;
+}
+
 export async function appBuilderMcpRoute(request, json) {
   const cors = { "access-control-allow-origin": "*" };
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: { ...cors, "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type, mcp-protocol-version" } });
+    return new Response(null, { status: 204, headers: { ...cors, "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type, mcp-protocol-version, mcp-method, mcp-name" } });
   }
   if (request.method !== "POST") return json({ error: "method_not_allowed", hint: "POST JSON-RPC 2.0 messages to /mcp" }, 405, { allow: "POST, OPTIONS" });
   let msg;
@@ -140,29 +163,31 @@ export async function appBuilderMcpRoute(request, json) {
   const scalarId = (v) => v === undefined || v === null || typeof v === "string" || (typeof v === "number" && Number.isFinite(v));
   if (Array.isArray(msg) || !msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" || !scalarId(msg.id)) return json(fail(scalarId(msg?.id) ? msg?.id : null, -32600, "Invalid Request"), 400);
   const { id, method, params } = msg;
+  const named = params?._meta?.[META_VERSION];
+  const version = typeof named === "string" ? named : undefined;
+  const refused = versionError(msg, version, request.headers);
+  if (refused) return json(refused, 400);
   if (id === undefined) return new Response(null, { status: 202, headers: cors });
-  if (method === "initialize") {
-    return json(
-      rpc(id, {
-        protocolVersion: PROTOCOL,
-        capabilities: { tools: {}, prompts: {} },
-        serverInfo: { name: "flisk-app-builder", title: "Build Me an App MCP", version: "1.0.0", icons: [{ src: "https://build.flisk.si/icon-512.png", mimeType: "image/png", sizes: ["512x512"] }] },
-        instructions: "plan_app turns a plain description of an app into the parts it needs and the commands to run it on the user's own computer. list_app_starters shows ready-made apps. Prompts build_my_app and pick_a_starter start those two flows.",
-      }),
-    );
+  const modern = (version ?? request.headers.get("mcp-protocol-version")) === MODERN;
+  // 2026-07-28 wants resultType on every result and the server's name beside it; older clients get the plain result.
+  const ok = (result) => json(rpc(id, modern ? { resultType: "complete", ...result, _meta: { [META_SERVER]: SERVER_INFO } } : result));
+  const cached = (result) => ok(modern ? { ...result, ...CACHE_HINT } : result);
+  if (method === "server/discover") {
+    return json(rpc(id, { resultType: "complete", supportedVersions: VERSIONS, capabilities: CAPABILITIES, instructions: INSTRUCTIONS, _meta: { [META_SERVER]: SERVER_INFO }, ...CACHE_HINT }));
   }
-  if (method === "ping") return json(rpc(id, {}));
-  if (method === "tools/list") return json(rpc(id, { tools: TOOLS }));
-  if (method === "prompts/list") return json(rpc(id, { prompts: PROMPTS }));
+  if (method === "initialize") return ok({ protocolVersion: PROTOCOL, capabilities: CAPABILITIES, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS });
+  if (method === "ping") return ok({});
+  if (method === "tools/list") return cached({ tools: TOOLS });
+  if (method === "prompts/list") return cached({ prompts: PROMPTS });
   if (method === "prompts/get") {
     const prompt = getPrompt(params?.name, params?.arguments);
     if (!prompt) return json(fail(id, -32602, `Unknown prompt or missing argument: ${params?.name}`));
-    return json(rpc(id, prompt));
+    return ok(prompt);
   }
   if (method === "tools/call") {
     const name = params?.name;
-    if (name === "plan_app") return json(rpc(id, planApp(params?.arguments)));
-    if (name === "list_app_starters") return json(rpc(id, listStarters()));
+    if (name === "plan_app") return ok(planApp(params?.arguments));
+    if (name === "list_app_starters") return ok(listStarters());
     return json(fail(id, -32602, `Unknown tool: ${name}`));
   }
   return json(fail(id, -32601, `Method not found: ${method}`));

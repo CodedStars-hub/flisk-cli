@@ -234,7 +234,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--wait-timeout <seconds>",
-                description: "With --wait: seconds to wait for a healthy stack, 1 to 21600 (default 1800)",
+                description: "With --wait: seconds to wait for a healthy stack, 1 to 21600 (default 1800). When given, it also caps local-process readiness (default 60s, or FLISK_UP_READY_TIMEOUT_MS)",
             },
         ],
         arguments: [
@@ -379,6 +379,10 @@ export const COMMAND_SPECS = [
                     {
                         flags: "--no-icon",
                         description: "Skip the icon-512.png check",
+                    },
+                    {
+                        flags: "--timeout <seconds>",
+                        description: "Limit for each request; a request that reaches it is not retried and ends the check (default: 10)",
                     },
                     {
                         flags: "--json",
@@ -1016,7 +1020,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--framework <id>",
-                description: "Framework: frontend react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next; backend hono (default), express, elysia, fastify, nestjs, koa, h3 (list them with --frameworks); database postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse; queue nats (default), rabbitmq; storage minio (default); mail mailpit (default); payment stripe-mock (default)",
+                description: "Framework: frontend react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next; backend hono (default), express, elysia, fastify, nestjs, koa, h3, fastapi (the Python backend) (list them with --frameworks); database postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse; queue nats (default), rabbitmq; storage minio (default); mail mailpit (default); payment stripe-mock (default)",
             },
             {
                 flags: "--frameworks",
@@ -2235,7 +2239,7 @@ export const COMMAND_SPECS = [
         ],
         helpTexts: {
             after: [
-                "\nExamples:\n  flisk run orders-api -- printenv DATABASE_URL\n  flisk run orders-api -- bun run seed\n  flisk run orders-api -- sh",
+                "\nJSON mode stops the command after 10 minutes or when stdout or stderr exceeds 32 MiB.\n\nExamples:\n  flisk run orders-api -- printenv DATABASE_URL\n  flisk run orders-api -- bun run seed\n  flisk run orders-api -- sh",
             ],
         },
         subcommands: [],

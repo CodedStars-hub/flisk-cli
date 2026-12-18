@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { FliskError } from "./errors.js";
 import { INFRA_PRESETS, isInfraFramework } from "./infra-presets.js";
-import { discoverServiceManifestPaths } from "./services.js";
+import { clearDiscoveryResultCache, discoverServiceManifestPaths } from "./services.js";
 
 /**
  * `flisk resource` picks a port from the resources it found when it started and writes service.json later. Several creates
@@ -22,11 +22,21 @@ export function resourcePortClaimDir(projectRoot: string): string {
   return path.join(tmpdir(), "flisk-resource-port-claims", key);
 }
 
+/**
+ * The service.json files on disk now. Another create, in this process or another one, may have written one since the
+ * per-root discovery cache was filled, and a stale list would let two creates take the same port (#4023), so the cached
+ * paths are dropped first.
+ */
+function freshServiceManifestPaths(projectRoot: string): string[] {
+  clearDiscoveryResultCache(projectRoot);
+  return discoverServiceManifestPaths(projectRoot);
+}
+
 /** The ports every service.json in the project has on disk now, except the one at `ignorePath`. */
 export function readAssignedPorts(projectRoot: string, ignorePath?: string): Set<number> {
   const ignored = ignorePath === undefined ? undefined : path.resolve(ignorePath);
   const ports = new Set<number>();
-  for (const file of discoverServiceManifestPaths(projectRoot)) {
+  for (const file of freshServiceManifestPaths(projectRoot)) {
     if (ignored !== undefined && path.resolve(file) === ignored) continue;
     try {
       const port = (JSON.parse(readFileSync(file, "utf-8")) as { port?: unknown }).port;
@@ -45,7 +55,7 @@ export function findPortOwner(
   ignorePath: string,
 ): string | undefined {
   const ignored = path.resolve(ignorePath);
-  for (const file of discoverServiceManifestPaths(projectRoot)) {
+  for (const file of freshServiceManifestPaths(projectRoot)) {
     if (path.resolve(file) === ignored) continue;
     try {
       const manifest = JSON.parse(readFileSync(file, "utf-8")) as {

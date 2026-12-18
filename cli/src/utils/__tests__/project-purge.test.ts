@@ -266,4 +266,31 @@ describe("removeProjectArtifacts", () => {
     });
     expect(result.kept).toEqual([]);
   });
+
+  it("reads the `Untagged:` lines of a failed batch `image rm` as removed images, whatever the spacing", () => {
+    const calls: string[][] = [];
+    const docker: DockerRun = (args) => {
+      calls.push(args);
+      if (args[0] === "image" && args.length > 3) {
+        throw Object.assign(new Error("docker failed"), {
+          stdout: "Untagged:   a:1\nUntagged:b:1\nUntagged: other:1\n",
+          stderr: "Error: image c:1 is in use",
+        });
+      }
+      throw Object.assign(new Error("docker failed"), { stderr: "Error: image c:1 is in use" });
+    };
+    const result = removeProjectArtifacts(
+      { containers: [], volumes: [], networks: [], images: ["a:1", "b:1", "c:1"] },
+      docker,
+    );
+
+    expect(result.removed.images).toEqual(["a:1", "b:1"]);
+    expect(result.kept).toEqual([
+      { kind: "images", name: "c:1", reason: "Error: image c:1 is in use" },
+    ]);
+    expect(calls).toEqual([
+      ["image", "rm", "a:1", "b:1", "c:1"],
+      ["image", "rm", "c:1"],
+    ]);
+  });
 });

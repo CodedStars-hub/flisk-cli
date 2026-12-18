@@ -90,7 +90,6 @@ describe("frontend resource framework selection", () => {
     expect(existsSync(join(resourcePath, "tsconfig.test.json"))).toBe(true);
     expect(readdirSync(resourcePath).sort()).toEqual([
       ".gitignore",
-      "Dockerfile",
       "biome.json",
       "index.html",
       "package.json",
@@ -183,20 +182,11 @@ describe("frontend resource framework selection", () => {
     expect(cliPackage.dependencies).not.toHaveProperty("vue");
     expect(cliPackage.dependencies).not.toHaveProperty("@vitejs/plugin-vue");
     expect(vueTsconfig.compilerOptions).not.toHaveProperty("jsx");
-    const normalizeDockerfilePorts = (dockerfile: string) =>
-      dockerfile
-        .replace(/^ENV PORT=\d+$/m, "ENV PORT=<PORT>")
-        .replace(/^EXPOSE \d+$/m, "EXPOSE <PORT>");
-    const vueDockerfile = readFileSync(join(vuePath, "Dockerfile"), "utf-8");
-    const reactDockerfile = readFileSync(join(reactPath, "Dockerfile"), "utf-8");
-    expect(vueDockerfile).toContain(`ENV PORT=${vueService.port}`);
-    expect(vueDockerfile).toContain(`EXPOSE ${vueService.port}`);
-    expect(reactDockerfile).toContain(`ENV PORT=${reactService.port}`);
-    expect(reactDockerfile).toContain(`EXPOSE ${reactService.port}`);
-    expect(normalizeDockerfilePorts(vueDockerfile)).toBe(normalizeDockerfilePorts(reactDockerfile));
+    // Vite scaffolds are built from the engine's generated image, so neither writes a Dockerfile (#826).
+    expect(existsSync(join(vuePath, "Dockerfile"))).toBe(false);
+    expect(existsSync(join(reactPath, "Dockerfile"))).toBe(false);
     expect(readdirSync(vuePath).sort()).toEqual([
       ".gitignore",
-      "Dockerfile",
       "biome.json",
       "index.html",
       "package.json",

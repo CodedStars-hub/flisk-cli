@@ -7,7 +7,7 @@ export { type ImportPlan, type ImportPlannedService, type ImportPlannedWrite, ty
 export type { ComposePortRange, PlannedServiceWrite } from "./import/port-ranges.js";
 export { parseComposePortRanges, syncImportedPortRanges } from "./import/port-ranges.js";
 export type { ImportDirCheck, ImportOptions, ImportReport, ImportRun, TiltfileImportReport, } from "./import/run.js";
-export { carryOverBuildCommand, checkImportDirArg, executeImport, importDirArg, importFailure, importReport, installImportAgentSkills, nonInteractiveRefusal, resolveImportOptions, runImport, runImportCaptured, syncImportedManifestCommands, } from "./import/run.js";
+export { carryOverBuildCommand, checkImportDirArg, executeImport, importDirArg, importFailure, importReport, importTargetNotice, installImportAgentSkills, nonInteractiveRefusal, qualifyImportLine, resolveImportOptions, runImport, runImportCaptured, syncImportedManifestCommands, } from "./import/run.js";
 export type { SkippedImportSource } from "./import/skipped-sources.js";
 export { findSkippedProcfiles, importTargetDir, skippedImportSources, skippedSourcesNotice, } from "./import/skipped-sources.js";
 export type { CoverageFinding, ImportCoverage } from "./import/summary.js";

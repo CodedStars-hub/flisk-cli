@@ -12,6 +12,13 @@ import {
 } from "../native-log.js";
 import { type ProcessStartTimeReader, processStartTime } from "../process-identity.js";
 import { createEnvRedactor, OUTPUT_WITHHELD, secretValuesFromEnv } from "../secret-redaction.js";
+import {
+  classifyDockerStartupError,
+  DOCKER_RUN_FAILED_EXIT,
+  dockerPortHolder,
+  dockerStartupFailureReason,
+  type PortHolderLookup,
+} from "./docker-startup-error.js";
 import { prepareJobRun, recordJobExit } from "./jobs.js";
 import { pipeServiceStreams } from "./output.js";
 import {
@@ -65,6 +72,8 @@ import type { RunningService, SupervisorEvents } from "./types.js";
 const MAX_QUICK_CRASHES = 8;
 const DEFAULT_RESTART_DELAY_MS = 250;
 const MAX_RESTART_DELAY_MS = 5_000;
+/** How long an exited `docker run` waits for its last stderr line before onExit decides (#530). */
+const EXIT_SETTLE_MS = 1_000;
 /** A process that ran at least this long before exiting crashed "slowly": its restart delay starts over. */
 /** How often startup checks for the next process after one exited before it was ready. */
 const STARTUP_RETRY_POLL_MS = 25;
@@ -125,6 +134,8 @@ export class NativeSupervisor {
       baseEnv?: Readonly<Record<string, string | undefined>>;
       /** Extra env files selected by --env-file; their values must be redacted too. */
       extraEnvPaths?: readonly string[];
+      /** Finds the container holding a taken host port (#530). Defaults to one `docker ps --filter publish=<port>`. */
+      portHolder?: PortHolderLookup;
       /** Reads a process start time for run.json. Defaults to processStartTime. */
       startTimeOf?: ProcessStartTimeReader;
       /** Plans and base env as they are now (the .env may have changed since start); a restart starts from these. */
@@ -202,6 +213,11 @@ export class NativeSupervisor {
         // A "restart": "no" service that already exited 0 has finished: ready without waiting for a port it will
         // never serve (#5120).
         if (service.isReady) return true;
+        // The exit is still waiting for its last output before onExit decides what happens next (#530).
+        if (service.exitSettling) {
+          await service.exitSettling;
+          continue;
+        }
         // A restart is pending, or a dependency may revive this one: keep the startup wait alive until the timeout.
         if (service.restartTimer || service.waitingFor) {
           await sleep(STARTUP_RETRY_POLL_MS);
@@ -306,9 +322,11 @@ export class NativeSupervisor {
             this.resumeDependents(name);
           } else if (!this.stopping) {
             const exit = service.lastExit;
+            const deterministic = await service.deterministicFailure;
             // Machine callers never saw the service's output, so the pointer to "its output above" is dropped.
             const reason = (
-              this.isQuietAfterError(service)
+              deterministic ??
+              (this.isQuietAfterError(service)
                 ? STARTUP_ERROR_REASON
                 : !service.plan.job && !service.gaveUp && !isChildRunning(service.child) && exit
                   ? `${exit.signal ? `was stopped by ${exit.signal}` : `exited with code ${exit.code}`} before it was ready; see its output above`
@@ -318,7 +336,7 @@ export class NativeSupervisor {
                       service.lastExitCode,
                       this.options.readyTimeoutMs,
                       service.lastFailedStatus,
-                    )
+                    ))
             ).replace("; see its output above", "");
             // Only a process that is still running with a failing probe is accepted; one that exited and waits for its restart blocks.
             if (
@@ -458,6 +476,8 @@ export class NativeSupervisor {
     // A fresh start forgets what the last process wrote: its error line must not mark this one's output.
     service.lastOutputAt = service.startedAt;
     service.sawStartupError = false;
+    service.dockerStartupError = undefined;
+    service.deterministicFailure = undefined;
     // An accepted failing probe belongs to the process that failed it: a replacement child (restart, respawn) must
     // pass the readiness check its current plan asks for before it stops holding dependents back.
     service.optionalAccepted = false;
@@ -530,6 +550,9 @@ export class NativeSupervisor {
         if (!service.sawStartupError && isStartupErrorLine(line)) {
           service.sawStartupError = true;
         }
+        if (plan.container && !service.dockerStartupError && service.child === child) {
+          service.dockerStartupError = classifyDockerStartupError(line) ?? undefined;
+        }
         if (this.stopping && STOP_SIGNAL_NOTICE.test(line)) return;
         this.events.onLine?.(name, line, stream);
       },
@@ -538,7 +561,23 @@ export class NativeSupervisor {
     child.once("error", (error) => {
       this.events.onNote?.(plan.name, `could not start: ${error.message}`);
     });
-    child.once("exit", (code, signal) => this.onExit(service, child, code, signal));
+    child.once("exit", (code, signal) => {
+      // `docker run` prints why it failed on stderr, and the exit can arrive before that last line does. Wait for
+      // the streams to close before deciding whether to restart, so a deterministic error is not retried (#530).
+      if (plan.container && code === DOCKER_RUN_FAILED_EXIT && !service.dockerStartupError) {
+        const settled = new Promise<void>((resolve) => {
+          child.once("close", () => resolve());
+          setTimeout(resolve, EXIT_SETTLE_MS).unref?.();
+        });
+        service.exitSettling = settled;
+        void settled.then(() => {
+          if (service.exitSettling === settled) service.exitSettling = undefined;
+          this.onExit(service, child, code, signal);
+        });
+        return;
+      }
+      this.onExit(service, child, code, signal);
+    });
     this.saveState();
   }
 
@@ -586,6 +625,26 @@ export class NativeSupervisor {
     service.quickCrashes = ranFor < QUICK_CRASH_MS ? service.quickCrashes + 1 : 1;
     // Exit code 127 is the shell's "command not found": say so as soon as it happens, so the first exit
     // already names the program to install instead of only the give-up note (#4678).
+    // A port another container publishes, a missing bind source or an image that cannot be pulled fails `docker run`
+    // the same way on every attempt: give up at once and say what holds the port instead of "kept exiting" (#530).
+    const dockerError = service.plan.container ? service.dockerStartupError : undefined;
+    if (dockerError && code === DOCKER_RUN_FAILED_EXIT) {
+      service.gaveUp = true;
+      const lookup =
+        this.options.portHolder ?? dockerPortHolder({ ...process.env, ...this.baseEnv });
+      service.deterministicFailure = (
+        dockerError.kind === "port" ? lookup(dockerError.port) : Promise.resolve(null)
+      ).then(
+        (holder) => dockerStartupFailureReason(dockerError, holder),
+        () => dockerStartupFailureReason(dockerError, null),
+      );
+      this.saveState();
+      this.events.onNote?.(
+        service.plan.name,
+        `${how}; ${dockerStartupFailureReason(dockerError, null).split(";")[0]}, which fails the same way on every attempt, so it is not restarted`,
+      );
+      return;
+    }
     const missing = service.lastExitCode === 127 ? missingProgramNote(service.plan) : "";
     // 127 is deterministic: the same command fails the same way on every restart, so fail on the first attempt (#116).
     if (service.lastExitCode === 127) {

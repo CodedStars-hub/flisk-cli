@@ -35,6 +35,7 @@ type UpgradeMocks = {
     sigstoreVerifyMock: Mock;
     tarMock: {
         extractTarball: (data: Buffer, destination: string) => void;
+        extractTarballFile: (filePath: string, destination: string) => void;
     };
     whichMock: {
         findOnPath: (cmd: string) => string | null;

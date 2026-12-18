@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import type { TiltCommandResult } from "../types/index.js";
-import { STANDARD_PORTS } from "./constants.js";
 import { FliskError } from "./errors.js";
 import { runTilt } from "./tilt.js";
+import { getTiltPollingPort } from "./tilt-startup.js";
 
 type JsonRecord = Record<string, unknown>;
 export type TiltTimelineKind = "running" | "failed" | "warning" | "success" | "status";
@@ -213,7 +213,7 @@ export function parseTiltUiResourceList(value: unknown): TiltEventSnapshot {
 }
 
 export async function loadTiltEvents(): Promise<TiltEventSnapshot> {
-  const port = process.env.TILT_PORT ?? String(STANDARD_PORTS.tiltUi);
+  const port = String(getTiltPollingPort(process.env.TILT_PORT));
   let result: TiltCommandResult;
   try {
     result = await runTilt("get", ["uiresources", "-o", "json", "--port", port], {

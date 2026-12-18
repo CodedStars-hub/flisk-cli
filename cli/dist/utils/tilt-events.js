@@ -1,6 +1,6 @@
-import { STANDARD_PORTS } from "./constants.js";
 import { FliskError } from "./errors.js";
 import { runTilt } from "./tilt.js";
+import { getTiltPollingPort } from "./tilt-startup.js";
 const TILT_UNAVAILABLE_HELP = ["Start the stack with: flisk up", "Check Tilt with: flisk doctor"];
 const TILT_ERROR_HELP = [
     "Check Tilt with: flisk doctor",
@@ -169,7 +169,7 @@ export function parseTiltUiResourceList(value) {
     return { resources, events };
 }
 export async function loadTiltEvents() {
-    const port = process.env.TILT_PORT ?? String(STANDARD_PORTS.tiltUi);
+    const port = String(getTiltPollingPort(process.env.TILT_PORT));
     let result;
     try {
         result = await runTilt("get", ["uiresources", "-o", "json", "--port", port], {

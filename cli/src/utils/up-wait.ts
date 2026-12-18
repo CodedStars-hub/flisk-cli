@@ -265,17 +265,15 @@ export type UpWaitOutcome =
   | { kind: "timeout"; logTail: string; logFile: string }
   | { kind: "spawn-error"; message: string };
 
-/** The arguments of the detached child: the caller's own, without the wait options, asking for one JSON result. */
+/**
+ * The arguments of the detached child: the caller's own, without `--wait`, asking for one JSON result.
+ * `--wait-timeout` is forwarded: the child is the run that actually waits for readiness, so its container
+ * readiness wait and its local-process ready timeout both cap at the value the caller gave (#809).
+ */
 export function detachedUpArgs(argv: string[]): string[] {
   const out: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] as string;
+  for (const arg of argv) {
     if (arg === "--wait") continue;
-    if (arg === "--wait-timeout") {
-      i++;
-      continue;
-    }
-    if (arg.startsWith("--wait-timeout=")) continue;
     out.push(arg);
   }
   if (!out.includes("--json")) out.push("--json");

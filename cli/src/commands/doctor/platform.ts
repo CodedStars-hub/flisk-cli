@@ -41,11 +41,17 @@ export async function runNativeWindowsDoctor(
   const windowsRoot = findProjectRoot();
   // A local-process project runs on native Windows even though Docker stacks do not (#597).
   const nativeProject = findNativeProject();
+  // The container-mode read and the host probes each wait on an external program. Start them
+  // together so they overlap and a hung Docker daemon costs one timeout for the run (#863).
+  const [dockerMode, hostConfiguration] = await Promise.all([
+    checkWindowsDockerMode(),
+    checkWindowsHostConfiguration(),
+  ]);
   const windowsChecks: CheckResult[] = [
     nativeWindowsFinding,
     checkWindowsRuntimeTools(),
-    checkWindowsDockerMode(),
-    await checkWindowsHostConfiguration(),
+    dockerMode,
+    hostConfiguration,
     // The Windows report returns early; the secret-bridge warning still applies in a project.
     ...(windowsRoot ? [checkRequiredSecrets(windowsRoot, undefined, process.env)] : []),
     ...(nativeProject ? [checkNativeCommands(nativeProject.resources)] : []),

@@ -30,7 +30,7 @@ RUN set -eu; \
     arm64) tilt_arch=arm64; sha="$TILT_SHA256_ARM64" ;; \
     *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
   esac; \
-  curl -fsSL -o /tmp/tilt.tgz "https://github.com/tilt-dev/tilt/releases/download/v${TILT_VERSION}/tilt.${TILT_VERSION}.linux.${tilt_arch}.tar.gz"; \
+  curl --proto '=https' -fsSL -o /tmp/tilt.tgz "https://github.com/tilt-dev/tilt/releases/download/v${TILT_VERSION}/tilt.${TILT_VERSION}.linux.${tilt_arch}.tar.gz"; \
   echo "${sha}  /tmp/tilt.tgz" | sha256sum -c -; \
   tar -xzf /tmp/tilt.tgz -C /usr/local/bin tilt; \
   rm /tmp/tilt.tgz; \

@@ -177,7 +177,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
 	main(process.argv.slice(2)).then(
 		(code) => process.exit(code),
 		(err) => {
-			console.error(`check-adopters: ${err.message}`);
+			console.error(`check-adopters: ${String(err.message).replaceAll(/[\r\n]+/g, " ")}`);
 			process.exit(1);
 		},
 	);

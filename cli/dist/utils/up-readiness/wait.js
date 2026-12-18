@@ -3,7 +3,7 @@
 import { getDeferredResourceNames } from "../doctor-runtime.js";
 import { evaluateTiltReadiness, findBuildingResourceNames, findPendingResourceNames, getDisabledHealthResourceNames, getOptionalHealthResourceNames, healthProbeCannotRun, } from "./evaluate.js";
 import { formatTail, tiltGetUiResources, tiltResourceLogs } from "./format.js";
-import { failureGraceFromEnv, trackFailingSince, withinFailureGrace } from "./grace.js";
+import { failureGraceFromEnv, readyTimeoutFromEnv, trackFailingSince, withinFailureGrace, } from "./grace.js";
 function stateFingerprint(jsonText) {
     try {
         const parsed = JSON.parse(jsonText);
@@ -24,7 +24,7 @@ function stateFingerprint(jsonText) {
  * produce output, the wait does not time out. Sablier-deferred resources are excluded: they stay idle by design.
  */
 export async function waitForTiltResourcesReady(port, options = {}) {
-    const timeoutMs = options.timeoutMs ?? Number(process.env.FLISK_UP_READY_TIMEOUT_MS ?? 900_000);
+    const timeoutMs = options.timeoutMs ?? readyTimeoutFromEnv(process.env.FLISK_UP_READY_TIMEOUT_MS);
     const intervalMs = options.intervalMs ?? 2_000;
     const fetchJson = options.fetchJson ?? tiltGetUiResources;
     const fetchLogs = options.fetchLogs ??

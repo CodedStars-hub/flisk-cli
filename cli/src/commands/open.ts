@@ -26,6 +26,7 @@ import { suggestClosest } from "../utils/suggestions.js";
 import { getTiltPollingPort } from "../utils/tilt-startup.js";
 import { tiltGetUiResources } from "../utils/up-readiness/format.js";
 import { openUrl } from "../utils/url-actions.js";
+import { classifyProbe } from "../utils/url-check/classify.js";
 
 export interface FrontendTarget {
   name: string;
@@ -286,7 +287,13 @@ export function explainFrontendNotInRun(selected: readonly FrontendTarget[]): Na
 /** True when the URL answers. A booting frontend needs a moment, so this is asked more than once. */
 export async function isFrontendReady(url: string, timeoutMs = 2000): Promise<boolean> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: "manual",
+    });
+    if (response.status === 404) {
+      return classifyProbe({ status: response.status, body: await response.text() }).didAnswer;
+    }
     return response.status < 500;
   } catch {
     return false;

@@ -95,10 +95,22 @@ export async function checkPrintedUrls(
     return found;
   };
 
+  // Routing evidence: a service whose other URL got a non-Traefik answer has a route, so its Traefik-shaped 404 is its own.
+  const routedServices = new Set<string>();
+  targets.forEach((target, index) => {
+    const result = results.get(index);
+    if (!result) return;
+    if (result.status !== undefined && classifyProbe(result, target.url).didAnswer) {
+      routedServices.add(target.service);
+    }
+  });
+
   return Promise.all(
     targets.map(async (target, index): Promise<UrlCheck> => {
       const result = results.get(index) ?? { error: "not probed" };
-      const classified = classifyProbe(result, target.url);
+      let classified = classifyProbe(result, target.url);
+      if (classified.ambiguous && routedServices.has(target.service))
+        classified = { didAnswer: true };
       const base: UrlCheck = {
         service: target.service,
         url: target.url,
@@ -109,6 +121,16 @@ export async function checkPrintedUrls(
       // A gateway that is down says nothing about the service, so its logs are not consulted.
       const fromService =
         classified.cause === "gateway-not-listening" ? null : await diagnose(target.service);
+      // A 404 that either Traefik or the service can write proves nothing on its own: warn, and fail only when Tilt shows
+      // the service itself is broken (#822).
+      if (classified.ambiguous && !fromService) {
+        const { message, nextCommand } = describeUrlFailure(target, {
+          cause: classified.cause,
+          status: result.status,
+          ambiguous: true,
+        });
+        return { ...base, didAnswer: true, warning: `${message}. Check with: ${nextCommand}` };
+      }
       const cause = fromService?.cause ?? classified.cause;
       const envName = fromService?.envName;
       const { message, nextCommand } = describeUrlFailure(target, {
@@ -230,11 +252,19 @@ export function probeUrl(url: string, timeoutMs: number): Promise<UrlProbe> {
         // Set when this side stops reading after the sample: a body that long is not one of Traefik's short error bodies, so
         // the status alone decides. Any other early end leaves the body unknown.
         let isSampled = false;
-        const answer = () =>
+        const answer = () => {
+          // The headers are kept because a 404 can carry the same body from Traefik and from the service (#822).
+          const headers: Record<string, string> = {};
+          for (const [name, value] of Object.entries(res.headers)) {
+            if (value === undefined) continue;
+            headers[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
+          }
           finish({
             status: res.statusCode,
             body: Buffer.concat(chunks).subarray(0, BODY_SAMPLE_BYTES).toString("utf-8"),
+            headers,
           });
+        };
         res.on("data", (chunk: Buffer) => {
           if (size < BODY_SAMPLE_BYTES) {
             chunks.push(chunk);

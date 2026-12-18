@@ -28,6 +28,8 @@ export interface UrlCheck {
   nextCommand?: string;
   /** For `missing-env`: the variable the service asked for. */
   envName?: string;
+  /** Said about a URL that counts as answering but could not be confirmed. */
+  warning?: string;
 }
 
 /**

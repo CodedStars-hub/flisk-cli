@@ -42,6 +42,7 @@ const SIGNER =
 
 describe("upgradeViaBinary", () => {
   let bundleStatus = 200;
+  const arrayBufferCalls: string[] = [];
   const serve = (url: string) => {
     if (url === release.checksumsBundleUrl)
       return {
@@ -55,10 +56,23 @@ describe("upgradeViaBinary", () => {
         : url === release.engineDownloadUrl
           ? ENGINE_BYTES
           : BINARY_BYTES;
+    const bytes = Buffer.from(body);
     return {
       ok: true,
       status: 200,
-      arrayBuffer: async () => Buffer.from(body),
+      // Binary and engine assets arrive as a stream of chunks (#881); only
+      // the small checksums file may be buffered through arrayBuffer().
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, 5));
+          controller.enqueue(bytes.subarray(5));
+          controller.close();
+        },
+      }),
+      arrayBuffer: async () => {
+        arrayBufferCalls.push(url);
+        return bytes;
+      },
       text: async () => body,
     };
   };
@@ -70,6 +84,7 @@ describe("upgradeViaBinary", () => {
 
   beforeEach(() => {
     bundleStatus = 200;
+    arrayBufferCalls.length = 0;
     vi.stubEnv("FLISK_UPGRADE_REQUIRE_SIGNATURE", "");
     installDir = mkdtempSync(join(tmpdir(), "flisk-upgrade-test-"));
     fliskPath = join(installDir, "flisk");
@@ -117,6 +132,19 @@ describe("upgradeViaBinary", () => {
     ]);
     expect(readFileSync(fliskPath, "utf-8")).toBe(BINARY_BYTES);
     expect(readFileSync(join(engineDir, "engine-marker"), "utf-8")).toBe("extracted");
+  });
+
+  it("streams the binary and engine to disk, hashing as they arrive, without buffering them (#881)", async () => {
+    const ok = await upgrade.upgradeViaBinary(fliskPath, release);
+    expect(ok).toBe(true);
+
+    // Only checksums.txt (small, and signed over its exact bytes) is buffered.
+    expect(arrayBufferCalls).toEqual([release.checksumsUrl]);
+    expect(readFileSync(fliskPath, "utf-8")).toBe(BINARY_BYTES);
+    // The engine was extracted from the tarball file already on disk.
+    expect(readFileSync(join(installDir, "flisk-cli", "engine-source"), "utf-8")).toBe(
+      ENGINE_BYTES,
+    );
   });
 
   it.skipIf(process.platform === "win32")(

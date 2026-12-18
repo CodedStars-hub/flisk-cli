@@ -31,7 +31,10 @@ describe("flisk resource --frameworks", () => {
     const result = flisk(["resource", "--frameworks"]);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toContain("Listing backend frameworks");
-    expect(rows(result.stdout).map((row) => row[0])).toEqual(Object.keys(BACKEND_FRAMEWORKS));
+    expect(rows(result.stdout).map((row) => row[0])).toEqual([
+      ...Object.keys(BACKEND_FRAMEWORKS),
+      "fastapi",
+    ]);
   });
 
   it("still lists frontend frameworks when requested explicitly", () => {
@@ -45,8 +48,8 @@ describe("flisk resource --frameworks", () => {
 
     expect(result.status, result.stderr).toBe(0);
     const listed = rows(result.stdout);
-    expect(listed.map((row) => row[0])).toEqual(Object.keys(BACKEND_FRAMEWORKS));
-    for (const row of listed) {
+    expect(listed.map((row) => row[0])).toEqual([...Object.keys(BACKEND_FRAMEWORKS), "fastapi"]);
+    for (const row of listed.slice(0, -1)) {
       const provider = BACKEND_FRAMEWORKS[row[0]];
       expect(row).toHaveLength(5);
       // The display name, the language (and runtime) it is scaffolded with, and its compatibility.
@@ -55,18 +58,33 @@ describe("flisk resource --frameworks", () => {
       expect(row[3]).toBe("compatible with bun");
       expect(row[4]).toBe(`flisk resource <name> --type backend --framework ${row[0]}`);
     }
+    // FastAPI is the Python backend under its framework name (#548), so the row names python
+    // and its command is the alias form the resource command accepts.
+    expect(listed.at(-1)).toEqual([
+      "fastapi",
+      "Python 3.12 + FastAPI",
+      "python",
+      "compatible with python",
+      "flisk resource <name> --type backend --framework fastapi",
+    ]);
   });
 
-  it("lists only the frameworks the named language can scaffold, and says so when there are none", () => {
+  it("lists only the frameworks the named language can scaffold", () => {
     const result = flisk(["resource", "--type", "backend", "--language", "python", "--frameworks"]);
 
     expect(result.status, result.stderr).toBe(0);
-    // Python owns its runtime, so no framework can be combined with it: the rest would carry a command
-    // that builds a Bun service instead (#269, #274).
-    expect(rows(result.stdout)).toEqual([]);
-    expect(result.stderr).toContain(
-      "No listed backend framework is compatible with --language python",
-    );
+    // Python owns its runtime, so no Bun framework can be combined with it: the rest would carry a
+    // command that builds a Bun service instead (#269, #274). FastAPI is the Python scaffold
+    // itself, so it is the one row Python can scaffold (#548).
+    expect(rows(result.stdout)).toEqual([
+      [
+        "fastapi",
+        "Python 3.12 + FastAPI",
+        "python",
+        "compatible with python",
+        "flisk resource <name> --type backend --framework fastapi --language python",
+      ],
+    ]);
   });
 
   it("keeps a language that can be combined with a framework compatible", () => {

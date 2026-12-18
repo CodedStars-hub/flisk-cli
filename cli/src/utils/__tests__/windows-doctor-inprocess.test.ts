@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  execFileSync: vi.fn(),
+  execFileAsync: vi.fn(),
   lookup: vi.fn(),
   probeHostPort: vi.fn(),
   findProjectRoot: vi.fn(),
@@ -11,9 +11,9 @@ const mocks = vi.hoisted(() => ({
   findOnPath: vi.fn(),
 }));
 
-vi.mock("node:child_process", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("node:child_process")>()),
-  execFileSync: mocks.execFileSync,
+vi.mock("../exec-async.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../exec-async.js")>()),
+  execFileAsync: mocks.execFileAsync,
 }));
 vi.mock("node:dns/promises", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:dns/promises")>()),
@@ -41,13 +41,13 @@ const { checkWindowsDockerMode, checkWindowsHostConfiguration, checkWindowsRunti
 
 type CommandOutputs = Record<string, string | Error>;
 
-/** Answers execFileSync by the program it runs; an Error value is thrown, a missing program throws too. */
+/** Answers execFileAsync by the program it runs; an Error value rejects, a missing program rejects too. */
 function stubCommands(outputs: CommandOutputs) {
-  mocks.execFileSync.mockImplementation((file: string) => {
+  mocks.execFileAsync.mockImplementation(async (file: string) => {
     const key = Object.keys(outputs).find((name) => file === name || file.endsWith(name));
     const output = key === undefined ? new Error(`${file}: not stubbed`) : outputs[key];
     if (output instanceof Error) throw output;
-    return output;
+    return { stdout: output, stderr: "" };
   });
 }
 
@@ -127,35 +127,35 @@ describe("checkWindowsRuntimeTools", () => {
 });
 
 describe("checkWindowsDockerMode", () => {
-  it("passes for Linux containers and asks the docker found on PATH", () => {
+  it("passes for Linux containers and asks the docker found on PATH", async () => {
     stubCommands({ "docker.exe": "linux\n" });
-    expect(checkWindowsDockerMode()).toEqual({
+    expect(await checkWindowsDockerMode()).toEqual({
       name: "Docker container mode",
       didPass: true,
       message: "Docker Desktop is using Linux containers",
     });
-    expect(mocks.execFileSync).toHaveBeenCalledWith(
+    expect(mocks.execFileAsync).toHaveBeenCalledWith(
       "C:\\bin\\docker.exe",
       ["info", "--format", "{{.OSType}}"],
       expect.objectContaining({ windowsHide: true, timeout: 10_000 }),
     );
   });
 
-  it("fails for Windows containers, falling back to plain docker when not on PATH", () => {
+  it("fails for Windows containers, falling back to plain docker when not on PATH", async () => {
     mocks.findOnPath.mockReturnValue(null);
     stubCommands({ docker: "Windows" });
-    const result = checkWindowsDockerMode();
+    const result = await checkWindowsDockerMode();
     expect(result).toMatchObject({
       didPass: false,
       message: "Docker Desktop is using Windows containers. Flisk requires Linux containers.",
     });
     expect(result.fix).toContain("Use WSL 2 instead of Hyper-V");
-    expect(mocks.execFileSync.mock.calls[0][0]).toBe("docker");
+    expect(mocks.execFileAsync.mock.calls[0][0]).toBe("docker");
   });
 
-  it("fails when the daemon does not answer", () => {
+  it("fails when the daemon does not answer", async () => {
     stubCommands({ docker: new Error("daemon down") });
-    const result = checkWindowsDockerMode();
+    const result = await checkWindowsDockerMode();
     expect(result).toMatchObject({ didPass: false, message: "Docker daemon is not responding." });
     expect(result.fix).toContain("Start Docker Desktop");
   });
@@ -212,8 +212,29 @@ describe("checkWindowsHostConfiguration", () => {
     const result = await checkWindowsHostConfiguration();
     expect(result.didPass).toBe(false);
     expect(result.message).toContain("⚠️ Ports 5432 are already listening:\n5432: PID 4242");
-    const powershell = mocks.execFileSync.mock.calls.find(([file]) => file === "powershell.exe");
+    const powershell = mocks.execFileAsync.mock.calls.find(([file]) => file === "powershell.exe");
     expect(powershell?.[1][2]).toContain("$ports = '5432'");
+  });
+
+  it("reads the Win32_Service table once, before the per-connection loop", async () => {
+    mocks.probeHostPort.mockImplementation(async (port: number) =>
+      port === 80 || port === 5432 ? "in-use" : "free",
+    );
+    mocks.findProjectRoot.mockReturnValue("C:\\work\\shop");
+    mocks.getProjectName.mockReturnValue("shop");
+    stubCommands({
+      netsh: NO_EXCLUSIONS,
+      "docker.exe": "",
+      "powershell.exe": "80: PID 4\n5432: PID 4242\n",
+    });
+    await checkWindowsHostConfiguration();
+    const powershell = mocks.execFileAsync.mock.calls.find(([file]) => file === "powershell.exe");
+    const script = String(powershell?.[1][2]);
+    expect(script.indexOf("Get-CimInstance Win32_Service")).toBeLessThan(
+      script.indexOf("foreach ($port in $ports)"),
+    );
+    // Only one service-table query may exist, so a per-connection query cannot creep back in.
+    expect(script.split("Get-CimInstance Win32_Service").length - 1).toBe(1);
   });
 
   it("falls back to a netstat hint when the owners cannot be read", async () => {

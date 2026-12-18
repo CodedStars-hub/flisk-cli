@@ -6,7 +6,13 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DetailPanel, HelpPanel, TabBar, TUIHeader } from "../components/index.js";
 import { TABS } from "../components/TabBar.js";
-import { createTUITheme, TUIThemeContext, useTUITheme } from "../components/ui-theme.js";
+import {
+  createTUITheme,
+  fitTuiSegments,
+  TUIThemeContext,
+  type TuiTextSegment,
+  useTUITheme,
+} from "../components/ui-theme.js";
 import type {
   DiscoveredResource,
   DiscoveredStack,
@@ -63,7 +69,7 @@ function searchListForTab(
   if (activeTab === "overview" || (activeTab === "resources" && !selectedStackData)) {
     return { total: stackCount };
   }
-  if ((activeTab === "files" && !selectedServiceData) || activeTab === "config") {
+  if ((activeTab === "files" || activeTab === "config") && !selectedServiceData) {
     return { total: serviceCount };
   }
   return null;
@@ -434,6 +440,9 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
     }
   }, [highlightedIndex, items.length]);
 
+  const hasSelectedStack = Boolean(selectedStackData);
+  const hasSelectedService = Boolean(selectedServiceData);
+
   const handleSelect = useCallback(
     (item: SelectItem) => {
       if (activeTab === "overview") {
@@ -441,7 +450,7 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
         setSelectedService(null);
         statusMessage.show(`Selected stack: ${item.value}`, 2000);
       } else if (activeTab === "resources") {
-        if (selectedStack && !selectedService) {
+        if (hasSelectedStack) {
           setSelectedService(item.value);
           statusMessage.show(`Selected service: ${item.value}`, 2000);
         } else {
@@ -449,11 +458,12 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
           setSelectedService(null);
         }
       } else if (activeTab === "files") {
-        if (selectedService) {
+        if (hasSelectedService) {
           setSelectedFile(item.value);
           statusMessage.show(`Selected file: ${item.label}`, 2000);
         } else {
           setSelectedService(item.value);
+          setSelectedFile(null);
           statusMessage.show(`Selected service: ${item.value}`, 2000);
         }
       } else if (activeTab === "config") {
@@ -461,7 +471,7 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
         statusMessage.show(`Viewing config for: ${item.value}`, 2000);
       }
     },
-    [activeTab, selectedStack, selectedService, statusMessage],
+    [activeTab, hasSelectedStack, hasSelectedService, statusMessage],
   );
 
   const resolveCurrentResource = useCallback((): DiscoveredResource | null => {
@@ -625,6 +635,10 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
     }
 
     if (key.escape) {
+      if (searchQuery && searchList) {
+        setSearchQuery("");
+        return;
+      }
       if (selectedFile) {
         setSelectedFile(null);
         return;
@@ -635,6 +649,10 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
       }
       if (selectedStack) {
         setSelectedStack(null);
+        return;
+      }
+      if (searchQuery) {
+        setSearchQuery("");
         return;
       }
       statusMessage.show("Press q to quit", 2000);
@@ -658,7 +676,8 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
     if (input === "/") {
       setIsSearching(true);
       setSearchQuery("");
-      setMessage("Search: ");
+      statusMessage.dispose();
+      setMessage("");
       return;
     }
 
@@ -764,6 +783,42 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
 
   const showSidebar = terminalWidth > 100;
   const mainPanelWidth = showSidebar ? terminalWidth - 45 : terminalWidth - 4;
+  const footerInnerWidth = Math.max(1, terminalWidth - (theme.ascii ? 2 : 4));
+  const inStackCount = services.filter((s: DiscoveredResource) => s.stack).length;
+  const noStackCount = services.filter((s: DiscoveredResource) => !s.stack).length;
+  const footerRow1Full = footerInnerWidth >= 42;
+  const footerRow2Full = footerInnerWidth >= 76;
+  const compactFooterRow1: TuiTextSegment[] = fitTuiSegments(
+    [
+      { text: activeTab, color: theme.accent, bold: true },
+      { text: theme.separator, color: theme.muted },
+      { text: `${inStackCount} in stack`, color: theme.success },
+      { text: theme.separator, color: theme.muted },
+      { text: `${noStackCount} no stack`, color: theme.warning },
+    ],
+    footerInnerWidth,
+    theme.ascii,
+  );
+  const compactFooterRow2: TuiTextSegment[] = fitTuiSegments(
+    [
+      { text: `Stacks: ${stacks.length}`, color: theme.muted },
+      { text: theme.separator, color: theme.muted },
+      { text: `Services: ${services.length}`, color: theme.muted },
+      ...(footerInnerWidth >= 50
+        ? [
+            { text: theme.separator, color: theme.muted },
+            {
+              text: enabledFilterLabel(showEnabledOnly, theme.ascii),
+              color: showEnabledOnly ? theme.success : theme.warning,
+            },
+          ]
+        : []),
+      { text: theme.separator, color: theme.muted },
+      { text: formatUiKeyHint("quit", "Quit", theme.ascii), color: theme.muted },
+    ],
+    footerInnerWidth,
+    theme.ascii,
+  );
 
   if (loading) {
     return <LoadingScreen message="Discovering resources..." animated={animated} />;
@@ -813,11 +868,11 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
   };
 
   return (
-    <Box flexDirection="column" height={ttyStdout.rows || 24}>
+    <Box flexDirection="column" minHeight={ttyStdout.rows || 24}>
       {header}
 
       {isSearching && (
-        <Box paddingX={1} height={1}>
+        <Box paddingX={1} height={1} flexShrink={0}>
           <Text color={theme.warning}>Search: {searchQuery}_</Text>
           {searchStatus && (
             <Text
@@ -830,7 +885,7 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
       )}
 
       {searchStatus?.emptyMessage && (
-        <Box paddingX={1} height={1}>
+        <Box paddingX={1} height={1} flexShrink={0}>
           <Text color={theme.muted}>{searchStatus.emptyMessage}</Text>
         </Box>
       )}
@@ -848,8 +903,8 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
           <Text color={theme.muted} dimColor={theme.dimMuted} bold={theme.boldMuted}>
             {createHelpHint(
               activeTab,
-              selectedStack,
-              selectedService,
+              selectedStackData?.stack.name ?? null,
+              selectedServiceData?.service.name ?? null,
               showEnabledOnly,
               theme.ascii,
             )}
@@ -859,7 +914,11 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
 
       {showHelp && (
         <Box paddingX={1} flexGrow={1} alignItems="center" justifyContent="center">
-          <HelpPanel activeTab={activeTab} onClose={() => setShowHelp(false)} />
+          <HelpPanel
+            activeTab={activeTab}
+            onClose={() => setShowHelp(false)}
+            maxWidth={Math.max(1, terminalWidth - 2)}
+          />
         </Box>
       )}
 
@@ -885,7 +944,7 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
                   service={selectedServiceData?.service || null}
                   stackMetadata={selectedStackData?.metadata || null}
                   agent={resolveAgentDetail(agentRoute, selectedServiceData, agentOverview)}
-                  visible={!!selectedStack || !!selectedService}
+                  visible={hasSelectedStack || hasSelectedService}
                 />
               </Box>
             )}
@@ -894,40 +953,72 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
           <Box
             {...(theme.ascii ? {} : { borderStyle: "single" as const, borderColor: theme.border })}
             paddingX={1}
-            height={3}
+            flexShrink={0}
             flexDirection="column"
             marginTop={1}
           >
-            <Box justifyContent="space-between">
-              <Text color={theme.accent} bold>
-                {theme.bannerStart} {activeTab}
-              </Text>
-              <Text color={theme.success}>
-                {theme.ascii ? "[+]" : "●"}{" "}
-                {services.filter((s: DiscoveredResource) => s.stack).length} in stack
-              </Text>
-              <Text color={theme.warning}>
-                {theme.ascii ? "[-]" : "○"}{" "}
-                {services.filter((s: DiscoveredResource) => !s.stack).length} no stack
-              </Text>
-            </Box>
-            <Box justifyContent="space-between">
-              <Text color={theme.muted}>Stacks: {stacks.length}</Text>
-              <Text color={theme.muted}>Services: {services.length}</Text>
-              <Text color={theme.muted}>
-                {theme.ascii ? "Mouse" : "🖱️"} {mouseEnabled ? "ON" : "OFF"}
-                {theme.separator}
-                {theme.ascii ? "Info" : "ℹ️"} {showTooltips ? "ON" : "OFF"}
-                {theme.separator}
-                <Text color={showEnabledOnly ? theme.success : theme.warning}>
-                  {enabledFilterLabel(showEnabledOnly, theme.ascii)}
+            {footerRow1Full ? (
+              <Box justifyContent="space-between">
+                <Text color={theme.accent} bold>
+                  {theme.bannerStart} {activeTab}
                 </Text>
-                {theme.separator}
-                {formatUiKeyHint("help", "Help", theme.ascii)}
-                {theme.separator}
-                {formatUiKeyHint("quit", "Quit", theme.ascii)}
-              </Text>
-            </Box>
+                <Text color={theme.success}>
+                  {theme.ascii ? "[+]" : "●"} {inStackCount} in stack
+                </Text>
+                <Text color={theme.warning}>
+                  {theme.ascii ? "[-]" : "○"} {noStackCount} no stack
+                </Text>
+              </Box>
+            ) : (
+              <Box width={footerInnerWidth}>
+                <Text wrap={theme.ascii ? undefined : "truncate-end"}>
+                  {compactFooterRow1.map((segment, index) => (
+                    <Text
+                      // biome-ignore lint/suspicious/noArrayIndexKey: static ordered footer segments
+                      key={index}
+                      color={segment.color}
+                      bold={segment.bold}
+                    >
+                      {segment.text}
+                    </Text>
+                  ))}
+                </Text>
+              </Box>
+            )}
+            {footerRow2Full ? (
+              <Box justifyContent="space-between">
+                <Text color={theme.muted}>Stacks: {stacks.length}</Text>
+                <Text color={theme.muted}>Services: {services.length}</Text>
+                <Text color={theme.muted}>
+                  {theme.ascii ? "Mouse" : "🖱️"} {mouseEnabled ? "ON" : "OFF"}
+                  {theme.separator}
+                  {theme.ascii ? "Info" : "ℹ️"} {showTooltips ? "ON" : "OFF"}
+                  {theme.separator}
+                  <Text color={showEnabledOnly ? theme.success : theme.warning}>
+                    {enabledFilterLabel(showEnabledOnly, theme.ascii)}
+                  </Text>
+                  {theme.separator}
+                  {formatUiKeyHint("help", "Help", theme.ascii)}
+                  {theme.separator}
+                  {formatUiKeyHint("quit", "Quit", theme.ascii)}
+                </Text>
+              </Box>
+            ) : (
+              <Box width={footerInnerWidth}>
+                <Text color={theme.muted} wrap={theme.ascii ? undefined : "truncate-end"}>
+                  {compactFooterRow2.map((segment, index) => (
+                    <Text
+                      // biome-ignore lint/suspicious/noArrayIndexKey: static ordered footer segments
+                      key={index}
+                      color={segment.color}
+                      bold={segment.bold}
+                    >
+                      {segment.text}
+                    </Text>
+                  ))}
+                </Text>
+              </Box>
+            )}
           </Box>
         </>
       )}

@@ -184,7 +184,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 			process.exitCode = code;
 		},
 		(err) => {
-			console.error(err.message);
+			console.error(String(err.message).replaceAll(/[\r\n]+/g, " "));
 			process.exitCode = 2;
 		},
 	);

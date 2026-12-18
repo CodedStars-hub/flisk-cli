@@ -67,8 +67,10 @@ function splitDidYouMean(message) {
 /**
  * Routes a command's usage errors (unknown option or command, missing argument or option
  * value, excess arguments) to the `{schemaVersion, data: null, errors}` envelope on stdout when
- * `--json` is requested. In text mode, unknown commands and options point to the relevant help.
- * `hint` is added as a suggestion for excess positional arguments (#4246, #4251).
+ * `--json` is requested. In text mode, unknown commands, unknown options and excess arguments
+ * are styled the same way and point to the relevant help (#468). `hint` is added as a
+ * suggestion for excess positional arguments in JSON mode (#4246, #4251); in text mode the
+ * command's show-help-after-error text already prints it, so it is not repeated here.
  */
 export function routeUsageErrorsToJson(command, hint) {
     const output = command.configureOutput();
@@ -81,7 +83,7 @@ export function routeUsageErrorsToJson(command, hint) {
                 return;
             const rewritten = rewriteMessage(str);
             const { message, didYouMean } = splitDidYouMean(rewritten.trimEnd());
-            const unknown = /^error: (unknown (?:command|option) .+)$/.exec(message);
+            const unknown = /^error: ((?:unknown (?:command|option)|too many arguments) .+)$/.exec(message);
             if (!unknown?.[1]) {
                 outputError(rewritten, write);
                 return;
@@ -100,7 +102,7 @@ export function routeUsageErrorsToJson(command, hint) {
                     : matches;
                 suggestions.unshift(formatDidYouMean(targets).trim().slice(1, -1));
             }
-            showError(unknown[1].replace(/^u/, "U"), command.parent ? `In ${invocation}` : undefined, suggestions);
+            showError(unknown[1].charAt(0).toUpperCase() + unknown[1].slice(1), command.parent ? `In ${invocation}` : undefined, suggestions);
         },
         writeErr: (str) => {
             if (isJsonRequested(command))

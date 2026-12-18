@@ -1134,6 +1134,14 @@
 			"owner": "maintainers"
 		},
 		{
+			"workflow": "cancel-ci-on-merge.yml",
+			"job": "cancel",
+			"tier": "bot",
+			"required": false,
+			"reason": "Cancels the CI runs still going for a pull request when it merges, so a run does not die on the deleted refs/pull/<n>/merge ref and show red; never checks out PR code",
+			"owner": "maintainers"
+		},
+		{
 			"workflow": "pr-readiness.yml",
 			"job": "readiness",
 			"tier": "bot",

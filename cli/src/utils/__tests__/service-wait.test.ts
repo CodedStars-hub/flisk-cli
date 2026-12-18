@@ -195,6 +195,68 @@ describe("waitForServices", () => {
     expect(result.unhealthy).toEqual(["api"]);
   });
 
+  it("times out at the deadline when a snapshot never resolves, naming the unconfirmed services", async () => {
+    const fetchLogTails = vi.fn(async () => [{ name: "api", lines: ["still compiling"] }]);
+    const startedAt = Date.now();
+    const result = await waitForServices([makeResource("api", "backend")], ["api"], 0.05, {
+      snapshot: () => new Promise<ServiceWaitSnapshot>(() => {}),
+      fetchLogTails,
+    });
+
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+    expect(result.state).toBe("timeout");
+    expect(result.ready).toBe(false);
+    expect(result.message).toContain("Timed out after 0.05s");
+    expect(result.message).toContain("api");
+    expect(result.message).toContain("snapshot timed out");
+    expect(result.unhealthy).toEqual(["api"]);
+    expect(result.services).toEqual([
+      { name: "api", status: "unknown", logs: ["still compiling"] },
+    ]);
+    expect(fetchLogTails).toHaveBeenCalledWith(["api"]);
+  }, 2_000);
+
+  it("does not wait on a stalled log lookup after a snapshot timeout", async () => {
+    const fetchLogTails = vi.fn(() => new Promise<never>(() => {}));
+    const startedAt = Date.now();
+    const result = await waitForServices([makeResource("api", "backend")], ["api"], 0.05, {
+      snapshot: () => new Promise<ServiceWaitSnapshot>(() => {}),
+      fetchLogTails,
+    });
+
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+    expect(result.state).toBe("timeout");
+    expect(result.ready).toBe(false);
+    expect(result.message).toContain("api");
+    expect(result.message).toContain("snapshot timed out");
+    expect(result.unhealthy).toEqual(["api"]);
+    expect(result.services).toEqual([{ name: "api", status: "unknown" }]);
+    expect(fetchLogTails).toHaveBeenCalledWith(["api"]);
+  }, 3_000);
+
+  it("names only the services not confirmed before a later snapshot hangs", async () => {
+    const snapshot = vi
+      .fn()
+      .mockReturnValueOnce({
+        states: { api: state("pending", "starting"), web: state("ready") },
+      })
+      .mockReturnValue(new Promise<ServiceWaitSnapshot>(() => {}));
+    const result = await waitForServices(
+      [makeResource("api", "backend"), makeResource("web", "backend")],
+      [],
+      0.05,
+      { snapshot, intervalMs: 1 },
+    );
+
+    expect(result.state).toBe("timeout");
+    expect(result.message).toContain("snapshot timed out");
+    expect(result.unhealthy).toEqual(["api"]);
+    expect(result.services).toEqual([
+      { name: "api", status: "pending", reason: "starting" },
+      { name: "web", status: "ready" },
+    ]);
+  }, 2_000);
+
   it("does not hide the readiness answer when log lookup fails", async () => {
     const result = await waitForServices([makeResource("api", "backend")], [], 30, {
       snapshot: snapshots({ states: { api: state("error", "crashed") } }),
