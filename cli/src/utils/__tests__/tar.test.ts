@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FliskError } from "../errors.js";
-import { extractTarball } from "../tar.js";
+import { extractTarball, extractTarballFile } from "../tar.js";
 
 const { spawnSyncMock, state } = vi.hoisted(() => ({
   spawnSyncMock: vi.fn(),
@@ -95,6 +95,23 @@ describe("extractTarball", () => {
       expect(readdirSync(destDir)).toEqual(["a.txt"]);
       expect(readdirSync(root).filter((entry) => entry.startsWith("flisk-ext-"))).toEqual([]);
     });
+  });
+
+  it("extractTarballFile extracts the archive already on disk without rewriting it (#881)", () => {
+    const sourceRoot = join(root, "source-file");
+    const packageDir = join(sourceRoot, "package");
+    mkdirSync(packageDir, { recursive: true });
+    writeFileSync(join(packageDir, "a.txt"), "hello from file\n");
+    const archivePath = join(root, "file-archive.tar.gz");
+    packArchive(archivePath, sourceRoot, "package");
+    const archiveBefore = readFileSync(archivePath);
+
+    const destDir = join(root, "dest-file");
+    extractTarballFile(archivePath, destDir);
+
+    expect(readFileSync(join(destDir, "a.txt"), "utf8")).toBe("hello from file\n");
+    expect(readFileSync(archivePath)).toEqual(archiveBefore);
+    expect(readdirSync(root).filter((entry) => entry.startsWith("flisk-ext-"))).toEqual([]);
   });
 
   describe("Scenario B — Multiple top-level entries & fallback path", () => {

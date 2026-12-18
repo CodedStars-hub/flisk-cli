@@ -2,8 +2,8 @@ import { buildConfigExplainArgs, buildConfigRegenerateArgs, buildConfigVerifyArg
 import { buildDownArgs, downArgs } from "./families/down.js";
 import { buildLogsArgs, logsArgs } from "./families/logs.js";
 import { buildProjectEjectArgs, buildProjectImportArgs, buildProjectInfoArgs, buildProjectInitArgs, IMPORT_TIMEOUT_MS, PROJECT_INIT_TIMEOUT_MS, projectEjectArgs, projectImportArgs, projectInfoArgs, projectInitArgs, projectTemplatesRun, } from "./families/project.js";
-import { agentListArgs, agentSessionsArgs, buildAgentListArgs, buildAgentSessionsArgs, buildResourceCreateArgs, buildResourceListArgs, buildResourceRunArgs, buildToolAddArgs, resourceCreateArgs, resourceListArgs, resourceRestartArgs, resourceRestartRun, resourceRunArgs, toolAddArgs, } from "./families/resource.js";
-import { buildNetworkListArgs, buildStackAssignArgs, buildStackListArgs, networkListArgs, stackAssignArgs, stackListArgs, } from "./families/stack.js";
+import { agentListArgs, agentSessionsArgs, buildAgentListArgs, buildAgentSessionsArgs, buildResourceCreateArgs, buildResourceRunArgs, buildToolAddArgs, resourceCreateArgs, resourceListArgs, resourceListRun, resourceRestartArgs, resourceRestartRun, resourceRunArgs, toolAddArgs, } from "./families/resource.js";
+import { buildNetworkListArgs, buildStackAssignArgs, networkListArgs, stackAssignArgs, stackListArgs, stackListRun, } from "./families/stack.js";
 import { buildRuntimeCheckArgs, doctorArgs, doctorRun, runtimeCheckArgs, statusArgs, statusRun, } from "./families/status.js";
 import { upArgs, upRun } from "./families/up.js";
 import { waitArgs, waitRun } from "./families/wait.js";
@@ -103,7 +103,7 @@ export const TOOL_TABLE = [
         description: "List the selected project's services (resources) with their stack, type, port and project-relative folder path, whether or not they are running. Read-only. Use `status` for live state, `stack_list` to group them by stack and `agent_list` for agents only. Set projectPath when the MCP server is not running from the project root.",
         inputSchema: resourceListArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
-        run: viaCli(buildResourceListArgs),
+        run: resourceListRun,
     },
     {
         name: "resource_restart",
@@ -145,7 +145,7 @@ export const TOOL_TABLE = [
         description: "List the project's stacks with their resource counts. Read-only. Use `resource_list` for the resources themselves. Set services to include each stack's service names, and verbose for its description. Set projectPath when the MCP server is not running from the project root.",
         inputSchema: stackListArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
-        run: viaCli(buildStackListArgs),
+        run: stackListRun,
     },
     {
         name: "project_info",

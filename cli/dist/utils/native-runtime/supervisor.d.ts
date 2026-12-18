@@ -1,4 +1,5 @@
 import { type ProcessStartTimeReader } from "../process-identity.js";
+import { type PortHolderLookup } from "./docker-startup-error.js";
 import { type NativeServicePlan } from "./plan.js";
 import { type NativeRestartResult } from "./supervision.js";
 import type { SupervisorEvents } from "./types.js";
@@ -44,6 +45,8 @@ export declare class NativeSupervisor {
         baseEnv?: Readonly<Record<string, string | undefined>>;
         /** Extra env files selected by --env-file; their values must be redacted too. */
         extraEnvPaths?: readonly string[];
+        /** Finds the container holding a taken host port (#530). Defaults to one `docker ps --filter publish=<port>`. */
+        portHolder?: PortHolderLookup;
         /** Reads a process start time for run.json. Defaults to processStartTime. */
         startTimeOf?: ProcessStartTimeReader;
         /** Plans and base env as they are now (the .env may have changed since start); a restart starts from these. */

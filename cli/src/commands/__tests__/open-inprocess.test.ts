@@ -361,7 +361,7 @@ describe("openFirstFrontend, in process", () => {
         ],
       }),
     );
-    // Traefik answers 404 for disabled routes (which isFrontendReady treats as < 500), so admin must not be probed.
+    // Disabled frontends should never be probed.
     const seenUrls: string[] = [];
     vi.stubGlobal(
       "fetch",

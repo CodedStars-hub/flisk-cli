@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import type { DockerStartupError } from "./docker-startup-error.js";
 import type { NativeServicePlan } from "./plan.js";
 /**
  * Types the supervisor and its control channel share: the live per-service record the state machine
@@ -38,6 +39,12 @@ export interface RunningService {
     lastOutputAt?: number;
     /** Its output since the last spawn held a line a crashed process leaves behind under a watch-mode wrapper. */
     sawStartupError?: boolean;
+    /** A deterministic `docker run` error this container's current attempt printed (#530). */
+    dockerStartupError?: DockerStartupError;
+    /** Set while an exit waits for its last stderr lines, so the startup wait does not read it as a plain exit (#530). */
+    exitSettling?: Promise<void>;
+    /** The failure reason of a container that gave up on a deterministic Docker error, once its port holder is known. */
+    deterministicFailure?: Promise<string>;
     /** Consecutive failed periodic re-probes since the service last answered (#4692). */
     reprobeFailures: number;
     /** The reason a ready process was last reported unhealthy; cleared by one successful re-probe. */

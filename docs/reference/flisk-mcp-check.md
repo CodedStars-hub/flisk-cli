@@ -9,6 +9,7 @@
 | `flisk mcp check <target>` | Check the endpoint at `<target>`, which must be an https URL (plain http is allowed only for localhost, `*.localhost` and loopback addresses) or a resource name from `flisk resources`. |
 | `--call` | Also call each tool once with sample arguments built from its `inputSchema`. A tool call can reach the network, so it is opt-in. |
 | `--no-icon` | Skip the check that `icon-512.png` beside the endpoint is a PNG. |
+| `--timeout <seconds>` | Limit for each request, a whole number from 1 to 600 (default 10). A request that gets no answer in that time is not retried, and the requests after it are not sent, so a server that hangs fails the check after one timeout. |
 | `--json` | Print one [machine-readable envelope](machine-readable-cli.md) on stdout instead of the text table. The report stays in `data` even when checks fail. |
 | `-h`, `--help` | Show the command help. |
 
@@ -20,20 +21,22 @@ Check an MCP server's protocol (initialize, tools, prompts, errors, HTTP rules,
 icon); read-only unless --call
 
 Arguments:
-  target      An https URL of the MCP endpoint, or the name of a resource in
-              this project
+  target               An https URL of the MCP endpoint, or the name of a
+                       resource in this project
 
 Options:
-  --call      Also call each tool once with sample arguments (a call can reach
-              the network) (default: false)
-  --no-icon   Skip the icon-512.png check
-  --json      Print the report as a JSON envelope (default: false)
-  -h, --help  display help for command
+  --call               Also call each tool once with sample arguments (a call
+                       can reach the network) (default: false)
+  --no-icon            Skip the icon-512.png check
+  --timeout <seconds>  Limit for each request; a request that reaches it is not
+                       retried and ends the check (default: 10)
+  --json               Print the report as a JSON envelope (default: false)
+  -h, --help           Show help
 ```
 
 ## What it checks
 
-The command checks `initialize`, `tools/list`, each tool's `readOnlyHint`, `prompts/list`, one `prompts/get` per declared prompt, refusal of an unknown method with JSON-RPC `-32601`, refusal of invalid JSON with HTTP 400, refusal of `GET` with HTTP 405, and that a client sending only `Accept: application/json` still gets a response. It also checks that `icon-512.png` is a PNG unless `--no-icon` is set. Without `--call`, the `tools/call` row is reported as skipped, not passed. A network error is retried twice.
+The command checks `initialize`, `tools/list`, each tool's `readOnlyHint`, `prompts/list`, one `prompts/get` per declared prompt, refusal of an unknown method with JSON-RPC `-32601`, refusal of invalid JSON with HTTP 400, refusal of `GET` with HTTP 405, and that a client sending only `Accept: application/json` still gets a response. It also checks that `icon-512.png` is a PNG unless `--no-icon` is set. Without `--call`, the `tools/call` row is reported as skipped, not passed. A network error is retried twice, except a refused connection on this machine and a request that reaches `--timeout`: neither is retried, and after a timeout the remaining requests are reported as not sent.
 
 ## Example
 

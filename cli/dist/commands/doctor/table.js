@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { wiringChecksFor } from "../../utils/doctor/checks/table.js";
+import { createDoctorSourceScan } from "../../utils/doctor/source-scan.js";
 import { checkNativeServiceHealth } from "../../utils/doctor-native.js";
 import { namedCheck, requiresContainerRuntime, } from "../../utils/doctor-runner.js";
 import { checkAdvertisedEndpoints, checkServiceHealth, checkServiceSmoke, } from "../../utils/doctor-services.js";
@@ -14,10 +15,15 @@ import { doctorCheckFn, isWiringSlotRef } from "./checks/spec.js";
  * plus one row there and no edits here.
  */
 export function expandDoctorTable(table, ctx) {
+    // One scan per doctor run, shared by the wiring rows and the project-table rows
+    // that read `src/` (health routes); a context built without one gets one here.
+    const sourceScan = ctx.sourceScan ?? createDoctorSourceScan();
+    ctx.sourceScan = sourceScan;
     const wiringContext = {
         options: ctx.options,
         probeEnv: ctx.probeEnv,
         resources: ctx.nativeResources ?? undefined,
+        sourceScan,
     };
     const checks = [];
     for (const entry of table) {

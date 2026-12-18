@@ -1,4 +1,6 @@
 import type { RepoConfig } from "../../types/index.js";
+/** Replaces user-info (tokens, passwords) in any URL inside a string, so it can be printed safely. */
+export declare function redactRepoUrl(text: string): string;
 /** Validates that a git repository URL is safe and supported. */
 export declare function validateRepoUrl(url: string): {
     valid: boolean;

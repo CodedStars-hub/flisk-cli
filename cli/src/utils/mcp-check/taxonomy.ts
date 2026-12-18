@@ -28,3 +28,16 @@ export function isFinalNetworkError(target: string, error: unknown): boolean {
     return false;
   }
 }
+
+/**
+ * Whether a failed fetch ran into the request timeout. `AbortSignal.timeout` rejects with a DOMException named
+ * TimeoutError; Node wraps it in some paths, so the cause is read too. A server that did not answer within the timeout
+ * is not retried: the retry would wait the whole timeout again (#888).
+ */
+export function isTimeoutError(error: unknown): boolean {
+  const names = [
+    (error as { name?: unknown } | null)?.name,
+    (error as { cause?: { name?: unknown } } | null)?.cause?.name,
+  ];
+  return names.includes("TimeoutError");
+}

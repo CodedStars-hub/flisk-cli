@@ -134,8 +134,27 @@ export class TemplateEngine {
         this.templatesDir = templatesDir || defaultTemplatesDir();
     }
     // Backslashes must be escaped before quotes, or a value ending in a backslash escapes the closing quote.
+    // Control characters are escaped too, so a raw newline cannot split the literal across lines.
     quoteStarlarkString(s) {
-        return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+        let escaped = "";
+        for (const ch of s) {
+            const code = ch.codePointAt(0) ?? 0;
+            if (ch === "\\")
+                escaped += "\\\\";
+            else if (ch === '"')
+                escaped += '\\"';
+            else if (ch === "\n")
+                escaped += "\\n";
+            else if (ch === "\r")
+                escaped += "\\r";
+            else if (ch === "\t")
+                escaped += "\\t";
+            else if (code < 0x20 || code === 0x7f)
+                escaped += `\\x${code.toString(16).padStart(2, "0")}`;
+            else
+                escaped += ch;
+        }
+        return `"${escaped}"`;
     }
     formatStarlarkValue(val) {
         if (val === null || val === undefined) {

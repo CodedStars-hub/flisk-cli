@@ -141,7 +141,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 	try {
 		main();
 	} catch (err) {
-		console.error(err.message);
+		console.error(String(err.message).replaceAll(/[\r\n]+/g, " "));
 		process.exit(1);
 	}
 }

@@ -1,6 +1,8 @@
 {
   "name": "orders-worker",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "type": "module",
   "scripts": {
     "build": "bun build src/index.ts --outdir dist --target bun --packages external",

@@ -127,7 +127,11 @@ export const CONTAINER_PROJECT_CHECKS: DoctorTableEntry[] = [
   { name: "Starlark Load Exports", requires: null, run: () => checkStarlarkLoadExports() },
   { name: "Startup Scripts", requires: null, run: () => checkStartupScripts() },
   // A backend without its health route never turns healthy; Traefik 404s it.
-  { name: "Health Routes", requires: null, run: () => checkHealthRoutes() },
+  {
+    name: "Health Routes",
+    requires: null,
+    run: (ctx) => checkHealthRoutes(undefined, ctx.sourceScan),
+  },
   {
     name: "TypeScript Type Dependencies",
     requires: null,

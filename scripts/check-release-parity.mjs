@@ -263,7 +263,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     })
     .catch((err) => {
       const prefix = process.env.GITHUB_ACTIONS === "true" ? "::error::" : "";
-      console.error(`${prefix}check-release-parity: ${err.message}`);
+      console.error(`${prefix}check-release-parity: ${String(err.message).replaceAll(/[\r\n]+/g, " ")}`);
       process.exitCode = 1;
     });
 }

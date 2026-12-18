@@ -1,16 +1,21 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { parseRpcBody } from "./protocol.js";
-import { isFinalNetworkError } from "./taxonomy.js";
+import { isFinalNetworkError, isTimeoutError } from "./taxonomy.js";
 const ACCEPT = "application/json, text/event-stream";
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
+}
+function formatSeconds(ms) {
+    return `${Number((ms / 1000).toFixed(1))} s`;
 }
 export class McpProbe {
     url;
     options;
     sessionId = null;
     nextId = 1;
+    /** Set by the first request that timed out. Later requests are not sent, so a hung server costs one timeout. */
+    timedOutAfterMs = null;
     constructor(url, options) {
         this.url = url;
         this.options = options;
@@ -25,9 +30,18 @@ export class McpProbe {
             headers.accept = accept;
         if (this.sessionId && target === this.url)
             headers["mcp-session-id"] = this.sessionId;
+        if (this.timedOutAfterMs !== null) {
+            return {
+                status: 0,
+                contentType: "",
+                body: Buffer.alloc(0),
+                sessionId: null,
+                error: `not sent: an earlier request got no answer within ${formatSeconds(this.timedOutAfterMs)}`,
+            };
+        }
         let lastError = "";
         // One try and two retries. Only a network error is retried: an HTTP status is the server's answer, and so is a
-        // refused connection on this machine.
+        // refused connection on this machine. A timeout is not retried either: the retry would wait just as long.
         for (let attempt = 0; attempt < 3; attempt += 1) {
             if (attempt > 0)
                 await sleep(this.options.retryDelayMs);
@@ -50,6 +64,11 @@ export class McpProbe {
                 const { cause, code } = (error ?? {});
                 const errorCode = cause?.code ?? code;
                 lastError = `${error instanceof Error ? error.message : String(error)}${errorCode ? ` (${errorCode})` : cause?.message ? ` (${cause.message})` : ""}`;
+                if (isTimeoutError(error)) {
+                    this.timedOutAfterMs = this.options.timeoutMs;
+                    lastError = `no answer within ${formatSeconds(this.options.timeoutMs)} (raise the limit with --timeout)`;
+                    break;
+                }
                 if (isFinalNetworkError(target, error))
                     break;
             }

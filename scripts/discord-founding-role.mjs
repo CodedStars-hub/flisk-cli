@@ -255,11 +255,11 @@ export async function run({ discord, github, log = console.log }) {
       await handle(message, ctx);
     } catch (error) {
       failed++;
-      log(`::warning::Message ${message.id} failed: ${error.message}`);
+      log(`::warning::Message ${message.id} failed: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
     }
   }
   if (ctx.changed) {
-    await github.refreshHallOfFame().catch((error) => log(`::warning::Hall of Fame refresh failed: ${error.message}`));
+    await github.refreshHallOfFame().catch((error) => log(`::warning::Hall of Fame refresh failed: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`));
   }
   log(`Checked ${messages.length} messages, handled ${pending.length}, ${entries.length} seats taken.`);
   if (failed > 0) throw new Error(`${failed} of ${pending.length} messages failed.`);

@@ -82,7 +82,7 @@ export const upCommand = addProjectOption(new Command("up"), "up")
   )
   .option(
     "--wait-timeout <seconds>",
-    "With --wait: seconds to wait for a healthy stack, 1 to 21600 (default 1800)",
+    "With --wait: seconds to wait for a healthy stack, 1 to 21600 (default 1800). When given, it also caps local-process readiness (default 60s, or FLISK_UP_READY_TIMEOUT_MS)",
   )
   .addHelpText(
     "after",

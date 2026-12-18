@@ -34,7 +34,7 @@ runs:
           fi
           scripts/e2e/retry-infra.sh "install the packed CLI" -- node scripts/install-global.mjs "$tgz"
         elif [ "$FLISK_VERSION" = "local" ]; then
-          scripts/e2e/retry-infra.sh "bun install" -- bun install --frozen-lockfile
+          scripts/e2e/retry-infra.sh "bun install" -- bun install --frozen-lockfile --ignore-scripts
           tarball="$(npm pack --silent | tail -1)"
           scripts/e2e/retry-infra.sh "install the packed CLI" -- node scripts/install-global.mjs "./$tarball"
         else

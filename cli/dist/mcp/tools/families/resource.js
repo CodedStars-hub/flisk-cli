@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+import { resourcesEnvelope } from "../../../commands/resources.js";
 import { RESOURCE_CREATE_TYPE_VALUES } from "../../../types/index.js";
 import { collectSidecarDependents, isGeneratedComposeContainer, resolveRestartCliTimeoutMs, resolveRestartSequenceCliTimeoutMs, } from "../../../utils/container-restart.js";
 import { FliskError } from "../../../utils/errors.js";
@@ -9,6 +10,7 @@ import { clearDiscoveryResultCache, discoverResourcesWithProblems, } from "../..
 import { addableToolIds, findTool, toolIds } from "../../../utils/tool-catalog.js";
 import { KEBAB_CASE_REGEX, MAX_RESOURCE_NAME_LENGTH } from "../../../utils/validation.js";
 import { argSpec, flag, guard, mcpArg, option, optionalName, positional } from "../../spec-args.js";
+import { inProcessResult, toolProjectRoot } from "../in-process.js";
 import { toToolResult } from "../run.js";
 import { creatableResourceName, projectPath } from "../shared.js";
 /**
@@ -23,6 +25,16 @@ export const resourceListArgs = argSpec(["resources"], ["--json", option("--stac
 export function buildResourceListArgs(args) {
     return resourceListArgs.build(args);
 }
+/**
+ * `resource_list` without a child process: the command's own report runs in the server, so a warm call costs the
+ * project's discovery cache and nothing else (#887).
+ */
+export const resourceListRun = () => async (args) => {
+    // A bad argument throws (an invalid-params error), as it does for every tool; a bad project or a missing one is
+    // the command's error envelope.
+    const stack = optionalName(args.stack, "stack");
+    return inProcessResult(() => resourcesEnvelope(toolProjectRoot(args.projectPath), { stack }));
+};
 /** The `agent_list` tool's arguments, bound to the `flisk resources` spec. */
 export const agentListArgs = argSpec(["resources"], ["--type=agent", "--json", option("--stack", { as: "name", description: "Only this stack" })]);
 /** `flisk resources --type=agent [--stack=<stack>] --json` for agent_list. */
@@ -220,7 +232,7 @@ export const resourceCreateArgs = argSpec(["resource"], [
     option("--stack", { as: "name", description: "Stack to assign the resource to" }),
     option("--framework", {
         as: "name",
-        description: "Frontend: react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next. Backend: hono (default), express, elysia, fastify, nestjs, koa, h3. Database: postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse (each its own container; the services that list it in dependsOn get its connection settings). Queue: nats (default), rabbitmq. Storage: minio (default). Mail: mailpit (default, local SMTP and inbox). Payment: stripe-mock (default, Stripe API emulator)",
+        description: "Frontend: react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next. Backend: hono (default), express, elysia, fastify, nestjs, koa, h3, fastapi (the Python backend). Database: postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse (each its own container; the services that list it in dependsOn get its connection settings). Queue: nats (default), rabbitmq. Storage: minio (default). Mail: mailpit (default, local SMTP and inbox). Payment: stripe-mock (default, Stripe API emulator)",
     }),
     option("--language", {
         as: "name",

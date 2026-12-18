@@ -8,7 +8,8 @@ import { PACKAGE_JSON } from "../../constants.js";
 import { formatCount } from "../../formatting.js";
 import { findProjectRoot } from "../../paths.js";
 import { discoverResourcesFromRoot } from "../../services.js";
-import { COMMENT_LINE, listSourceFiles, readText } from "./shared.js";
+import { createDoctorSourceScan, type DoctorSourceScan } from "../source-scan.js";
+import { COMMENT_LINE } from "./shared.js";
 
 /** The common ways to apply schema changes from a command line: Prisma, Drizzle, Knex, TypeORM, MikroORM, Sequelize, dbmate, Atlas, Alembic. */
 const MIGRATION_COMMAND =
@@ -17,8 +18,8 @@ export const START_SCRIPTS = new Set(["start", "dev", "serve", "prestart", "pred
 const SHELL_ENTRYPOINT = /\.(?:sh|bash)$/;
 const DOCKERFILE_START = /^\s*(?:CMD|ENTRYPOINT)\b/i;
 
-function startScriptMigrations(resourceDir: string): string[] {
-  const text = readText(join(resourceDir, PACKAGE_JSON));
+function startScriptMigrations(resourceDir: string, scan: DoctorSourceScan): string[] {
+  const text = scan.readText(join(resourceDir, PACKAGE_JSON));
   if (text === undefined) return [];
   let scripts: Record<string, unknown> = {};
   try {
@@ -34,8 +35,12 @@ function startScriptMigrations(resourceDir: string): string[] {
     .map(([name]) => `package.json "${name}" script`);
 }
 
-export function fileMigrations(path: string, onlyStartLines: boolean): boolean {
-  const text = readText(path);
+export function fileMigrations(
+  path: string,
+  onlyStartLines: boolean,
+  scan: DoctorSourceScan = createDoctorSourceScan(),
+): boolean {
+  const text = scan.readText(path);
   if (text === undefined) return false;
   return text.split("\n").some(
     (line) =>
@@ -54,6 +59,7 @@ export function fileMigrations(path: string, onlyStartLines: boolean): boolean {
  */
 export function checkMigrationsInApi(
   projectRoot = findProjectRoot() ?? process.cwd(),
+  scan: DoctorSourceScan = createDoctorSourceScan(),
 ): CheckResult {
   const findings: string[] = [];
 
@@ -62,10 +68,11 @@ export function checkMigrationsInApi(
     if (appType !== "backend" && appType !== "worker") continue;
     const dir = resource.path;
 
-    for (const finding of startScriptMigrations(dir)) findings.push(`${resource.name}: ${finding}`);
+    for (const finding of startScriptMigrations(dir, scan))
+      findings.push(`${resource.name}: ${finding}`);
 
     const dockerfile = join(dir, resource.config?.dockerfile ?? "Dockerfile");
-    if (fileMigrations(dockerfile, true)) {
+    if (fileMigrations(dockerfile, true, scan)) {
       findings.push(`${resource.name}: ${relative(projectRoot, dockerfile)} CMD or ENTRYPOINT`);
     }
 
@@ -75,12 +82,16 @@ export function checkMigrationsInApi(
     } catch {}
     for (const entry of entries) {
       const path = join(dir, entry.name);
-      if (entry.isFile() && SHELL_ENTRYPOINT.test(entry.name) && fileMigrations(path, false)) {
+      if (
+        entry.isFile() &&
+        SHELL_ENTRYPOINT.test(entry.name) &&
+        fileMigrations(path, false, scan)
+      ) {
         findings.push(`${resource.name}: ${relative(projectRoot, path)}`);
       }
     }
-    for (const path of listSourceFiles(join(dir, "src"))) {
-      if (fileMigrations(path, false))
+    for (const path of scan.listSourceFiles(join(dir, "src"))) {
+      if (fileMigrations(path, false, scan))
         findings.push(`${resource.name}: ${relative(projectRoot, path)}`);
     }
   }

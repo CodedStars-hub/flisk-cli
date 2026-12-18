@@ -101,3 +101,13 @@ export declare function pruneStaleProjects(staleProjects: StaleProject[], option
     skipped: string[];
     skippedRunning: string[];
 };
+/**
+ * Removes the images of recorded projects whose folders are all gone, so a deleted project does not hold its images
+ * until someone runs `flisk projects --stale --prune`. Images only: a build brings them back, a volume it cannot.
+ * `docker image rm` refuses an image a container still uses. Never throws.
+ */
+export declare function removeStaleProjectImages(options?: {
+    docker?: DockerRun;
+    records?: ProjectRecord[];
+    holds?: (root: string, name: string) => boolean;
+}): string[];

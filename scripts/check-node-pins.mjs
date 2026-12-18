@@ -83,7 +83,7 @@ function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	main().catch((e) => {
-		console.error(e.message);
+		console.error(String(e.message).replaceAll(/[\r\n]+/g, " "));
 		process.exit(2);
 	});
 }

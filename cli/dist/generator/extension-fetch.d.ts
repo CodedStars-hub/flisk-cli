@@ -1,3 +1,14 @@
+/**
+ * Cache directory for a license key: `~/.flisk/cache/premium-<hash>`.
+ *
+ * Cache is per-key (not shared across different keys on the same machine)
+ * so switching license keys doesn't serve a stale bundle fetched under a
+ * different plan. The directory name is the first 12 hex characters of the
+ * key's SHA-256, never any part of the key itself: the key is a credential,
+ * and the old `premium-<key>` name leaked it into `ls`, backups, screen
+ * shares and shell history (#979).
+ */
+export declare function premiumCacheDir(key: string): string;
 export interface OverlayLogOptions {
     /** Suppress informational status lines (for example `--quiet` or `--json` commands). */
     quiet?: boolean;

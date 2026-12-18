@@ -309,7 +309,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exitCode = exitCode;
     })
     .catch((err) => {
-      console.error(`gfi-audit: ${err.message}`);
+      console.error(`gfi-audit: ${String(err.message).replaceAll(/[\r\n]+/g, " ")}`);
       process.exitCode = 1;
     });
 }

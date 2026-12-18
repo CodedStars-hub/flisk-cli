@@ -213,7 +213,7 @@ export async function run(argv, { root, run: exec = gh, log = console.log } = {}
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	run(process.argv.slice(2), { root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..") }).catch((err) => {
-		console.error(err.message);
+		console.error(String(err.message).replaceAll(/[\r\n]+/g, " "));
 		process.exitCode = 1;
 	});
 }

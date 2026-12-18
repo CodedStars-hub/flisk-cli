@@ -14,8 +14,10 @@ keeps both lists honest: the active list must equal the files in
 
 The files currently live in `.github/workflows/` are:
 
+- `cancel-ci-on-merge.yml` — Cancels the CI runs still going for a pull request once it is merged.
 - `ci.yml` — PR checks (quick checks, tests, PR summary review). It provides the
   required checks "PR summary review" and "Summary".
+- `contributor-merged.yml` — Thank-you note when a community PR is merged.
 - `discord-founding-role.yml` — Discord founding role bot.
 - `discord-seat-restore.yml` — Restore founding Discord seats.
 - `fork-ci-notice.yml` — Fork PR CI approval notice comment (never checks out fork code; #467).
@@ -34,7 +36,7 @@ The files currently live in `.github/workflows/` are:
 
 ## Disabled workflows
 
-69 files are currently parked [in this directory](.). No per-file reason for being disabled is
+68 files are currently parked [in this directory](.). No per-file reason for being disabled is
 recorded in the repo, so the table lists each file with the workflow name it
 declares, so a reader can tell what it is. Do not invent a reason when adding
 a row; if a reason is known, write it in the file itself or in the PR that
@@ -54,7 +56,6 @@ parks it.
 | `code-health.yml` | 📅 WEEKLY \| CI \| Code health |
 | `codeql.yml` | 🔀 PR \| Security \| CodeQL |
 | `competitor-gap-issues.yml` | 🤖 BOT \| Competitors \| Gap issues |
-| `contributor-merged.yml` | 🤖 BOT \| Community \| Contributor merged |
 | `contributor-welcome.yml` | 🤖 BOT \| Community \| Contributor welcome |
 | `dependabot-automerge.yml` | 🤖 BOT \| Automation \| Dependabot auto-merge |
 | `dependabot.yml.disabled` | Dependabot config (goes back to `.github/dependabot.yml`, not a workflow) |

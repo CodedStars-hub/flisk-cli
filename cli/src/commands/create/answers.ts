@@ -7,6 +7,10 @@
  */
 
 import {
+  BACKEND_FRAMEWORK_LANGUAGE_ALIASES,
+  backendFrameworkAliasLanguage,
+} from "../../backend-frameworks/registry.js";
+import {
   type ArrowChoice,
   arrowMultiSelect,
   arrowSelect,
@@ -237,7 +241,22 @@ function resolveBackend(
     ? catalog.find((entry) => entry.frameworks.some((option) => option.id === framework))
     : undefined;
   if (framework) {
-    const everyFramework = catalog.flatMap((entry) => entry.frameworks.map((option) => option.id));
+    // A framework alias (`fastapi`) is its language backend, so it resolves exactly like
+    // `--language python` and carries no framework of its own (#548).
+    const aliasLanguage = backendFrameworkAliasLanguage(framework);
+    if (aliasLanguage) {
+      if (lang && lang !== aliasLanguage) {
+        throw new FliskError(
+          `--backend ${framework.trim().toLowerCase()} runs on ${aliasLanguage}, not ${lang}.`,
+          [`Use --language ${aliasLanguage}, or leave --language out.`],
+        );
+      }
+      return { language: aliasLanguage };
+    }
+    const everyFramework = [
+      ...catalog.flatMap((entry) => entry.frameworks.map((option) => option.id)),
+      ...Object.keys(BACKEND_FRAMEWORK_LANGUAGE_ALIASES),
+    ];
     if (!everyFramework.includes(framework)) {
       unknownBackend(framework, everyFramework);
     }

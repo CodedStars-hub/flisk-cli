@@ -57,7 +57,7 @@ function bashShape(source: string): ShellShape {
   const subcommands: Record<string, string[]> = {};
   for (const match of source.matchAll(/^\s*([\w-]+)\) words="([^"]*)" ;;$/gm)) {
     // The project values and the fixed values of a positional argument are not command names.
-    if (match[2].includes("${") || match[1] === "connect") continue;
+    if (match[2].includes("${") || match[2].includes("$(") || match[1] === "connect") continue;
     subcommands[match[1]] = match[2].split(/\s+/).filter(Boolean);
   }
   const defaultValues: Record<string, string[]> = {};
@@ -453,9 +453,10 @@ describe("shell completion candidates", () => {
       expect(typeValuesOf(shell, "--framework", "frontend"), shell).toEqual(
         Object.keys(FRONTEND_FRAMEWORKS),
       );
-      expect(typeValuesOf(shell, "--framework", "backend"), shell).toEqual(
-        Object.keys(BACKEND_FRAMEWORKS),
-      );
+      expect(typeValuesOf(shell, "--framework", "backend"), shell).toEqual([
+        ...Object.keys(BACKEND_FRAMEWORKS),
+        "fastapi",
+      ]);
       expect(typeValuesOf(shell, "--framework", "database"), shell).toEqual([
         "postgres",
         "redis",

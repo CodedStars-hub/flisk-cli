@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 
-import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import chalk from "chalk";
 import { Command, Option } from "commander";
@@ -13,7 +13,9 @@ import {
 } from "../agent-runtimes/registry.js";
 import type { BackendFrameworkInventoryEntry } from "../backend-frameworks/registry.js";
 import {
+  backendFrameworkAliasLanguage,
   DEFAULT_BACKEND_FRAMEWORK,
+  listBackendFrameworkAliases,
   listBackendFrameworks,
   resolveBackendFramework,
 } from "../backend-frameworks/registry.js";
@@ -78,6 +80,7 @@ import {
   isPathDiscovered,
   readDiscoveryPaths,
 } from "../utils/discovery-paths.js";
+import { isInsideProject } from "../utils/env-selection.js";
 import {
   errorFactories,
   FliskError,
@@ -391,7 +394,7 @@ export function resolveBasePath(value: string | undefined): string | undefined {
   if (isValidBasePath(basePath)) return normalizeBasePath(basePath);
   const suggestion = suggestBasePath(value);
   throw new FliskError(
-    `--base-path must be a path such as /storefront (lower-case letters, digits, "-" and "/"), not ${JSON.stringify(value)}.`,
+    `--base-path must be a path such as /storefront (letters, digits, "-", "_", ".", "~" and "/"), not ${JSON.stringify(value)}.`,
     [
       `Try --base-path ${suggestion}`,
       "Or leave --base-path out to use the service name as the default route (such as /web)",
@@ -456,6 +459,45 @@ function assertExistingFrontendBasePath(
 }
 
 /**
+ * True when a `relative()` result leaves its base: absolute, or a `..` path component. A name such as `..assets`
+ * is an ordinary directory, so only the whole `..` component counts.
+ */
+function isRelativeOutside(rel: string): boolean {
+  return isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`);
+}
+
+/**
+ * True when the deepest existing ancestor of `fullPath`, with symlinks followed, lies outside the real project root.
+ * The lexical check alone lets a symlinked directory inside the project send writes elsewhere.
+ */
+function escapesProjectThroughSymlink(projectRoot: string, fullPath: string): boolean {
+  let existing = fullPath;
+  while (!existsLexically(existing)) {
+    const parent = dirname(existing);
+    if (parent === existing) return false;
+    existing = parent;
+  }
+  try {
+    const realRoot = realpathSync(projectRoot);
+    const realTarget = realpathSync(existing);
+    return isRelativeOutside(relative(realRoot, realTarget));
+  } catch {
+    // A dangling symlink cannot be resolved, so refuse it rather than write through it.
+    return true;
+  }
+}
+
+/** Like existsSync, but a dangling symlink counts as present, so it is resolved (and refused) rather than skipped. */
+function existsLexically(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The existing `service.json` in a resource folder, parsed, or undefined when the folder has none or the path escapes the
  * project. The one lookup both the early validation and the registration branch use, so they cannot disagree.
  */
@@ -464,8 +506,7 @@ function readExistingManifest(
   resourcePath: string,
 ): { path: string; config: ExistingServiceConfig } | undefined {
   const fullPath = resolve(projectRoot, resourcePath);
-  const rel = relative(projectRoot, fullPath);
-  if (rel.startsWith("..") || isAbsolute(rel) || !isPathSafe(resourcePath)) return undefined;
+  if (!isInsideProject(projectRoot, fullPath) || !isPathSafe(resourcePath)) return undefined;
   const manifestPath = resolve(fullPath, SERVICE_JSON);
   if (!existsSync(manifestPath)) return undefined;
   return {
@@ -618,11 +659,27 @@ export function createServiceJson(
   agent?: AgentConfig,
   basePath?: string,
 ) {
-  const framework = resolveFrontendFramework(type, frameworkId);
+  // A framework alias (`fastapi`) persists as its language, with no framework of its own, so the
+  // manifest is the one `--language python` writes (#548).
+  const aliasLanguage = type === "backend" ? backendFrameworkAliasLanguage(frameworkId) : undefined;
+  if (aliasLanguage && languageId && languageId.trim().toLowerCase() !== aliasLanguage) {
+    // Throws the alias conflict, naming the language the alias runs on.
+    resolveBackendFramework(type, frameworkId, resolveBackendLanguage(type, languageId));
+  }
+  const effectiveFrameworkId = aliasLanguage ? undefined : frameworkId;
+  const effectiveLanguageId = aliasLanguage ?? languageId;
+  const framework = resolveFrontendFramework(type, effectiveFrameworkId);
   // Only an explicit selection is persisted: a missing `language` has always meant Bun.
-  const language = languageId === undefined ? undefined : resolveBackendLanguage(type, languageId);
+  const language =
+    effectiveLanguageId === undefined
+      ? undefined
+      : resolveBackendLanguage(type, effectiveLanguageId);
   // Likewise a missing backend `framework` has always meant Hono.
-  const backendFramework = resolveBackendFramework(type, frameworkId, language);
+  const backendFramework = resolveBackendFramework(
+    type,
+    aliasLanguage ? frameworkId : effectiveFrameworkId,
+    language,
+  );
   const typeSpecific = TYPE_SPECIFIC[type];
 
   const base = JSON.parse(JSON.stringify(BASE_TEMPLATE));
@@ -641,6 +698,10 @@ export function createServiceJson(
     };
     // The engine generates the image (.autogenerated/Dockerfile.app.autogenerated); a build
     // block would point at a Dockerfile that does not exist.
+    delete base.build;
+  }
+  if (type === "frontend" && framework?.kind !== "server") {
+    // The engine builds Vite SPAs with generated configs and serves dist from its own image.
     delete base.build;
   }
 
@@ -892,7 +953,7 @@ export const db = drizzle(pool);
 
 // A Postgres restart closes the idle connections and the pool reports it here. Without a listener that error stops the
 // process; with one the pool drops the dead connection and the next query opens a new one.
-pool.on('error', (err) => console.error('postgres connection lost:', err.message));
+pool.on('error', (err) => console.error('postgres connection lost:', err.message.replace(/[\\r\\n]+/g, ' ')));
 `;
 
 export const DRIZZLE_SCHEMA_TEMPLATE = `// Define tables here, for example with pgTable from 'drizzle-orm/pg-core'.
@@ -989,6 +1050,11 @@ export function createResourceTestTsconfig(hasOwnTsconfig = false): ResourceTsco
       declarationMap: false,
       sourceMap: false,
       rootDir: ".",
+      // The scaffolded tests import `bun:test`. A backend tsconfig lists only "node" and a
+      // frontend lists nothing, and TypeScript 7 does not auto-include @types, so without
+      // this the typecheck script fails on an untouched scaffold with TS2307 (#1004).
+      // "node" stays because the tests and the generated Vite config use Node globals.
+      types: ["node", "bun"],
       ...(hasOwnTsconfig ? { incremental: false } : {}),
     },
     include: [
@@ -1199,7 +1265,9 @@ export function parseExistingServiceJson(
  * language can scaffold are options: the rest would carry a command that builds a Bun service instead (#269).
  */
 function backendInventory(language: string | undefined): BackendFrameworkInventoryEntry[] {
-  const all = listBackendFrameworks(language);
+  // The alias rows (`fastapi`) sit beside the registered providers: the flag accepts them, so
+  // the listing names them (#548).
+  const all = [...listBackendFrameworks(language), ...listBackendFrameworkAliases(language)];
   return language === undefined ? all : all.filter((framework) => framework.compatible);
 }
 
@@ -1239,8 +1307,10 @@ function printFrameworkInventory(
   for (const f of frameworks) {
     // The compatibility cell names the language it is judged against, so it is never a bare
     // "compatible" that could be read against a different language.
+    // An alias row is compatible with its own language even when the listing names none, so the
+    // cell names the language the row scaffolds rather than the default it was judged against.
     const compatibility = f.compatible
-      ? `compatible with ${listing.language}`
+      ? `compatible with ${listing.language && f.languages.includes(listing.language) ? listing.language : f.languages.join(", ")}`
       : `incompatible with --language ${listing.language}`;
     console.log(`${f.id}\t${f.label}\t${f.languages.join(", ")}\t${compatibility}\t${f.command}`);
   }
@@ -1484,7 +1554,7 @@ export const resourceCommand = addProjectOption(
   )
   .option(
     "--framework <id>",
-    "Framework: frontend react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next; backend hono (default), express, elysia, fastify, nestjs, koa, h3 (list them with --frameworks); database postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse; queue nats (default), rabbitmq; storage minio (default); mail mailpit (default); payment stripe-mock (default)",
+    "Framework: frontend react (default), vue, svelte, preact, lit, solid, qwik, vanilla, tanstack-router, next; backend hono (default), express, elysia, fastify, nestjs, koa, h3, fastapi (the Python backend) (list them with --frameworks); database postgres (default, the shared Flisk Postgres), redis, qdrant, mlflow, mysql, mongodb, clickhouse; queue nats (default), rabbitmq; storage minio (default); mail mailpit (default); payment stripe-mock (default)",
   )
   .option(
     "--frameworks",
@@ -1800,6 +1870,22 @@ export const resourceCommand = addProjectOption(
       // A database's --framework names the database (checked above), not an app framework.
       let frameworkOption: string | undefined =
         isDatabase || infraPreset ? undefined : options.framework;
+      // A framework alias (`fastapi`) is its language backend: normalize it to that language
+      // before prompts and resolvers run, so every later step sees the `--language python`
+      // scaffold it names (#548). Another explicit language is a conflict, not a silent switch.
+      const aliasLanguage =
+        resourceType === "backend" ? backendFrameworkAliasLanguage(frameworkOption) : undefined;
+      if (aliasLanguage) {
+        if (options.language && options.language.trim().toLowerCase() !== aliasLanguage) {
+          resolveBackendFramework(
+            resourceType,
+            frameworkOption,
+            resolveBackendLanguage(resourceType, options.language),
+          );
+        }
+        options.language = aliasLanguage;
+        frameworkOption = undefined;
+      }
       if (
         resourceType === "frontend" &&
         frameworkOption === undefined &&
@@ -1979,13 +2065,15 @@ export const resourceCommand = addProjectOption(
       const fullPath = resolve(projectRoot, finalResourcePath);
 
       // Prevent path traversal attacks
-      const relativePathResult = relative(projectRoot, fullPath);
       // Thrown, not exited: runCommand prints and exits the same way, and --json reports it.
-      if (relativePathResult.startsWith("..") || isAbsolute(relativePathResult)) {
+      if (!isInsideProject(projectRoot, fullPath)) {
         throw errorFactories.invalidPath(fullPath);
       }
 
       if (!isPathSafe(finalResourcePath)) {
+        throw errorFactories.invalidPath(finalResourcePath);
+      }
+      if (escapesProjectThroughSymlink(projectRoot, fullPath)) {
         throw errorFactories.invalidPath(finalResourcePath);
       }
 
@@ -2186,6 +2274,31 @@ export const resourceCommand = addProjectOption(
           throw new FliskError(`--feature ${feature} is only supported for Bun backends.`, [
             `Use --type backend without --language, or drop --feature ${feature}`,
           ]);
+        }
+      }
+      // The Prisma migrator is scaffolded next to the new API as `<name>-migrator`. An existing resource with that name
+      // (or a folder in its place) would be rewritten into a migrator, so refuse before anything is planned (#799).
+      if (
+        !shouldRegisterExisting &&
+        resourceType === "backend" &&
+        requestedFeatures.includes("prisma")
+      ) {
+        const migratorName = `${resourceName}-migrator`;
+        const migratorDir = resolve(projectRoot, `services/${stackName}/${migratorName}`);
+        if (escapesProjectThroughSymlink(projectRoot, migratorDir)) {
+          throw errorFactories.invalidPath(`services/${stackName}/${migratorName}`);
+        }
+        const migratorOwner = allResources.find(
+          (existing) => existing.name === migratorName || resolve(existing.path) === migratorDir,
+        );
+        if (migratorOwner || existsSync(migratorDir)) {
+          throw new FliskError(
+            `--feature prisma would write the migrator ${migratorName} over an existing ${migratorOwner ? "resource" : "folder"} at ${relative(projectRoot, migratorDir)}.`,
+            [
+              `Remove or rename ${migratorName} first, or pick another resource name`,
+              "Or leave --feature prisma out",
+            ],
+          );
         }
       }
       // Registering an existing inference server without --port keeps the port its service.json already has.
@@ -2750,6 +2863,9 @@ export const resourceCommand = addProjectOption(
         ) {
           throw errorFactories.invalidPath(dockerfile);
         }
+        if (escapesProjectThroughSymlink(projectRoot, dockerfilePath)) {
+          throw errorFactories.invalidPath(dockerfile);
+        }
 
         if (
           [SERVICE_JSON, "AGENTS.md"].some(
@@ -2870,6 +2986,7 @@ This file contains the resource configuration for Flisk.
       // Prepare file generation tasks
       const prismaEnabled = requestedFeatures.includes("prisma");
       const drizzleEnabled = requestedFeatures.includes("drizzle");
+      const isViteFrontend = resourceType === "frontend" && frontendFramework?.kind !== "server";
       const serviceJson = createServiceJson(
         resourceName,
         resourceType as CreatableResourceType,
@@ -2954,7 +3071,9 @@ This file contains the resource configuration for Flisk.
           description: "Generating biome.json",
           emoji: "🧹",
         },
-        {
+      ];
+      if (!isViteFrontend) {
+        tasks.push({
           type: "text",
           filename: "Dockerfile",
           content: getDockerfileTemplate(
@@ -2963,8 +3082,8 @@ This file contains the resource configuration for Flisk.
           ),
           description: "Generating Dockerfile",
           emoji: "🐳",
-        },
-      ];
+        });
+      }
 
       // Add source files based on resource type
       if (resourceType === "backend" || resourceType === "mcp" || resourceType === "agent") {
@@ -3184,6 +3303,9 @@ This file contains the resource configuration for Flisk.
         plan.directory(resolve(fullPath, "prisma"));
         const migratorName = `${resourceName}-migrator`;
         const migratorPath = resolve(projectRoot, `services/${stackName}/${migratorName}`);
+        if (escapesProjectThroughSymlink(projectRoot, migratorPath)) {
+          throw errorFactories.invalidPath(`services/${stackName}/${migratorName}`);
+        }
         plan.directory(resolve(migratorPath, "prisma"));
         const migratorConfig = {
           ...JSON.parse(JSON.stringify(BASE_TEMPLATE)),
@@ -3333,7 +3455,7 @@ This file contains the resource configuration for Flisk.
       if (needsLocalScaffold) {
         console.log(
           chalk.yellow(
-            `\n⚠️  This project runs as local processes, but ${resourceName} has a Dockerfile and cannot join \`flisk up\`.\n` +
+            `\n⚠️  This project runs as local processes, but ${resourceName} ${isViteFrontend ? "uses a container" : "has a Dockerfile"} and cannot join \`flisk up\`.\n` +
               `   Delete it and run again with --local:  flisk resource ${resourceName}${resourceType === "backend" ? "" : ` --type ${resourceType}`} --local --yes`,
           ),
         );

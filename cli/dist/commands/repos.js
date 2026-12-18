@@ -22,7 +22,7 @@ const CLONED_COLUMN_LABEL = {
 /** The `cloned` and `existing` lists `repos clone --json` reports, for a plan (dry run). */
 function summarizePlan(plan) {
     const fields = (entry) => ({
-        url: entry.url,
+        url: redactRepoUrl(entry.url),
         dir: entry.dir,
         ...(entry.branch ? { branch: entry.branch } : {}),
     });
@@ -107,13 +107,17 @@ reposCommand
             const failures = results.filter((r) => r.failed);
             console.log(JSON.stringify(createMachineEnvelope({
                 results: results.map((r) => ({
-                    url: r.url,
+                    url: redactRepoUrl(r.url),
                     dir: r.dir,
                     status: r.cloned ? "cloned" : r.failed ? "failed" : "skipped",
-                    ...(r.reason ? { reason: r.reason } : {}),
+                    ...(r.reason ? { reason: redactRepoUrl(r.reason) } : {}),
                 })),
-                cloned: results.filter((r) => r.cloned).map((r) => ({ url: r.url, dir: r.dir })),
-                existing: results.filter((r) => r.skipped).map((r) => ({ url: r.url, dir: r.dir })),
+                cloned: results
+                    .filter((r) => r.cloned)
+                    .map((r) => ({ url: redactRepoUrl(r.url), dir: r.dir })),
+                existing: results
+                    .filter((r) => r.skipped)
+                    .map((r) => ({ url: redactRepoUrl(r.url), dir: r.dir })),
             }, failures.map((r) => ({
                 code: "REPO_CLONE_FAILED",
                 message: r.reason ?? `Failed to clone ${redactRepoUrl(r.url)}`,
@@ -148,7 +152,7 @@ reposCommand
     const results = await cloneMissingRepos(projectRoot, repos);
     for (const item of results) {
         if (item.cloned) {
-            console.log(chalk.green(`✓ Cloned ${item.url} into ${item.dir}`));
+            console.log(chalk.green(`✓ Cloned ${redactRepoUrl(item.url)} into ${item.dir}`));
         }
         else if (item.failed) {
             console.log(chalk.red(`✗ Failed to clone ${redactRepoUrl(item.url)} into ${item.dir}: ${item.reason ?? "git clone failed"}`));

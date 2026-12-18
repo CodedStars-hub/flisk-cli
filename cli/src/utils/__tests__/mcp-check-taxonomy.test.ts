@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import { isFinalNetworkError } from "../mcp-check/taxonomy.js";
+import { isFinalNetworkError, isTimeoutError } from "../mcp-check/taxonomy.js";
 
 const node = { cause: { code: "ECONNREFUSED" } };
 const bun = { code: "ECONNREFUSED" };
@@ -48,5 +48,26 @@ const table: Array<[string, string, unknown, boolean]> = [
 describe("isFinalNetworkError", () => {
   it.each(table)("%s", (_name, target, error, expected) => {
     expect(isFinalNetworkError(target, error)).toBe(expected);
+  });
+});
+
+describe("isTimeoutError", () => {
+  it.each([
+    [
+      "the DOMException AbortSignal.timeout rejects with",
+      new DOMException("timed out", "TimeoutError"),
+      true,
+    ],
+    [
+      "a fetch error that wraps it as its cause",
+      { name: "TypeError", cause: { name: "TimeoutError" } },
+      true,
+    ],
+    ["a connection reset", { code: "ECONNRESET" }, false],
+    ["an abort that is not a timeout", new DOMException("aborted", "AbortError"), false],
+    ["an error that only mentions a timeout", new Error("timeout"), false],
+    ["a null error", null, false],
+  ])("%s", (_name, error, expected) => {
+    expect(isTimeoutError(error)).toBe(expected);
   });
 });

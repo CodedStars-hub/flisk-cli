@@ -67,7 +67,7 @@ The *Linux amd64 CI* column marks repositories also run on Linux amd64 CI (`nigh
 | `logging` | `logging` | 1.4.28 | yes | wger | tested |
 | image with `${VAR}` or `${VAR:-d}` | `image` | 1.4.27 | yes | pl_mail | covered |
 | image with `${VAR:?message}` | `image` | 1.4.28 | yes | any-sync | tested |
-| <a id="cov-env-interpolation"></a>`environment` with `${VAR:-default}` or bare `$VAR` | `.env` reference (without fallback) | n/a | fallback dropped with a note | #640 | open |
+| <a id="cov-env-interpolation"></a>`environment` with `${VAR:-default}` or bare `$VAR`; `${VAR}`, `${VAR:-default}` or bare `$VAR` in `image` and other service fields | `.env` reference (without fallback); other fields keep the placeholder as written | n/a | fallback dropped with a note; unresolved placeholders outside `environment` reported in the import coverage summary, not resolved from `.env` | #589, #640 | open |
 | `network_mode: service:x` | `sidecarOf` | 1.4.24 | yes | tubehaus | covered |
 | `include:`, `extends:`, anchors | resolved by the importer | n/a (importer) | yes | wger, nosia | tested, a plan note says when Compose is missing |
 | <a id="cov-container-name"></a>`container_name` | none, Flisk names containers | n/a | dropped with a note | Lychee | by design |

@@ -1,0 +1,42 @@
+# Cancels the CI runs still going for a pull request the moment it is merged. GitHub deletes refs/pull/<n>/merge when a pull
+# request merges, so a run that has not reached its checkout yet dies with "couldn't find remote ref refs/pull/<n>/merge" and
+# shows a red run on a merged PR (run 48844841935 for #788, 49169530594 for #795). The runs are moot after the merge: the merge
+# queue already tested the exact commit. Never checks out or runs PR code; it only reads run metadata and cancels runs.
+name: 🤖 BOT | Automation | Cancel CI on merge
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] never checks out or runs PR code; only lists and cancels workflow runs by head SHA
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cancel-ci-on-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: Cancel CI runs of the merged pull request
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Cancel queued and running CI runs for the merged head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          for workflow in ci.yml; do
+            ids=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$HEAD_SHA&per_page=30" \
+              --jq '.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending") | .id')
+            for id in $ids; do
+              echo "Cancelling run $id of $workflow"
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" || echo "Run $id already finished."
+            done
+          done

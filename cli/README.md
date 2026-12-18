@@ -340,7 +340,7 @@ exit code zero. Invalid context values exit with usage code 2. The MCP `logs` to
 | `flisk eject` | 🚪 Write `EJECTED.md` describing the generated Tilt files; copies nothing (`--dry-run`, `--yes`) |
 | `flisk repos` | 📚 List or clone the Git repositories configured in `.flisk/project.json` (`--json`; [reference](#flisk-repos)) |
 | `flisk mcp` | 🤖 Run a Model Context Protocol server over stdio for coding agents |
-| `flisk mcp check <url\|resource>` | 🩺 Check an MCP server's protocol, local or remote: initialize, tools and `readOnlyHint`, prompts, error codes, HTTP rules, icon; read-only unless `--call` (`--no-icon`, `--json`; see [docs/mcp.md](../docs/mcp.md#checking-a-server)) |
+| `flisk mcp check <url\|resource>` | 🩺 Check an MCP server's protocol, local or remote: initialize, tools and `readOnlyHint`, prompts, error codes, HTTP rules, icon; read-only unless `--call` (`--no-icon`, `--timeout <seconds>`, `--json`; see [docs/mcp.md](../docs/mcp.md#checking-a-server)) |
 | `flisk connect <claude\|cursor\|codex>` | 🔌 Connect a coding agent: merge the `flisk mcp` entry into its MCP config and write the Flisk skills (`--dry-run`, `--global`, `--force`, `--json`; see [Flisk for AI agents](../docs/agents/flisk-for-agents.md)) |
 | `flisk export` | 📤 Write `render.yaml`, `wrangler.toml` or a standalone `docker-compose.yml` from `service.json` through the pinned [flisk-export](https://github.com/flisk-sh/flisk-export) package; never deploys (`--dry-run`; [reference](#flisk-export)) |
 | `flisk config regenerate` | ♻️ Regenerate master config files from `.flisk/project.json` |

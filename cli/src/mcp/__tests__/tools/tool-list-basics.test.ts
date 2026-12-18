@@ -105,9 +105,9 @@ describe("tool list", () => {
       .find((t) => t.name === "agent_sessions")
       ?.handler({ resource: "bot", sessionId: "sess-1" });
     await tools.find((t) => t.name === "agent_sessions")?.handler({ resource: "bot" });
+    // resource_list answers in-process now (#887), so it is not in the child calls above.
     expect(seen).toEqual([
       { args: ["doctor", "--json"], cwd: fixture.projectDir },
-      { args: ["resources", "--json", "--stack=store"], cwd: undefined },
       { args: ["status", "--json"], cwd: undefined },
       { args: ["down", "--json", "--dry-run"], cwd: undefined },
       { args: ["restart", "api", "--json", "--wait=60"], cwd: undefined },
@@ -394,9 +394,9 @@ describe("tool list", () => {
     await call("config_explain", { file: ".flisk/.flisk-out/Tiltfile" });
     await call("config_explain", { file: "/work/erp/services/shop/api/service.json" });
     await call("runtime_check", {});
+    // stack_list answers in-process now (#887), so it is not in the child calls above; the other read-only tools
+    // still run their --json command.
     expect(seen).toEqual([
-      { args: ["stacks", "--json"], cwd: fixture.projectDir },
-      { args: ["stacks", "--json", "--services", "--verbose"], cwd: undefined },
       { args: ["projects", "--json"], cwd: undefined },
       { args: ["networks", "--json", "--stack=shop"], cwd: undefined },
       { args: ["networks", "--json"], cwd: undefined },

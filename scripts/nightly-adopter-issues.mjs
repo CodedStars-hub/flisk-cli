@@ -164,7 +164,7 @@ function annotations(repo, job) {
 			gh(["api", `repos/${repo}/check-runs/${job.id}/annotations?per_page=50`]),
 		);
 	} catch (err) {
-		console.warn(`annotations for ${job.name} unavailable: ${err.message}`);
+		console.warn(`annotations for ${job.name} unavailable: ${String(err.message).replaceAll(/[\r\n]+/g, " ")}`);
 		return [];
 	}
 }

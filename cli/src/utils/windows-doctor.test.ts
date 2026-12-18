@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  execFileSync: vi.fn(),
+  execFileAsync: vi.fn(),
   lookup: vi.fn(),
   probeHostPort: vi.fn(),
   findProjectRoot: vi.fn(),
@@ -11,9 +11,9 @@ const mocks = vi.hoisted(() => ({
   findOnPath: vi.fn(),
 }));
 
-vi.mock("node:child_process", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("node:child_process")>()),
-  execFileSync: mocks.execFileSync,
+vi.mock("./exec-async.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./exec-async.js")>()),
+  execFileAsync: mocks.execFileAsync,
 }));
 vi.mock("node:dns/promises", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:dns/promises")>()),
@@ -48,13 +48,13 @@ const {
 const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
 const originalArgv1 = process.argv[1];
 
+/** Answers the async probe by the program it runs; an Error value rejects, an unknown program rejects too. */
 function stubExec(handlers: Record<string, string | Error>) {
-  mocks.execFileSync.mockImplementation((file: string) => {
+  mocks.execFileAsync.mockImplementation(async (file: string) => {
     const key = Object.keys(handlers).find((name) => file === name || file.endsWith(name));
-    if (key === undefined) throw new Error(`unexpected command: ${file}`);
-    const outcome = handlers[key];
+    const outcome = key === undefined ? new Error(`unexpected command: ${file}`) : handlers[key];
     if (outcome instanceof Error) throw outcome;
-    return outcome;
+    return { stdout: outcome, stderr: "" };
   });
 }
 
@@ -198,19 +198,19 @@ describe("checkWindowsRuntimeTools", () => {
 });
 
 describe("checkWindowsDockerMode", () => {
-  it("passes when docker reports Linux containers", () => {
+  it("passes when docker reports Linux containers", async () => {
     stubExec({ "docker.exe": "LINUX\r\n" });
-    expect(checkWindowsDockerMode()).toEqual({
+    expect(await checkWindowsDockerMode()).toEqual({
       name: "Docker container mode",
       didPass: true,
       message: "Docker Desktop is using Linux containers",
     });
   });
 
-  it("fails when docker reports Windows containers or the daemon throws", () => {
+  it("fails when docker reports Windows containers or the daemon throws", async () => {
     mocks.findOnPath.mockReturnValue(null);
     stubExec({ docker: "windows\r\n" });
-    const winResult = checkWindowsDockerMode();
+    const winResult = await checkWindowsDockerMode();
     expect(winResult).toMatchObject({
       name: "Docker container mode",
       didPass: false,
@@ -219,7 +219,7 @@ describe("checkWindowsDockerMode", () => {
     expect(winResult.fix).toContain("Use WSL 2 instead of Hyper-V");
 
     stubExec({ docker: new Error("cannot connect to daemon") });
-    const errResult = checkWindowsDockerMode();
+    const errResult = await checkWindowsDockerMode();
     expect(errResult).toMatchObject({
       name: "Docker container mode",
       didPass: false,
@@ -265,11 +265,30 @@ describe("checkWindowsHostConfiguration", () => {
     expect(result.message).toContain("Ports 80 are already listening:");
     expect(result.message).toContain("IIS / World Wide Web Publishing (HTTP.sys)");
     expect(result.message).toContain("git core.autocrlf is true");
-    expect(mocks.execFileSync).toHaveBeenCalledWith(
+    expect(mocks.execFileAsync).toHaveBeenCalledWith(
       "docker",
       ["ps", "--format", "{{.Names}}\\t{{.Ports}}"],
       expect.objectContaining({ windowsHide: true }),
     );
+  });
+
+  it("starts the netsh, docker ps and git probes before any of them answers", async () => {
+    const releases: Array<(stdout: string) => void> = [];
+    mocks.execFileAsync.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releases.push((stdout) => resolve({ stdout, stderr: "" }));
+        }),
+    );
+
+    const run = checkWindowsHostConfiguration();
+    expect(mocks.execFileAsync.mock.calls.map(([file]) => file)).toEqual([
+      "netsh",
+      "C:\\Tools\\docker.exe",
+      "git",
+    ]);
+    for (const release of releases) release("");
+    expect((await run).didPass).toBe(true);
   });
 
   it("fails when example.flisk.localhost resolves to a non-loopback address", async () => {

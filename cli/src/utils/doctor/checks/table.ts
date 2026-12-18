@@ -6,6 +6,7 @@ import type { CheckResult, DiscoveredResource } from "../../../types/index.js";
 import type { DoctorProbeEnvironment } from "../../doctor-probe-cache.js";
 import { type DoctorCheckFn, requiresContainerRuntime } from "../../doctor-runner.js";
 import type { ExecAsync } from "../../exec-async.js";
+import type { DoctorSourceScan } from "../source-scan.js";
 import { checkClaudeGeneratedGuardHook } from "./claude-guard.js";
 import { checkComposeEventWatchers } from "./compose-watchers.js";
 import { checkDockerNetworkCapacity } from "./docker-networks.js";
@@ -66,6 +67,11 @@ export interface DoctorCheckContext {
    * stops before the Docker probes never pays for it.
    */
   probeEnv?: () => Promise<DoctorProbeEnvironment>;
+  /**
+   * The run-scoped source scan the source-reading checks share, so each `src/` file is listed and
+   * read at most once per doctor run (#879); defaults to each check's own ephemeral scan.
+   */
+  sourceScan?: DoctorSourceScan;
 }
 
 export interface DoctorCheckSpec {
@@ -133,7 +139,7 @@ export const DOCTOR_WIRING_CHECKS: readonly DoctorCheckSpec[] = [
     name: "Frontend backend URLs",
     requires: null,
     slot: "wiring",
-    run: (context) => checkFrontendBackendUrls(context.projectRoot),
+    run: (context) => checkFrontendBackendUrls(context.projectRoot, context.sourceScan),
   },
   {
     name: "Stack API routes",
@@ -169,7 +175,7 @@ export const DOCTOR_WIRING_CHECKS: readonly DoctorCheckSpec[] = [
     name: "Migrations outside the API",
     requires: null,
     slot: "wiring",
-    run: (context) => checkMigrationsInApi(context.projectRoot),
+    run: (context) => checkMigrationsInApi(context.projectRoot, context.sourceScan),
   },
   {
     name: "Health check tools",

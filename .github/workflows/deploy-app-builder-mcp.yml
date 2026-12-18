@@ -112,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error --max-time 10 https://build.flisk.si/health | grep -q '"ok": true'; then
+            if curl --proto '=https' --fail --silent --show-error --max-time 10 https://build.flisk.si/health | grep -q '"ok": true'; then
               echo "build.flisk.si/health answers ok (attempt ${attempt})."
               exit 0
             fi

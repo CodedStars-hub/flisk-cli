@@ -21,7 +21,11 @@ import {
   showStep,
 } from "../utils/formatting.js";
 import { INFRA_PRESETS, isInfraFramework, isPresetResourceType } from "../utils/infra-presets.js";
-import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
+import {
+  createMachineEnvelope,
+  type MachineEnvelope,
+  writeMachineError,
+} from "../utils/machine-output.js";
 import { isNativeService } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { readProjectJson } from "../utils/project-reader.js";
@@ -35,7 +39,12 @@ import {
   formatResourceTypeAliases,
 } from "../utils/resource-type-list.js";
 import { applyServiceLocalOverrides } from "../utils/service-local-overrides.js";
-import { skippedServiceFiles, stackExists } from "../utils/services.js";
+import {
+  discoverResourcesWithProblems,
+  discoverStackNames,
+  skippedServiceFiles,
+  stackExists,
+} from "../utils/services.js";
 import { includes } from "../utils/validation.js";
 
 export interface ListResourcesOptions {
@@ -66,6 +75,66 @@ function matchesResourceType(resource: DiscoveredResource, filter: string): bool
   }
 
   return false;
+}
+
+/**
+ * The `flisk resources --json` envelope. The command and the MCP `resource_list` tool both call it, so the tool
+ * answers in-process with exactly the bytes the CLI prints (#887).
+ */
+export function resourcesEnvelope(
+  projectRoot: string,
+  options: ListResourcesOptions = {},
+): MachineEnvelope<Record<string, unknown>> {
+  if (options.type !== undefined && !includes(RESOURCE_FILTER_TYPE_VALUES, options.type)) {
+    throw Object.assign(
+      new FliskError(
+        `Invalid resource type "${options.type}"`,
+        [
+          `Valid types: ${formatFilterableResourceTypes()}`,
+          `Also accepted: ${formatResourceTypeAliases()}`,
+        ],
+        2,
+      ),
+      { code: "USAGE" as const },
+    );
+  }
+
+  readProjectJson(projectRoot, { rejectInvalid: true });
+  const { resources: discovered, problems } = discoverResourcesWithProblems(projectRoot);
+  const stackName = typeof options.stack === "string" ? options.stack : undefined;
+  if (stackName !== undefined && (stackName === "" || !stackExists(stackName, discovered))) {
+    throw errorFactories.stackNotFound(stackName, discoverStackNames(projectRoot, discovered));
+  }
+  const withoutStackFilter = options.noStack === true || options.stack === false;
+
+  let resources = discovered;
+  if (stackName !== undefined) {
+    resources = resources.filter((resource) => resource.stack === stackName);
+  }
+  if (withoutStackFilter) {
+    resources = resources.filter((resource) => !resource.stack);
+  }
+  if (options.type !== undefined) {
+    const filter = options.type;
+    resources = resources.filter((resource) => matchesResourceType(resource, filter));
+  }
+
+  const data = resources.map((resource) => ({
+    name: resource.name,
+    stack: resource.stack ?? null,
+    type: resource.config?.appType ?? resource.type ?? "unknown",
+    port: resource.port ?? null,
+    path: relativeResourceFolder(projectRoot, resource.configPath),
+    manifest: relativeResourceManifest(projectRoot, resource.configPath),
+    ...(resource.config?.enabled === false ? { enabled: false, status: "disabled" } : {}),
+  }));
+  return createMachineEnvelope({
+    resources: data,
+    ...skippedServiceFiles(problems, projectRoot),
+    overrides: applyServiceLocalOverrides(
+      discovered.filter((resource) => isNativeService(resource)),
+    ).overrides,
+  });
 }
 
 export async function runResourcesList(options: ListResourcesOptions): Promise<void> {
@@ -124,26 +193,7 @@ export async function runResourcesList(options: ListResourcesOptions): Promise<v
     }
 
     if (options.json) {
-      const data = resources.map((resource) => ({
-        name: resource.name,
-        stack: resource.stack ?? null,
-        type: resource.config?.appType ?? resource.type ?? "unknown",
-        port: resource.port ?? null,
-        path: relativeResourceFolder(projectRoot, resource.configPath),
-        manifest: relativeResourceManifest(projectRoot, resource.configPath),
-        ...(resource.config?.enabled === false ? { enabled: false, status: "disabled" } : {}),
-      }));
-      console.log(
-        JSON.stringify(
-          createMachineEnvelope({
-            resources: data,
-            ...skippedServiceFiles(discovery.problems),
-            overrides: applyServiceLocalOverrides(
-              discovery.resources.filter((resource) => isNativeService(resource)),
-            ).overrides,
-          }),
-        ),
-      );
+      console.log(JSON.stringify(resourcesEnvelope(projectRoot, options)));
       return;
     }
 

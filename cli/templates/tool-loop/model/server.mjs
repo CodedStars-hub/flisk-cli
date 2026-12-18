@@ -5,9 +5,11 @@
 // It is not a model: delete it and point the agent at Claude (see the README).
 import { createServer } from "node:http";
 
-/** The topics of a question: it splits on ".", ";", "," and " and ", like the starters' rule planner. */
+/** The topics of a question: it splits on ".", ";", "," and " and ", like the starters' rule planner.
+ * The agent fences the question in <user_question> tags, which are not part of it. */
 export function topics(question) {
   return question
+    .replaceAll(/<\/?user_question>/g, "")
     .split(/[.;,?]|\band\b/i)
     .map((part) => part.trim())
     .filter(Boolean)

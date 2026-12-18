@@ -185,7 +185,11 @@ export const ejectCommand = addProjectOption(attachNoPositionalHint(addYesOption
                 if (statSync(absolutePath).isFile())
                     return [path];
                 try {
-                    return readdirSync(absolutePath, { recursive: true }).map((entry) => join(path, entry.toString()));
+                    // A dry run lists files, so a directory is not one of them: listing a directory next to
+                    // its own children made a 336-line project report 74 directories as generated files.
+                    return readdirSync(absolutePath, { recursive: true, withFileTypes: true })
+                        .filter((entry) => !entry.isDirectory())
+                        .map((entry) => join(path, relative(absolutePath, join(entry.parentPath, entry.name))));
                 }
                 catch {
                     return [path];

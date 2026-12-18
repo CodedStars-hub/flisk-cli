@@ -9,6 +9,8 @@ import { formatDate, getStatusColor, getStatusIcon } from "../utils/formatting.j
 import { getTUIStatusColor, getTUIStatusIcon, useTUITheme } from "./ui-theme.js";
 
 const MAX_LISTED_SESSIONS = 5;
+const PANEL_WIDTH = 40;
+const TREE_BRANCH_WIDTH = 3;
 
 /** Branch glyph before each stack resource row in ASCII or Unicode mode. */
 export function treeBranch(ascii: boolean, isLast: boolean): string {
@@ -16,14 +18,66 @@ export function treeBranch(ascii: boolean, isLast: boolean): string {
   return isLast ? "\u2514\u2500 " : "\u251C\u2500 ";
 }
 
+/** Fit a detail panel string within `maxWidth` columns using ASCII `...` or Unicode `…`. */
+export function fitDetailText(text: string, maxWidth: number, ascii: boolean): string {
+  const limit = Math.max(1, Math.floor(maxWidth));
+  const chars = Array.from(text);
+  if (chars.length <= limit) return text;
+  if (ascii) {
+    if (limit <= 3) return chars.slice(0, limit).join("");
+    return `${chars.slice(0, limit - 3).join("")}...`;
+  }
+  if (limit <= 1) return chars.slice(0, limit).join("");
+  return `${chars.slice(0, limit - 1).join("")}\u2026`;
+}
+
+/** Format the decorated panel heading so the frame stays on a single line within `innerWidth`. */
+export function formatDetailTitle(name: string, innerWidth: number, ascii: boolean): string {
+  const prefix = ascii ? "--- " : "\u250C\u2500 ";
+  const suffix = ascii ? " ---" : " \u2500\u2510";
+  const labelBudget = Math.max(
+    1,
+    innerWidth - Array.from(prefix).length - Array.from(suffix).length,
+  );
+  return `${prefix}${fitDetailText(name.toUpperCase(), labelBudget, ascii)}${suffix}`;
+}
+
+interface DetailFieldRowProps {
+  label: string;
+  value: string;
+  innerWidth: number;
+  color?: string;
+  bold?: boolean;
+}
+
+const DetailFieldRow: React.FC<DetailFieldRowProps> = ({
+  label,
+  value,
+  innerWidth,
+  color,
+  bold,
+}) => {
+  const theme = useTUITheme();
+  const prefix = `${label}: `;
+  const valueBudget = Math.max(1, innerWidth - Array.from(prefix).length);
+  return (
+    <Box width={innerWidth}>
+      <Text color={theme.muted}>{prefix}</Text>
+      <Text color={color ?? theme.foreground} bold={bold}>
+        {fitDetailText(value, valueBudget, theme.ascii)}
+      </Text>
+    </Box>
+  );
+};
+
 /** Readiness, session count, last activity and the newest sessions of an agent; `null` while the first poll is pending. */
-const AgentSection: React.FC<{ agent: AgentOverview | null }> = ({ agent }) => {
+const AgentSection: React.FC<{ agent: AgentOverview | null; innerWidth: number }> = ({
+  agent,
+  innerWidth,
+}) => {
   const theme = useTUITheme();
   const row = (label: string, value: string, color: typeof theme.foreground = theme.foreground) => (
-    <Box>
-      <Text color={theme.muted}>{label}: </Text>
-      <Text color={color}>{value}</Text>
-    </Box>
+    <DetailFieldRow label={label} value={value} innerWidth={innerWidth} color={color} />
   );
   let body: React.ReactNode;
   if (agent === null) {
@@ -40,15 +94,19 @@ const AgentSection: React.FC<{ agent: AgentOverview | null }> = ({ agent }) => {
           <>
             {row("Sessions", String(sessions.total))}
             {row("Last activity", formatAge(newest))}
-            {sessions.sessions.slice(0, MAX_LISTED_SESSIONS).map((s) => (
-              <Box key={s.sessionId}>
-                <Text color={theme.foreground}>{s.sessionId.slice(0, 18)}</Text>
-                <Text color={theme.muted}>
-                  {" "}
-                  {formatAge(s.lastActivity)} {s.status}
-                </Text>
-              </Box>
-            ))}
+            {sessions.sessions.slice(0, MAX_LISTED_SESSIONS).map((s) => {
+              const idText = s.sessionId.slice(0, 18);
+              const metaText = ` ${formatAge(s.lastActivity)} ${s.status}`;
+              const metaBudget = Math.max(1, innerWidth - Array.from(idText).length);
+              return (
+                <Box key={s.sessionId} width={innerWidth}>
+                  <Text color={theme.foreground}>{idText}</Text>
+                  <Text color={theme.muted}>
+                    {fitDetailText(metaText, metaBudget, theme.ascii)}
+                  </Text>
+                </Box>
+              );
+            })}
             {sessions.total > MAX_LISTED_SESSIONS && (
               <Text color={theme.muted}>... {sessions.total - MAX_LISTED_SESSIONS} more</Text>
             )}
@@ -81,13 +139,13 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
     return <Box width={0} />;
   }
 
+  const innerWidth = PANEL_WIDTH - (theme.ascii ? 2 : 4);
+
   if (service) {
-    const title = theme.ascii
-      ? `--- ${service.name.toUpperCase()} ---`
-      : `\u250C\u2500 ${service.name.toUpperCase()} \u2500\u2510`;
+    const title = formatDetailTitle(service.name, innerWidth, theme.ascii);
     return (
       <Box
-        width={40}
+        width={PANEL_WIDTH}
         flexDirection="column"
         borderStyle={theme.ascii ? undefined : "single"}
         borderColor={theme.border}
@@ -101,23 +159,22 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
         </Box>
 
         <Box flexDirection="column" marginY={1}>
-          <Box>
-            <Text color={theme.muted}>Name: </Text>
-            <Text color={theme.foreground}>{service.name}</Text>
-          </Box>
-          <Box>
-            <Text color={theme.muted}>Stack: </Text>
-            <Text color={theme.foreground}>{service.stack || "unknown"}</Text>
-          </Box>
-          <Box>
-            <Text color={theme.muted}>Type: </Text>
-            <Text color={theme.warning} bold={theme.highContrast}>
-              {(service.stack || "") === "platform" ? "PLATFORM" : "PRODUCT"}
-            </Text>
-          </Box>
+          <DetailFieldRow label="Name" value={service.name} innerWidth={innerWidth} />
+          <DetailFieldRow
+            label="Stack"
+            value={service.stack || "unknown"}
+            innerWidth={innerWidth}
+          />
+          <DetailFieldRow
+            label="Type"
+            value={(service.stack || "") === "platform" ? "PLATFORM" : "PRODUCT"}
+            innerWidth={innerWidth}
+            color={theme.warning}
+            bold={theme.highContrast}
+          />
         </Box>
 
-        {agent !== undefined && <AgentSection agent={agent} />}
+        {agent !== undefined && <AgentSection agent={agent} innerWidth={innerWidth} />}
 
         <Box marginTop={2}>
           <Text color={theme.muted} dimColor={theme.dimMuted} bold={theme.boldMuted}>
@@ -135,13 +192,11 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
       getStatusIcon(stackMetadata.overallStatus),
       getStatusColor(stackMetadata.overallStatus),
     );
-    const title = theme.ascii
-      ? `--- ${stack.name.toUpperCase()} ---`
-      : `\u250C\u2500 ${stack.name.toUpperCase()} \u2500\u2510`;
+    const title = formatDetailTitle(stack.name, innerWidth, theme.ascii);
 
     return (
       <Box
-        width={40}
+        width={PANEL_WIDTH}
         flexDirection="column"
         borderStyle={theme.ascii ? undefined : "single"}
         borderColor={theme.border}
@@ -168,16 +223,18 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
         </Box>
 
         <Box flexDirection="column" marginY={1}>
-          <Box>
-            <Text color={theme.muted}>Created: </Text>
-            <Text color={theme.foreground}>{formatDate(stackMetadata.createdAt)}</Text>
-          </Box>
-          <Box>
-            <Text color={theme.muted}>Resources: </Text>
-            <Text color={theme.accent} bold={theme.highContrast}>
-              {stackMetadata.resourceCount}
-            </Text>
-          </Box>
+          <DetailFieldRow
+            label="Created"
+            value={formatDate(stackMetadata.createdAt)}
+            innerWidth={innerWidth}
+          />
+          <DetailFieldRow
+            label="Resources"
+            value={String(stackMetadata.resourceCount)}
+            innerWidth={innerWidth}
+            color={theme.accent}
+            bold={theme.highContrast}
+          />
         </Box>
 
         <Box marginTop={1} marginBottom={1}>
@@ -188,11 +245,13 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
 
         <Box flexDirection="column">
           {stack.resources.map((svc: { name: string }, index: number) => (
-            <Box key={svc.name}>
+            <Box key={svc.name} width={innerWidth}>
               <Text color={theme.muted}>
                 {treeBranch(theme.ascii, index === stack.resources.length - 1)}
               </Text>
-              <Text color={theme.foreground}>{svc.name}</Text>
+              <Text color={theme.foreground}>
+                {fitDetailText(svc.name, Math.max(1, innerWidth - TREE_BRANCH_WIDTH), theme.ascii)}
+              </Text>
             </Box>
           ))}
         </Box>
@@ -208,7 +267,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
 
   return (
     <Box
-      width={40}
+      width={PANEL_WIDTH}
       borderStyle={theme.ascii ? undefined : "single"}
       borderColor={theme.border}
       paddingX={2}

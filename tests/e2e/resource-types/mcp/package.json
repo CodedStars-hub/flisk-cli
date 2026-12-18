@@ -2,6 +2,8 @@
   "name": "flisk-mcp-e2e-client",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "description": "Locked dependencies for the MCP end-to-end client",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1"

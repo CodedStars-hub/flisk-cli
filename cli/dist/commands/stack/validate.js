@@ -63,6 +63,18 @@ export function assertCompatibleStackOptions(stackName, options) {
             "Run flisk stack --list separately to inspect assignments without changing them.",
         ]);
     }
+    if (options.list && stackName && !isBareStackListRequest(stackName)) {
+        throw new FliskError("--list does not take a stack name.", [
+            "Use: flisk stack --list",
+            `To assign resources to ${stackName}, drop --list: flisk stack ${stackName} --resources <name...> --yes`,
+        ]);
+    }
+    if (options.list && options.resources !== undefined) {
+        throw new FliskError("--list does not take --resources.", [
+            "Use: flisk stack --list",
+            "To assign resources to a stack, drop --list: flisk stack <stack> --resources <name...> --yes",
+        ]);
+    }
     if (options.remove && stackName) {
         throw new FliskError("--remove does not take a stack name.", [
             "Use: flisk stack --remove --resources <name...> --yes",

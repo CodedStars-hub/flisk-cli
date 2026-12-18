@@ -74,8 +74,14 @@ export declare function buildTargetAndArgsFindings(dir: string, files: string[],
     byDesign: CoverageFinding[];
 };
 /**
- * Finds `${VAR:-default}` fallbacks (whose default is dropped) and bare `$VAR` references
- * (which the importer's `.env` note omits) inside Compose `environment:` blocks (#640).
+ * Finds Compose interpolation the importer does not resolve. Inside `environment:` a
+ * `${VAR:-default}` fallback is dropped and a bare `$VAR` read is approximated (#640),
+ * while a plain `${VAR}` becomes a `.env` reference. Outside `environment:` (for example
+ * `image: nginx:${TAG:-latest}`) the placeholder is written into the imported project as
+ * written and never read from `.env`, so each one is a dropped finding naming the service
+ * and field (#589). A service or field written as an inline flow mapping
+ * (`web: {image: nginx:$TAG}`) is scanned like the block form. Fields that preserve
+ * placeholders for runtime resolution are skipped.
  */
 export declare function envInterpolationFindings(dir: string, files: string[], readFile?: (path: string) => string | null): {
     dropped: CoverageFinding[];

@@ -82,7 +82,7 @@ def parse(content, path=""):
 # or YAML syntax in one of them adds keys to the generated service (GHSA-phgf-pww4-7jxc). Keep in step with GENERATED_STRING_FIELDS
 # in cli/src/utils/service-manifest.ts.
 _ALPHANUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-_PATH_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789/-"
+_PATH_CHARS = _ALPHANUM + "._~/-"
 _GENERATED_STRING_RULES = [
     # (field path, allowed characters, required first character or "")
     (['traefik', 'host'], _ALPHANUM + '.-', ''),

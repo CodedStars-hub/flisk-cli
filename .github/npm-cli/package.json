@@ -1,6 +1,8 @@
 {
   "name": "npm-cli-pin",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "dependencies": {
     "npm": "12.2.1"
   }

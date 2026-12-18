@@ -1,4 +1,6 @@
 import type { RepoConfig } from "../../types/index.js";
+import { redactRepoUrl } from "./validate.js";
+export { redactRepoUrl };
 export type GitRunner = (args: string[], options?: {
     cwd?: string;
 }) => Promise<string>;
@@ -11,8 +13,6 @@ export interface CloneRepoResult {
     failed: boolean;
     reason?: string;
 }
-/** Replaces user-info (tokens, passwords) in any URL inside a string, so it can be printed safely. */
-export declare function redactRepoUrl(text: string): string;
 /** How the destination of a configured repository stands on disk. */
 export type RepoDestinationState = "cloned" | "missing" | "not a git repo";
 /**

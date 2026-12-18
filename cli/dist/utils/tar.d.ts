@@ -6,3 +6,8 @@
  * docs/windows-hardware.md.
  */
 export declare function extractTarball(data: Buffer, destDir: string): void;
+/**
+ * Extracts a gzipped tarball that is already on disk into destDir, without
+ * reading it into memory or writing it out again (#881).
+ */
+export declare function extractTarballFile(filePath: string, destDir: string): void;

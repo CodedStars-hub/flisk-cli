@@ -6,6 +6,7 @@ import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { errorFactories, FliskError, runCommand } from "../utils/errors.js";
 import { getHostPortPlan } from "../utils/host-port-config.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
+import { DEFAULT_MCP_CHECK_TIMEOUT_MS } from "../utils/mcp-check/run.js";
 import { type McpCheckReport, runMcpCheck } from "../utils/mcp-check.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
@@ -16,6 +17,23 @@ interface McpCheckCommandOptions {
   call?: boolean;
   icon?: boolean;
   json?: boolean;
+  timeout?: string | number;
+}
+
+const MAX_TIMEOUT_SECONDS = 600;
+
+/** `--timeout` as milliseconds. A value that is not a whole number of seconds from 1 to 600 is a usage error. */
+export function parseMcpCheckTimeoutMs(value: unknown): number {
+  if (value === undefined) return DEFAULT_MCP_CHECK_TIMEOUT_MS;
+  const seconds = typeof value === "number" ? value : Number(String(value).trim() || Number.NaN);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_TIMEOUT_SECONDS) {
+    throw new FliskError(
+      `--timeout must be a whole number of seconds from 1 to ${MAX_TIMEOUT_SECONDS}`,
+      ["Pass the limit for each request in seconds, for example --timeout 5"],
+      2,
+    );
+  }
+  return seconds * 1000;
 }
 
 export interface McpCheckTarget {
@@ -161,14 +179,20 @@ export function createMcpCheckCommand(): Command {
       false,
     )
     .option("--no-icon", "Skip the icon-512.png check")
+    .option(
+      "--timeout <seconds>",
+      `Limit for each request; a request that reaches it is not retried and ends the check (default: ${DEFAULT_MCP_CHECK_TIMEOUT_MS / 1000})`,
+    )
     .option("--json", "Print the report as a JSON envelope", false)
     .showHelpAfterError(
       "\nPass an https URL of the MCP endpoint, or a resource name from `flisk resources`.",
     )
     .action(async (targetArg: string, options: McpCheckCommandOptions) => {
       const run = async (): Promise<{ report: McpCheckReport; target: McpCheckTarget }> => {
+        const timeoutMs = parseMcpCheckTimeoutMs(options.timeout);
         const target = await resolveMcpCheckTarget(targetArg);
         const report = await runMcpCheck(target.url, {
+          timeoutMs,
           call: options.call === true,
           icon: options.icon !== false,
           userAgent: `flisk-mcp-check/${getPackageVersion()} (+https://flisk.sh)`,

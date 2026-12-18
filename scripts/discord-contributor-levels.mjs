@@ -15,6 +15,9 @@ export const TIERS = [
   { name: "Veteran", role: "Flisk Veteran", at: 30, color: "8b5cf6" },
   { name: "Elite", role: "Flisk Elite", at: 50, color: "f59e0b" },
   { name: "Legend", role: "Flisk Legend", at: 100, color: "ef4444" },
+  { name: "Mythic", role: "Flisk Mythic", at: 250, color: "ec4899" },
+  { name: "Titan", role: "Flisk Titan", at: 500, color: "eab308" },
+  { name: "Immortal", role: "Flisk Immortal", at: 1000, color: "e11d48" },
 ];
 
 export const BELTS = [
@@ -102,7 +105,8 @@ async function syncSeat(entry, { discord, github, entries, roleIds }) {
   // A seat needs a merged PR, so zero means the search cannot see them (PRs in a blocked
   // repository, or a renamed account). Their roles and stored levels stay as they are.
   if (work.prs === 0) return "unseen";
-  const tier =higher(TIERS, tierFor(work.prs), entry.tier);
+  // A high tier whose role is not on the server yet gives the highest one that is.
+  const tier = higher(TIERS.filter((t) => roleIds[t.role]), TIERS.findLast((t) => roleIds[t.role] && work.prs >= t.at) ?? null, entry.tier);
   const belt = higher(BELTS, beltFor(work.labels), entry.belt);
 
   const wanted = [tier, belt].filter(Boolean).map((level) => roleIds[level.role]);
@@ -147,6 +151,10 @@ export async function syncLevels({ discord, github, log = console.log }) {
   const roleIds = Object.fromEntries(
     levelRoleNames().map((name) => {
       const role = guild.roles.find((r) => r.name === name);
+      if (!role && TIERS.some((t) => t.role === name && t.at > 100)) {
+        log(`::warning::The server has no role named ${name}; add it to award that tier.`);
+        return [name, undefined];
+      }
       if (!role) throw new Error(`The server has no role named ${name}.`);
       return [name, role.id];
     }),
@@ -165,7 +173,7 @@ export async function syncLevels({ discord, github, log = console.log }) {
       if (result) searched++;
     } catch (error) {
       failed++;
-      log(`::warning::Levels for seat ${entry.n} failed: ${error.message}`);
+      log(`::warning::Levels for seat ${entry.n} failed: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
     }
   }
   if (unseen.length > 0) {

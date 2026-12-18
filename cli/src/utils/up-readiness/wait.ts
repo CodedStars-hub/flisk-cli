@@ -12,7 +12,12 @@ import {
   type ReadinessResult,
 } from "./evaluate.js";
 import { formatTail, tiltGetUiResources, tiltResourceLogs } from "./format.js";
-import { failureGraceFromEnv, trackFailingSince, withinFailureGrace } from "./grace.js";
+import {
+  failureGraceFromEnv,
+  readyTimeoutFromEnv,
+  trackFailingSince,
+  withinFailureGrace,
+} from "./grace.js";
 
 function stateFingerprint(jsonText: string): string {
   try {
@@ -70,7 +75,7 @@ export async function waitForTiltResourcesReady(
     probeCannotRun?: (service: string) => boolean;
   } = {},
 ): Promise<ReadinessResult> {
-  const timeoutMs = options.timeoutMs ?? Number(process.env.FLISK_UP_READY_TIMEOUT_MS ?? 900_000);
+  const timeoutMs = options.timeoutMs ?? readyTimeoutFromEnv(process.env.FLISK_UP_READY_TIMEOUT_MS);
   const intervalMs = options.intervalMs ?? 2_000;
   const fetchJson = options.fetchJson ?? tiltGetUiResources;
   const fetchLogs =

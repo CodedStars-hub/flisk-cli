@@ -20,6 +20,8 @@ export interface UrlCheck {
     nextCommand?: string;
     /** For `missing-env`: the variable the service asked for. */
     envName?: string;
+    /** Said about a URL that counts as answering but could not be confirmed. */
+    warning?: string;
 }
 /**
  * The URLs `flisk up` prints for the services it started: each routed service's URL and its health URL. Deferred services

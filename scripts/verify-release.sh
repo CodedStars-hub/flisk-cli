@@ -20,7 +20,7 @@ bad() { printf '  FAIL  %s\n' "$1"; FAIL=1; }
 echo "Verifying Flisk $V"
 
 # npm (scoped; the unscoped name is not published, see docs/releasing.md)
-if curl -fsS "https://registry.npmjs.org/@flisk-sh%2fflisk/$V" | grep -q "\"version\":\"$V\""; then
+if curl --proto '=https' -fsS "https://registry.npmjs.org/@flisk-sh%2fflisk/$V" | grep -q "\"version\":\"$V\""; then
   ok "npm @flisk-sh/flisk@$V"
 else
   bad "npm @flisk-sh/flisk@$V missing"

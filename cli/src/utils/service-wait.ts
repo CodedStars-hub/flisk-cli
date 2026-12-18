@@ -53,6 +53,12 @@ export interface ServiceWaitDeps {
 }
 
 const DEFAULT_INTERVAL_MS = 500;
+/**
+ * How long log collection may run after a snapshot timeout. The deadline has already expired and the snapshot
+ * provider has stopped answering, so a stalled log lookup gets this small grace instead of holding the timeout
+ * answer for its own full fetch timeout.
+ */
+const LOG_TAIL_GRACE_MS = 1_000;
 
 function selectedResources(
   resources: readonly DiscoveredResource[],
@@ -119,6 +125,7 @@ function outcome(
   unhealthy: readonly string[],
   timeoutSeconds: number,
   unknown: readonly string[] = [],
+  snapshotTimedOut = false,
 ): ServiceWaitOutcome {
   const services = statesOf(snapshot, selected, failures);
   const message =
@@ -127,7 +134,7 @@ function outcome(
       : state === "failed"
         ? `${formatCount(failures.length, "service")} failed: ${failures.map((failure) => failure.name).join(", ")}`
         : state === "timeout"
-          ? `Timed out after ${timeoutSeconds}s waiting for ${formatCount(unhealthy.length, "service")}: ${unhealthy.join(", ")}`
+          ? `Timed out after ${timeoutSeconds}s waiting for ${formatCount(unhealthy.length, "service")}: ${unhealthy.join(", ")}${snapshotTimedOut ? " (snapshot timed out)" : ""}`
           : `Unknown service ${unknown.join(", ")}.`;
   return {
     state,
@@ -143,21 +150,64 @@ function outcome(
 async function withLogs(
   result: ServiceWaitOutcome,
   fetchLogTails: ServiceWaitDeps["fetchLogTails"],
+  graceMs?: number,
 ): Promise<ServiceWaitOutcome> {
   if (result.ready || !fetchLogTails || result.unhealthy.length === 0) return result;
-  let tails: UnhealthyLogTail[];
-  try {
-    tails = await fetchLogTails(result.unhealthy);
-  } catch {
-    // A log lookup must not hide the readiness answer.
-    return result;
+  const lookup = (async (): Promise<UnhealthyLogTail[] | null> => {
+    try {
+      return await fetchLogTails(result.unhealthy);
+    } catch {
+      // A log lookup must not hide the readiness answer.
+      return null;
+    }
+  })();
+  let tails: UnhealthyLogTail[] | null;
+  if (graceMs === undefined) {
+    tails = await lookup;
+  } else {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      tails = await Promise.race([
+        lookup,
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), graceMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  if (!tails) return result;
   const byName = new Map(tails.map((tail) => [tail.name, tail.lines]));
   const services = result.services.map((service) => {
     const lines = byName.get(service.name);
     return lines === undefined ? service : { ...service, logs: lines };
   });
   return { ...result, services };
+}
+
+/**
+ * One snapshot, cut off at the wait deadline. A snapshot that never settles (a Tilt request or a health probe that
+ * stops answering) must not hold the wait past `--timeout`, so it races the time left and resolves `null` when the
+ * deadline wins. A snapshot that has already settled still wins at an expired deadline, so a ready answer is not
+ * thrown away. The losing snapshot keeps running in the background; its late answer is ignored.
+ */
+async function snapshotBeforeDeadline(
+  snapshot: ServiceWaitDeps["snapshot"],
+  deadline: number,
+  now: () => number,
+): Promise<ServiceWaitSnapshot | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(snapshot()),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), Math.max(0, deadline - now()));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -181,9 +231,29 @@ export async function waitForServices(
   const intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
   const deadline = now() + timeoutSeconds * 1000;
   let last: ServiceWaitSnapshot = { states: {} };
+  let lastUnhealthy: string[] | null = null;
 
   for (;;) {
-    last = await deps.snapshot();
+    const snapshot = await snapshotBeforeDeadline(deps.snapshot, deadline, now);
+    if (snapshot === null) {
+      return withLogs(
+        outcome(
+          "timeout",
+          last,
+          selected,
+          [],
+          lastUnhealthy && lastUnhealthy.length > 0
+            ? lastUnhealthy
+            : selected.map((resource) => resource.name),
+          timeoutSeconds,
+          [],
+          true,
+        ),
+        deps.fetchLogTails,
+        LOG_TAIL_GRACE_MS,
+      );
+    }
+    last = snapshot;
     const failures = failuresOf(last, selected);
     const notReady = strictNotReady(selected, last.states);
     // `up --only` leaves the other services stopped: they are not healthy, so they are not ready.
@@ -197,6 +267,7 @@ export async function waitForServices(
     const unhealthy = [
       ...new Set([...failures.map((failure) => failure.name), ...(notReady ?? []), ...stopped]),
     ];
+    lastUnhealthy = unhealthy;
     const ready =
       failures.length === 0 &&
       notReady !== null &&
@@ -236,6 +307,6 @@ export async function waitForServices(
         deps.fetchLogTails,
       );
     }
-    await sleep(intervalMs);
+    await sleep(Math.min(intervalMs, Math.max(0, deadline - now())));
   }
 }

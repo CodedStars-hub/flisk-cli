@@ -299,8 +299,13 @@ export const projectsCommand = addProjectOption(
         const runningProjects = report.staleProjects.filter((proj) => proj.running);
         const stoppedSize = formatSectionSize(sumEstimatedBytes(stoppedProjects));
         const runningBytes = sumEstimatedBytes(runningProjects);
+        console.log(
+          chalk.yellow(
+            `Found ${formatCount(report.totalProjects, "stale project")} (${report.totalSize} total space used):\n`,
+          ),
+        );
         printStaleSection(
-          `Found ${formatCount(stoppedProjects.length, "stale project")} (${stoppedSize} total space used):\n`,
+          `Stopped (${formatCount(stoppedProjects.length, "project")}, ${stoppedSize}):\n`,
           stoppedProjects,
         );
         printStaleSection(

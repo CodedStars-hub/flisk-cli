@@ -1,6 +1,6 @@
 import chalk from "chalk";
 import type { CheckResult, DoctorAction } from "../types/index.js";
-import { formatFixFirst, rankDoctorFixes } from "./doctor-fix-first.js";
+import { formatFixFirst, type RankedFix, rankDoctorFixes } from "./doctor-fix-first.js";
 import { formatDoctorSummary, orderDoctorResults } from "./doctor-runner.js";
 
 // Human-readable doctor output: results, repair actions and the "Fix first" list.
@@ -67,11 +67,23 @@ export function renderDoctorOutput(
 ): void {
   const results = allResults ?? [...machineResults, ...projectResults];
   const printFixFirst = (): void => {
-    const lines = formatFixFirst(rankDoctorFixes(results));
-    if (lines.length === 0) return;
-    console.log(chalk.bold("Fix first"));
-    for (const line of lines) console.log(line);
-    console.log("");
+    // "Fix first" lists only what blocks: a warning under it, next to "Doctor passed", sent people to prune Docker
+    // for nothing (#126). Warnings keep their commands, ranked as before, in a list of their own.
+    const ranked = rankDoctorFixes(results);
+    const warningChecks = new Set(
+      results.filter((result) => result.isWarning).map((result) => result.name),
+    );
+    const sections: Array<[string, RankedFix[]]> = [
+      ["Fix first", ranked.filter((fix) => !warningChecks.has(fix.check))],
+      ["Warnings", ranked.filter((fix) => warningChecks.has(fix.check))],
+    ];
+    for (const [heading, fixes] of sections) {
+      const lines = formatFixFirst(fixes.map((fix, index) => ({ ...fix, rank: index + 1 })));
+      if (lines.length === 0) continue;
+      console.log(chalk.bold(heading));
+      for (const line of lines) console.log(line);
+      console.log("");
+    }
   };
   if (options.all) {
     console.log(chalk.bold("Machine"));

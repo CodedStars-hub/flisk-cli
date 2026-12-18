@@ -59,14 +59,20 @@ function harness(steps: Array<{ at: number; log?: string; exit?: number; error?:
 }
 
 describe("detachedUpArgs", () => {
-  it("drops the wait options and asks for one JSON result", () => {
+  it("drops --wait, forwards --wait-timeout and asks for one JSON result", () => {
     expect(detachedUpArgs(["up", "shop", "--wait", "--wait-timeout", "90", "--only=api"])).toEqual([
       "up",
       "shop",
+      "--wait-timeout",
+      "90",
       "--only=api",
       "--json",
     ]);
-    expect(detachedUpArgs(["up", "--wait-timeout=90", "--wait"])).toEqual(["up", "--json"]);
+    expect(detachedUpArgs(["up", "--wait-timeout=90", "--wait"])).toEqual([
+      "up",
+      "--wait-timeout=90",
+      "--json",
+    ]);
   });
 
   it("does not add --json twice", () => {

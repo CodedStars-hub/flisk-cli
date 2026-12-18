@@ -6,8 +6,10 @@ export declare const NO_POSITIONAL_HINTS: Readonly<Record<string, string>>;
 /**
  * Routes a command's usage errors (unknown option or command, missing argument or option
  * value, excess arguments) to the `{schemaVersion, data: null, errors}` envelope on stdout when
- * `--json` is requested. In text mode, unknown commands and options point to the relevant help.
- * `hint` is added as a suggestion for excess positional arguments (#4246, #4251).
+ * `--json` is requested. In text mode, unknown commands, unknown options and excess arguments
+ * are styled the same way and point to the relevant help (#468). `hint` is added as a
+ * suggestion for excess positional arguments in JSON mode (#4246, #4251); in text mode the
+ * command's show-help-after-error text already prints it, so it is not repeated here.
  */
 export declare function routeUsageErrorsToJson<T extends Command>(command: T, hint?: string): T;
 /** `flisk resource` (create) and `flisk resources` (list) are one letter apart, so a `--list` or `-l`

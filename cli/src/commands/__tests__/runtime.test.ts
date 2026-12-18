@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runFlisk } from "../../test-support/run-flisk.js";
 import { runtimeCommand } from "../runtime.js";
 
 const templateEngine = vi.hoisted(() => ({
@@ -65,6 +66,9 @@ describe("flisk runtime", () => {
   let tempDir: string;
 
   beforeEach(() => {
+    for (const option of runtimeCommand.options) {
+      runtimeCommand.setOptionValue(option.attributeName(), undefined);
+    }
     templateEngine.findCliAssetRoot.mockReset();
     templateEngine.loadTemplate.mockReset();
     process.exitCode = undefined;
@@ -84,6 +88,47 @@ describe("flisk runtime", () => {
     expect(stdout).toContain("--json");
     expect(process.exitCode).toBe(2);
     expect(templateEngine.findCliAssetRoot).not.toHaveBeenCalled();
+  });
+
+  it("emits a JSON USAGE envelope and sets exit code 2 when --json is given without --check-assets", async () => {
+    const { stdout, stderr } = await runRuntime(["--json"]);
+
+    expect(stderr).toBe("");
+    expect(stdout).not.toContain("Usage:");
+    const envelope = JSON.parse(stdout);
+    expect(envelope).toEqual({
+      schemaVersion: 1,
+      data: null,
+      errors: [
+        {
+          code: "USAGE",
+          message: "Missing required option '--check-assets'",
+          suggestions: ["Run `flisk runtime --check-assets --json`"],
+        },
+      ],
+    });
+    expect(process.exitCode).toBe(2);
+    expect(templateEngine.findCliAssetRoot).not.toHaveBeenCalled();
+  });
+
+  it("emits a single-line JSON USAGE envelope from the CLI binary for `flisk runtime --json`", () => {
+    const result = runFlisk(["runtime", "--json"], { cwd: tempDir });
+
+    expect(result.status, result.stdout + result.stderr).toBe(2);
+    expect(result.stdout).toMatch(/^\{[^\n]*\}\n$/);
+    expect(result.stderr).toBe("");
+    const envelope = JSON.parse(result.stdout);
+    expect(envelope).toEqual({
+      schemaVersion: 1,
+      data: null,
+      errors: [
+        {
+          code: "USAGE",
+          message: "Missing required option '--check-assets'",
+          suggestions: ["Run `flisk runtime --check-assets --json`"],
+        },
+      ],
+    });
   });
 
   it("prints { ok, assetRoot, missing, layoutErrors, templateErrors } as JSON when every asset is present", async () => {

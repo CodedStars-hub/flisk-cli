@@ -33,6 +33,25 @@ export const BACKEND_FRAMEWORKS = {
     nestjs: nestBackendProvider,
 };
 /**
+ * Framework names that are a language backend under its framework name, mapped to that language.
+ * The Python provider scaffolds FastAPI (its label, dependencies and `src/main.py`), so `fastapi`
+ * is an alias for `--language python` in `flisk create --backend` and `flisk resource --framework`
+ * (#548). Only names the scaffold actually is belong here: `flask`, `gin` and `actix` are hints in
+ * a language's `serverFrameworks`, and aliasing them would silently scaffold a different framework.
+ */
+export const BACKEND_FRAMEWORK_LANGUAGE_ALIASES = {
+    fastapi: "python",
+};
+/** The language a framework alias names, or undefined when the id is not an alias. */
+export function backendFrameworkAliasLanguage(frameworkId) {
+    if (frameworkId === undefined)
+        return undefined;
+    const id = frameworkId.trim().toLowerCase();
+    return Object.hasOwn(BACKEND_FRAMEWORK_LANGUAGE_ALIASES, id)
+        ? BACKEND_FRAMEWORK_LANGUAGE_ALIASES[id]
+        : undefined;
+}
+/**
  * The languages a framework can be combined with, decided by the same validation the resource command
  * uses: a language that owns its runtime (python, go, rust, node) cannot be combined with a framework.
  */
@@ -81,12 +100,52 @@ export function listBackendFrameworks(languageId) {
         };
     });
 }
+/**
+ * The alias rows of the backend inventory: a framework name the flag accepts because it is a
+ * language backend, listed beside the registered providers so `--frameworks` is the whole
+ * discovery surface (#548). Kept out of `listBackendFrameworks`, which the generator catalogues
+ * read as framework providers; an alias has no provider of its own.
+ *
+ * With no language named the row is compatible as printed, because the alias command scaffolds
+ * its own language. A named language is compatible only when it is that language.
+ */
+export function listBackendFrameworkAliases(languageId) {
+    const requested = languageId === undefined ? undefined : getBackendLanguage(languageId);
+    return Object.entries(BACKEND_FRAMEWORK_LANGUAGE_ALIASES).map(([id, language]) => {
+        const compatible = requested === undefined || requested.id === language;
+        const languageFlag = requested ? ` --language ${requested.id}` : "";
+        const command = compatible
+            ? `flisk resource <name> --type backend --framework ${id}${languageFlag}`
+            : `flisk resource <name> --type backend${languageFlag}`;
+        return {
+            id,
+            label: BACKEND_LANGUAGES[language]?.label ?? language,
+            languages: [language],
+            compatible,
+            command,
+        };
+    });
+}
 export function getBackendFramework(frameworkId) {
     const id = (frameworkId ?? DEFAULT_BACKEND_FRAMEWORK).trim().toLowerCase();
     const provider = Object.hasOwn(BACKEND_FRAMEWORKS, id) ? BACKEND_FRAMEWORKS[id] : undefined;
     if (!provider) {
-        const supportedIds = Object.keys(BACKEND_FRAMEWORKS).join(", ");
-        const closest = suggestClosest(id, Object.keys(BACKEND_FRAMEWORKS));
+        // An alias has no provider to return; `resolveBackendFramework` is where it is accepted.
+        const aliasLanguage = backendFrameworkAliasLanguage(id);
+        if (aliasLanguage) {
+            throw new FliskError(`"${id}" is the ${aliasLanguage} backend, not a framework provider.`, [
+                `Use --language ${aliasLanguage}, or --framework ${id} on a backend resource`,
+            ]);
+        }
+        // The supported list is what `--framework` accepts, aliases included (#548).
+        const supportedIds = [
+            ...Object.keys(BACKEND_FRAMEWORKS),
+            ...Object.keys(BACKEND_FRAMEWORK_LANGUAGE_ALIASES),
+        ].join(", ");
+        const closest = suggestClosest(id, [
+            ...Object.keys(BACKEND_FRAMEWORKS),
+            ...Object.keys(BACKEND_FRAMEWORK_LANGUAGE_ALIASES),
+        ]);
         throw new FliskError(`Unknown backend framework "${frameworkId}". Supported frameworks: ${supportedIds}.`, [
             ...(closest ? [`Did you mean "${closest}"?`] : []),
             `Use one of: ${supportedIds}`,
@@ -132,6 +191,15 @@ export function resolveBackendFramework(resourceType, frameworkId, language) {
     }
     if (resourceType !== "backend" || frameworkId === undefined)
         return undefined;
+    // An alias names its language backend, so there is no framework provider to return: the caller
+    // scaffolds that language, exactly as `--language <id>` does (#548).
+    const aliasLanguage = backendFrameworkAliasLanguage(frameworkId);
+    if (aliasLanguage) {
+        if (language && language.id !== aliasLanguage) {
+            throw new FliskError(`--framework ${frameworkId.trim().toLowerCase()} runs on ${aliasLanguage}, not ${language.id}.`, [`Use --language ${aliasLanguage}, or leave --language out.`]);
+        }
+        return undefined;
+    }
     if (language?.createFiles) {
         throw new FliskError(`--framework cannot be combined with --language ${language.id}.`, [
             `The ${language.id} provider owns its runtime and framework`,

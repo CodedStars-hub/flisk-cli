@@ -23,8 +23,14 @@ import {
   rangedPlan,
   writeRangedServiceManifests,
 } from "../../../test-support/index.js";
-import { executeImport, runImport } from "../run.js";
-import { customNetworkNames, formatCoverageBlock, importCoverageSummary } from "../summary.js";
+import { executeImport, qualifyImportLine, runImport } from "../run.js";
+import {
+  customNetworkNames,
+  envInterpolationFindings,
+  formatCoverageBlock,
+  importCoverageSummary,
+  missingComposeIncludeTargets,
+} from "../summary.js";
 
 const COVERAGE_LINK =
   "https://github.com/flisk-sh/flisk-cli/blob/main/docs/project/ADOPTER-COVERAGE.md";
@@ -342,6 +348,19 @@ describe("import coverage summary (#3108)", () => {
     expect(coverage).toEqual({ dropped: [], approximated: [], byDesign: [] });
   });
 
+  it("reads the skip and scan-note headers with trailing whitespace or CRLF line ends", () => {
+    const plan = [
+      "Scan notes:  ",
+      '  docker-compose.yml [compose]: service "a" container_name "a" is dropped: scan note',
+      "Skipped / not fully imported: \t",
+      '  docker-compose.yml [compose]: service "b" container_name "b" is dropped: skip line',
+      "Scan notes:",
+      '  docker-compose.yml [compose]: service "c" container_name "c" is dropped: scan note',
+    ].join("\r\n");
+    const labels = importCoverageSummary(plan, {}).dropped.map((finding) => finding.label);
+    expect(labels).toEqual(['service "b" container_name "b" is dropped: skip line']);
+  });
+
   it("reads custom networks from list and map forms, ignoring the default network", () => {
     const compose = [
       "services:",
@@ -383,11 +402,18 @@ describe("runImport prints the summary", () => {
     }
   };
 
+  const qualifiedOutput = (output: string, dir: string) =>
+    output
+      .split("\n")
+      .map((line) => qualifyImportLine(line, path.resolve(dir)))
+      .join("\n");
+
   it("passes the importer's output through and appends the summary block", async () => {
     await withComposeDir("docker-compose.yaml", LYCHEE_COMPOSE, async (dir) => {
       const { code, teed, logged } = await runThroughImport(dir, LYCHEE_PLAN);
       expect(code).toBe(0);
-      expect(teed).toBe(LYCHEE_PLAN);
+      // The importer prints paths relative to the folder it wrote into; they come out qualified with it (#538).
+      expect(teed).toBe(qualifiedOutput(LYCHEE_PLAN, dir));
       expect(logged).toContain("Some Compose features did not translate exactly:");
       expect(logged).toContain("docs/project/ADOPTER-COVERAGE.md#cov-container-name");
       expect(logged).toContain("docs/project/ADOPTER-COVERAGE.md#cov-networks");
@@ -400,7 +426,7 @@ describe("runImport prints the summary", () => {
       const clean = "Plan\n  wrote services/x/api/service.json\nWrote 1 service.json file(s).\n";
       const { code, teed, logged } = await runThroughImport(dir, clean);
       expect(code).toBe(0);
-      expect(teed).toBe(clean);
+      expect(teed).toBe(qualifiedOutput(clean, dir));
       expect(logged).toBe("");
     });
   });
@@ -762,6 +788,199 @@ describe("import coverage summary reports env interpolation defaults and bare $V
   });
 });
 
+describe("import coverage summary reports unresolved placeholders outside environment (#589)", () => {
+  it("reports ${VAR}, ${VAR:-default} and bare $VAR in image and other fields, not preserved fields", () => {
+    const compose = [
+      "services:",
+      "  api:",
+      "    image: nginx:${TAG:-latest}",
+      "    hostname: ${HOSTNAME_VALUE}",
+      '    command: ["sh", "-c", "echo $GREETING"]',
+      "    environment:",
+      "      DB: ${DB_HOST}",
+      "      MODE: ${MODE:-prod}",
+      "    ports:",
+      '      - "${API_PORT:-8080}:80"',
+      "    volumes:",
+      '      - "${DATA_DIR:-./data}:/data"',
+      "    build:",
+      "      context: ${BUILD_CONTEXT:-.}",
+      "      args:",
+      "        NODE_VERSION: ${NODE_VERSION:-22}",
+      "  worker:",
+      "    image: nginx:1.27",
+      '    command: ["sh", "-c", "echo $$HOME and $${NOT_A_PLACEHOLDER}"]',
+      "    extra_hosts:",
+      '      - "host.docker.internal:${HOST_IP:-host-gateway}"',
+    ].join("\n");
+    const plan = [
+      "Read only: docker-compose.yml. Lines below are what flisk-import would write:",
+      "  api  (service)",
+      "    image:     nginx:${TAG:-latest}",
+      "",
+    ].join("\n");
+    const coverage = importCoverageSummary(plan, {
+      dir: ".",
+      readFile: () => compose,
+    });
+    const labels = coverage.dropped
+      .filter((finding) => finding.anchor === "cov-env-interpolation")
+      .map((finding) => finding.label);
+    expect(labels).toContain(
+      "image in api uses ${TAG:-latest}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "hostname in api uses ${HOSTNAME_VALUE}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "command in api uses $GREETING, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "build.context in api uses ${BUILD_CONTEXT:-.}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "env interpolation default for MODE in api is not carried over; MODE reads from .env without a fallback (optional/with-default)",
+    );
+    // Placeholders Flisk preserves for runtime resolution, plain environment
+    // references and $$ escapes are not unresolved placeholders.
+    for (const preserved of [
+      "DB_HOST",
+      "API_PORT",
+      "DATA_DIR",
+      "NODE_VERSION",
+      "HOST_IP",
+      "NOT_A_PLACEHOLDER",
+      "$HOME",
+      "worker",
+    ]) {
+      expect(labels.join("\n")).not.toContain(preserved);
+    }
+    expect(formatCoverageBlock(coverage)).toContain("image in api uses ${TAG:-latest}");
+    expect(formatCoverageBlock(coverage)).toContain("#cov-env-interpolation");
+  });
+
+  it("reports the same unresolved image warning for inline and block service layouts", () => {
+    const findings = (compose: string) =>
+      envInterpolationFindings(".", ["docker-compose.yml"], () => compose);
+    const inline = ["services:", "  web: {image: nginx:$TAG}"].join("\n");
+    const block = ["services:", "  web:", "    image: nginx:$TAG"].join("\n");
+    expect(findings(inline)).toEqual(findings(block));
+    expect(findings(inline)).toEqual({
+      dropped: [
+        {
+          label:
+            "image in web uses $TAG, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+          anchor: "cov-env-interpolation",
+        },
+      ],
+      approximated: [],
+    });
+  });
+
+  it("reads an explicit `? key` in an inline mapping as the key itself", () => {
+    const labels = (compose: string) =>
+      envInterpolationFindings(".", ["docker-compose.yml"], () => compose).dropped.map(
+        (finding) => finding.label,
+      );
+    const plain = labels("services:\n  web: {image: nginx:$TAG}");
+    expect(plain).toHaveLength(1);
+    expect(labels("services:\n  web: {? image: nginx:$TAG}")).toEqual(plain);
+    expect(labels("services:\n  web: {?   image: nginx:$TAG}")).toEqual(plain);
+  });
+
+  it("scans inline service mappings like block form, keeping the same exclusions", () => {
+    const compose = [
+      "services:",
+      '  api: {image: "nginx:${TAG:-latest}", hostname: "${HOSTNAME_VALUE}", command: ["sh", "-c", "echo $GREETING and $$HOME"], environment: {DB: "${DB_HOST}", MODE: "${MODE:-prod}", PLAIN: "$PLAIN_ENV"}, ports: ["${API_PORT:-8080}:80"], volumes: ["${DATA_DIR:-./data}:/data"], extra_hosts: ["host.docker.internal:${HOST_IP:-host-gateway}"], build: {context: "${BUILD_CONTEXT:-.}", args: {NODE_VERSION: "${NODE_VERSION:-22}"}}}',
+      '  worker: {image: "nginx:1.27", command: "echo $$HOME and $${NOT_A_PLACEHOLDER}", ports: ["${WORKER_PORT:-8081}:80"]}',
+    ].join("\n");
+    const findings = envInterpolationFindings(".", ["docker-compose.yml"], () => compose);
+    const labels = findings.dropped.map((finding) => finding.label);
+    expect(labels).toContain(
+      "image in api uses ${TAG:-latest}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "hostname in api uses ${HOSTNAME_VALUE}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "command in api uses $GREETING, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "build.context in api uses ${BUILD_CONTEXT:-.}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    );
+    expect(labels).toContain(
+      "env interpolation default for MODE in api is not carried over; MODE reads from .env without a fallback (optional/with-default)",
+    );
+    expect(findings.approximated.map((finding) => finding.label)).toContain(
+      "env in api reads bare $PLAIN_ENV from the project .env; add PLAIN_ENV there",
+    );
+    // Preserved fields, plain environment references, $$ escapes and the
+    // placeholder-free inline worker report nothing.
+    for (const preserved of [
+      "DB_HOST",
+      "API_PORT",
+      "DATA_DIR",
+      "HOST_IP",
+      "NODE_VERSION",
+      "NOT_A_PLACEHOLDER",
+      "$HOME",
+      "WORKER_PORT",
+      "worker",
+    ]) {
+      expect(labels.join("\n")).not.toContain(preserved);
+    }
+  });
+
+  it("scans inline build maps, a flow services map and a wrapped inline service", () => {
+    const findings = (compose: string) =>
+      envInterpolationFindings(".", ["docker-compose.yml"], () => compose);
+    const labels = (compose: string) => findings(compose).dropped.map((finding) => finding.label);
+    const inlineBuild = [
+      "services:",
+      "  api:",
+      '    build: {context: "${BUILD_CONTEXT:-.}", args: {NODE_VERSION: "${NODE_VERSION:-22}"}}',
+    ].join("\n");
+    expect(labels(inlineBuild)).toEqual([
+      "build.context in api uses ${BUILD_CONTEXT:-.}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    ]);
+    expect(labels("services: {web: {image: nginx:$TAG}}")).toEqual([
+      "image in web uses $TAG, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    ]);
+    const wrapped = [
+      "services:",
+      "  web: {image: nginx:$TAG,",
+      '    hostname: "${HOSTNAME_VALUE}"}',
+    ].join("\n");
+    expect(labels(wrapped)).toEqual([
+      "image in web uses $TAG, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+      "hostname in web uses ${HOSTNAME_VALUE}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value",
+    ]);
+  });
+
+  it("leaves an import without placeholders unchanged", () => {
+    const compose = [
+      "services:",
+      "  api:",
+      "    image: nginx:1.27",
+      "    environment:",
+      "      DB: db",
+      "    ports:",
+      '      - "8080:80"',
+    ].join("\n");
+    const plan = [
+      "Read only: docker-compose.yml. Lines below are what flisk-import would write:",
+      "  api  (service)",
+      "    image:     nginx:1.27",
+      "",
+    ].join("\n");
+    const coverage = importCoverageSummary(plan, {
+      dir: ".",
+      readFile: () => compose,
+    });
+    expect(coverage).toEqual({ dropped: [], approximated: [], byDesign: [] });
+  });
+});
+
 describe("import coverage summary reports service secrets and configs (#590)", () => {
   it("names each secret and config a service references as dropped, with the replacement", () => {
     const compose = [
@@ -800,6 +1019,19 @@ describe("import coverage summary reports service secrets and configs (#590)", (
       coverage.dropped.every((finding) => finding.anchor === "cov-service-secrets-configs"),
     ).toBe(true);
     expect(formatCoverageBlock(coverage)).toContain("cov-service-secrets-configs");
+  });
+
+  it("prefers compose.yaml over docker-compose.yml when checking include targets (#599)", () => {
+    const files: Record<string, string> = {
+      [path.join("/proj", "compose.yaml")]: "include:\n  - from-compose.yaml\n",
+      [path.join("/proj", "docker-compose.yml")]: "include:\n  - from-docker-compose.yml\n",
+    };
+    const missing = missingComposeIncludeTargets(
+      "/proj",
+      (p) => p in files,
+      (p) => files[p] ?? null,
+    );
+    expect(missing).toEqual(["from-compose.yaml"]);
   });
 
   it("reports dropped extra_hosts, init, and stop_grace_period keys (#637)", () => {

@@ -46,7 +46,7 @@ createServer(async (req, res) => {
     }
     send(res, 404, { error: "not found" });
   } catch (e) {
-    console.error(`request failed: ${e.message}`);
+    console.error(`request failed: ${String(e.message).replaceAll(/[\r\n]+/g, " ")}`);
     send(res, 503, { error: e.message });
   }
 }).listen(Number(process.env.PORT), "127.0.0.1", () => console.log(`api on ${process.env.PORT}`));

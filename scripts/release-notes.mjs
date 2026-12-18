@@ -149,7 +149,7 @@ export async function run({
 			log(`::warning::Could not list tags for ${repo}: HTTP ${res.status}`);
 		}
 	} catch (error) {
-		log(`::warning::Could not list tags for ${repo}: ${error.message}`);
+		log(`::warning::Could not list tags for ${repo}: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
 	}
 	let generatedBody = "";
 	try {
@@ -167,7 +167,7 @@ export async function run({
 			log(`::warning::generate-notes for v${version} on ${repo}: HTTP ${res.status}`);
 		}
 	} catch (error) {
-		log(`::warning::generate-notes for v${version} on ${repo}: ${error.message}`);
+		log(`::warning::generate-notes for v${version} on ${repo}: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
 	}
 	out.write(releaseBody({ version, repo, previous, generatedBody }));
 }

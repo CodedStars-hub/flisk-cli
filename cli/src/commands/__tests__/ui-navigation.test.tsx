@@ -735,7 +735,9 @@ it("covers files and config tabs, filter/mouse/tooltip toggles, and error recove
 
     await send("\r");
     expect(cleanOutput()).toContain("Service: api");
-    expect(cleanOutput()).toMatch(/(?:▶|\[\+\]) api/);
+    expect(cleanOutput()).toMatch(/(?:▼|\[-\]) api/);
+    expect(cleanOutput()).toContain("Dockerfile");
+    expect(cleanOutput()).toContain("(128 B)");
 
     await send("\r");
     expect(cleanOutput()).toContain("Selected file: Dockerfile (docker)");
@@ -849,6 +851,174 @@ it("handles URL open/copy actions, mouse selection, Shift+Tab, and createHelpHin
 
     await send("\x1b[Z");
     expect(cleanOutput()).toContain("Select a service to view configuration");
+  } finally {
+    app.unmount();
+    io.stdin.destroy();
+    io.stdout.destroy();
+    io.stderr.destroy();
+    vi.restoreAllMocks();
+  }
+});
+
+it("clears a confirmed search filter on Esc without leaving a stale Search banner", async () => {
+  const services = [
+    {
+      name: "api",
+      path: "/tmp/test/core/api",
+      configPath: "/tmp/test/core/api/service.json",
+      stack: "core",
+      type: "backend" as const,
+      config: { name: "api", appType: "backend" as const, port: 8080, enabled: true },
+    },
+    {
+      name: "worker",
+      path: "/tmp/test/core/worker",
+      configPath: "/tmp/test/core/worker/service.json",
+      stack: "core",
+      type: "worker" as const,
+      config: { name: "worker", appType: "worker" as const, enabled: true },
+    },
+  ];
+  discoverResourcesMock.mockReset().mockReturnValue(services);
+
+  const io = streams();
+  io.stdout.columns = 120;
+  io.stdout.rows = 30;
+  const app = render(<TUIApp animated={false} />, {
+    stdin: io.stdin,
+    stdout: io.stdout,
+    stderr: io.stderr,
+    interactive: true,
+    exitOnCtrlC: false,
+    patchConsole: false,
+  });
+  const cleanOutput = () => io.output().replace(ANSI_SGR, "");
+  const sendAndCapture = async (key: string) => {
+    const start = cleanOutput().length;
+    io.stdin.write(key);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await app.waitUntilRenderFlush();
+    return cleanOutput().slice(start);
+  };
+
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await app.waitUntilRenderFlush();
+
+    // Switch to FILES via Shift+Tab twice so no stack is selected on OVERVIEW.
+    await sendAndCapture("\x1b[Z");
+    await sendAndCapture("\x1b[Z");
+    await sendAndCapture("/");
+    await sendAndCapture("z");
+    await sendAndCapture("z");
+    await sendAndCapture("z");
+
+    const afterEnter = await sendAndCapture("\r");
+    expect(afterEnter).toContain('No resources match "zzz". Press Esc to clear.');
+    expect(afterEnter).not.toContain("Search: ");
+    expect(afterEnter).toContain("Select service to view files");
+
+    const afterEsc = await sendAndCapture("\x1b");
+    expect(afterEsc).not.toContain('No resources match "zzz"');
+    expect(afterEsc).not.toContain("Press q to quit");
+    expect(afterEsc).toContain("core/api");
+    expect(afterEsc).toContain("core/worker");
+
+    // Pressing Esc again with no active search or selection now shows the quit hint.
+    const afterSecondEsc = await sendAndCapture("\x1b");
+    expect(afterSecondEsc).toContain("Press q to quit");
+
+    // Canceling search directly with Esc also leaves no stale Search banner.
+    await sendAndCapture("/");
+    await sendAndCapture("a");
+    const afterCancel = await sendAndCapture("\x1b");
+    expect(afterCancel).not.toContain("Search: ");
+    expect(afterCancel).toContain("Select service to view files");
+  } finally {
+    app.unmount();
+    io.stdin.destroy();
+    io.stdout.destroy();
+    io.stderr.destroy();
+    vi.restoreAllMocks();
+  }
+});
+
+it("steps back out of drilled-in config before clearing search and hides search status on config detail", async () => {
+  const services = [
+    {
+      name: "api",
+      path: "/tmp/test/core/api",
+      configPath: "/tmp/test/core/api/service.json",
+      stack: "core",
+      type: "backend" as const,
+      config: { name: "api", appType: "backend" as const, port: 8080, enabled: true },
+    },
+    {
+      name: "worker",
+      path: "/tmp/test/core/worker",
+      configPath: "/tmp/test/core/worker/service.json",
+      stack: "core",
+      type: "worker" as const,
+      config: { name: "worker", appType: "worker" as const, enabled: true },
+    },
+  ];
+  discoverResourcesMock.mockReset().mockReturnValue(services);
+
+  const io = streams();
+  io.stdout.columns = 120;
+  io.stdout.rows = 30;
+  const app = render(<TUIApp animated={false} />, {
+    stdin: io.stdin,
+    stdout: io.stdout,
+    stderr: io.stderr,
+    interactive: true,
+    exitOnCtrlC: false,
+    patchConsole: false,
+  });
+  const cleanOutput = () => io.output().replace(ANSI_SGR, "");
+  const sendAndCapture = async (key: string) => {
+    const start = cleanOutput().length;
+    io.stdin.write(key);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await app.waitUntilRenderFlush();
+    return cleanOutput().slice(start);
+  };
+
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await app.waitUntilRenderFlush();
+
+    // Switch to CONFIG via Shift+Tab so no stack is selected on OVERVIEW.
+    await sendAndCapture("\x1b[Z");
+    await sendAndCapture("/");
+    await sendAndCapture("a");
+    await sendAndCapture("p");
+    await sendAndCapture("i");
+    await sendAndCapture("\r");
+
+    // Drill into api's configuration view while searchQuery is "api".
+    const afterOpenConfig = await sendAndCapture("\r");
+    expect(afterOpenConfig).toContain("/tmp/test/core/api/service.json");
+
+    // First Esc leaves the drilled-in config view back to the filtered service list.
+    const afterFirstEsc = await sendAndCapture("\x1b");
+    expect(afterFirstEsc).toContain("Select a service to view configuration");
+    expect(afterFirstEsc).toContain("core/api [core]");
+    expect(afterFirstEsc).not.toContain("core/worker [core]");
+
+    // Second Esc clears the search filter and restores all services.
+    const afterSecondEsc = await sendAndCapture("\x1b");
+    expect(afterSecondEsc).toContain("core/api [core]");
+    expect(afterSecondEsc).toContain("core/worker [core]");
+
+    // Opening config detail and typing a non-matching search does not show search match errors over the JSON viewer.
+    await sendAndCapture("\r");
+    await sendAndCapture("/");
+    await sendAndCapture("z");
+    await sendAndCapture("z");
+    const afterDetailSearch = await sendAndCapture("\r");
+    expect(afterDetailSearch).toContain("/tmp/test/core/api/service.json");
+    expect(afterDetailSearch).not.toContain('No resources match "zz"');
   } finally {
     app.unmount();
     io.stdin.destroy();

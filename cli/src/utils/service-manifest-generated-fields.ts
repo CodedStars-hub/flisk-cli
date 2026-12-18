@@ -10,7 +10,7 @@ import { hasLineBreakOrControl } from "./service-manifest-shared.js";
  * A frontend's `basePath`, as in the schema (runtime/engine/schemas/service-schema.json). `flisk resource --base-path` checks
  * the same pattern, so a resource it creates is never reported invalid by `flisk config verify`.
  */
-export const BASE_PATH_PATTERN = /^\/[a-z0-9/-]*$/;
+export const BASE_PATH_PATTERN = /^\/[A-Za-z0-9._~/-]*$/;
 
 /**
  * String fields written into the generated Docker Compose, Traefik and NATS config as they are. A newline or YAML syntax in one of
@@ -37,12 +37,12 @@ const GENERATED_STRING_FIELDS: ReadonlyArray<{
   },
   {
     path: ["traefik", "pathPrefix"],
-    pattern: /^\/[a-z0-9/-]*$/,
+    pattern: /^\/[A-Za-z0-9._~/-]*$/,
     expected: "a path such as /api/v1/shop-management",
   },
   {
     path: ["traefik", "healthCheck"],
-    pattern: /^\/[a-z0-9/-]*$/,
+    pattern: /^\/[A-Za-z0-9._~/-]*$/,
     expected: "a path such as /health",
   },
   {

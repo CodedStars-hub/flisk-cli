@@ -13,3 +13,22 @@ export declare function withinFailureGrace(result: ReadinessResult, failingSince
 export declare function trackFailingSince(failingSince: Map<string, number>, failures: ReadinessResult["failures"], now: number): void;
 /** FLISK_UP_FAILURE_GRACE_MS when it is a finite, non-negative number; otherwise the default. */
 export declare function failureGraceFromEnv(value: string | undefined): number;
+/** How long `flisk up` waits for readiness without progress: 15 minutes. */
+export declare const DEFAULT_READY_TIMEOUT_MS = 900000;
+/**
+ * FLISK_UP_READY_TIMEOUT_MS when it is a finite, positive number of milliseconds; otherwise the default. `15m` would
+ * otherwise be NaN (a wait that never ends) and an empty value 0 (a timeout on the first poll).
+ */
+export declare function readyTimeoutFromEnv(value: string | undefined): number;
+/**
+ * FLISK_UP_READY_TIMEOUT_MS when it is set to a finite, positive number of milliseconds; otherwise undefined.
+ * The local-process runtime has its own 60s default, so it must only take the variable when it is actually set:
+ * the 15-minute container default above would silently replace that 60s.
+ */
+export declare function configuredReadyTimeoutFromEnv(value: string | undefined): number | undefined;
+/**
+ * The local-process readiness timeout: an explicit `--wait-timeout` (already in milliseconds) wins over
+ * FLISK_UP_READY_TIMEOUT_MS, as on the container path. Undefined when neither is given, so the native
+ * supervisor keeps its 60s default.
+ */
+export declare function nativeReadyTimeoutMs(waitTimeoutMs: number | undefined, envValue: string | undefined): number | undefined;

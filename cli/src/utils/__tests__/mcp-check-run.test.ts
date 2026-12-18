@@ -141,4 +141,119 @@ describe("runChecks", () => {
     expect(byName(report, "tools/call echo")?.didPass).toBe(false);
     expect(report.failures).toBe(1);
   });
+
+  // A tool that takes a required address gets `https://example.com`; a server may still reject it.
+  const SITE_TOOL = {
+    name: "check_site",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: { url: { type: "string", format: "uri" } },
+      required: ["url"],
+    },
+  };
+
+  function siteServer(callAnswer: RpcResponse): Script {
+    return healthy({
+      "tools/list": ok({ tools: [SITE_TOOL] }),
+      "tools/list (json-only)": ok({ tools: [SITE_TOOL] }),
+      "tools/call": callAnswer,
+    });
+  }
+
+  it("names a rejected generated sample instead of failing the server", async () => {
+    const report = await runChecks(
+      fake(
+        siteServer(
+          ok({
+            isError: true,
+            content: [
+              { type: "text", text: "https://example.com is not a web address this tool accepts" },
+            ],
+          }),
+        ),
+      ),
+      TARGET,
+      { icon: false, call: true },
+    );
+    const call = byName(report, "tools/call check_site");
+    expect(call?.isSkipped).toBe(true);
+    expect(call?.detail).toContain("needs arguments");
+    expect(call?.detail).toContain("https://example.com");
+    expect(call?.detail).toContain("is not a web address this tool accepts");
+    expect(report.didPass).toBe(true);
+    expect(report.failures).toBe(0);
+  });
+
+  it.each([
+    [
+      "https://example.com is not a web address. Pass a domain or page address such as example.com or https://example.com/docs.",
+      true,
+    ],
+    ["Invalid URL: https://example.com", true],
+    ["missing required argument: url", true],
+    ["Authentication required to fetch URL https://example.com", false],
+    ["expected 1 row while reading https://example.com", false],
+  ])("treats %j as a rejected sample: %s", async (text, rejected) => {
+    const report = await runChecks(
+      fake(siteServer(ok({ isError: true, content: [{ type: "text", text }] }))),
+      TARGET,
+      { icon: false, call: true },
+    );
+    expect(Boolean(byName(report, "tools/call check_site")?.isSkipped)).toBe(rejected);
+    expect(report.didPass).toBe(rejected);
+  });
+
+  it("keeps an isError execution failure visible when the sample was valid", async () => {
+    const report = await runChecks(
+      fake(
+        siteServer(
+          ok({ isError: true, content: [{ type: "text", text: "database unavailable" }] }),
+        ),
+      ),
+      TARGET,
+      { icon: false, call: true },
+    );
+    const call = byName(report, "tools/call check_site");
+    expect(call?.isSkipped).toBeFalsy();
+    expect(call?.didPass).toBe(false);
+    expect(report.didPass).toBe(false);
+    expect(report.failures).toBe(1);
+  });
+
+  it("skips a tool that refuses the sample with invalid params", async () => {
+    const report = await runChecks(
+      fake(siteServer(rpcError(-32602, "url: must be a reachable address"))),
+      TARGET,
+      { icon: false, call: true },
+    );
+    const call = byName(report, "tools/call check_site");
+    expect(call?.isSkipped).toBe(true);
+    expect(call?.detail).toContain("must be a reachable address");
+    expect(report.didPass).toBe(true);
+  });
+
+  it("still fails a non-parameter error from a tool that takes required arguments", async () => {
+    const report = await runChecks(fake(siteServer(rpcError(-32603, "internal error"))), TARGET, {
+      icon: false,
+      call: true,
+    });
+    expect(byName(report, "tools/call check_site")?.didPass).toBe(false);
+    expect(report.failures).toBe(1);
+  });
+
+  it.each([
+    "connect ECONNREFUSED: connection refused",
+    "database error: expected 1 row, got 0",
+    "authentication required by upstream",
+    "invalid database credentials",
+  ])("keeps a server failure visible: %s", async (text) => {
+    const report = await runChecks(
+      fake(siteServer(ok({ isError: true, content: [{ type: "text", text }] }))),
+      TARGET,
+      { icon: false, call: true },
+    );
+    expect(byName(report, "tools/call check_site")?.didPass).toBe(false);
+    expect(byName(report, "tools/call check_site")?.isSkipped).toBeUndefined();
+  });
 });

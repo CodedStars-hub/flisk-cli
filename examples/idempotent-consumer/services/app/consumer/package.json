@@ -1,6 +1,8 @@
 {
   "name": "idempotent-consumer",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "type": "module",
   "scripts": {
     "start": "bun run src/consumer.ts",

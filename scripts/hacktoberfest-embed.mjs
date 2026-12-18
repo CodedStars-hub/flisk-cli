@@ -110,7 +110,7 @@ export function main(
     embedIssues({ repo, runner, log });
     return 0;
   } catch (err) {
-    error(err.message ?? String(err));
+    error(String(err.message ?? err).replaceAll(/[\r\n]+/g, " "));
     return 1;
   }
 }

@@ -4,10 +4,43 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createTempProject, runFlisk, validProjectJson } from "../../test-support/index.js";
+import {
+  createTempProject,
+  parseEnvelope,
+  runFlisk,
+  validProjectJson,
+} from "../../test-support/index.js";
 import { MASTER_CONFIG_FILES } from "../../utils/constants.js";
 
 const CLI_SPAWN_TIMEOUT_MS = 30_000;
+
+it(
+  "refreshes an existing local project without generating container configuration",
+  () => {
+    const cwd = createTempProject({
+      projectJson: validProjectJson({
+        name: "local-refresh",
+        discoveryPaths: ["services/*/*"],
+      }),
+      resources: {
+        "main/api": { appType: "backend", command: "node server.js", port: 3000 },
+      },
+    });
+    const text = runFlisk(["project"], { cwd });
+    expect(text.status, text.stderr).toBe(0);
+    expect(text.stdout).toContain("Run flisk up to start local processes.");
+    expect(text.stdout + text.stderr).not.toMatch(/To start Tilt|Premium resources unlocked/);
+    expect(fs.existsSync(path.join(cwd, ".flisk", ".flisk-out"))).toBe(false);
+    expect(fs.existsSync(path.join(cwd, ".env"))).toBe(true);
+
+    const json = runFlisk(["project", "--json"], { cwd });
+    expect(json.status, json.stderr).toBe(0);
+    expect(parseEnvelope(json.stdout).data.generatedFiles).toEqual([]);
+    const check = runFlisk(["project", "--check"], { cwd });
+    expect(check.status, check.stdout + check.stderr).toBe(0);
+  },
+  CLI_SPAWN_TIMEOUT_MS,
+);
 
 describe("flisk project --check in an empty folder", () => {
   it(

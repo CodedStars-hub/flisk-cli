@@ -246,6 +246,7 @@ describe("flisk mcp check (in-process)", () => {
     const run = await runCheck(["https://mcp.example.com/mcp"]);
 
     expect(checker.runMcpCheck).toHaveBeenCalledWith("https://mcp.example.com/mcp", {
+      timeoutMs: 10_000,
       call: false,
       icon: true,
       userAgent: "flisk-mcp-check/9.9.9 (+https://flisk.sh)",
@@ -276,6 +277,30 @@ describe("flisk mcp check (in-process)", () => {
     expect(run.stdout).toContain("1 of 2 checks passed, 1 failed");
     expect(process.exitCode).toBe(1);
   });
+
+  it("--timeout sets the limit for each request, in seconds (#888)", async () => {
+    checker.runMcpCheck.mockImplementation(async (url) => passingReport(url));
+
+    await runCheck(["https://mcp.example.com/mcp", "--timeout", "2"]);
+
+    expect(checker.runMcpCheck).toHaveBeenCalledWith(
+      "https://mcp.example.com/mcp",
+      expect.objectContaining({ timeoutMs: 2_000 }),
+    );
+  });
+
+  it.each(["0", "-1", "1.5", "601", "soon", ""])(
+    "refuses --timeout %j with exit code 2 and sends nothing",
+    async (value) => {
+      const run = await runCheck(["https://mcp.example.com/mcp", "--timeout", value]);
+
+      expect(run.status).toBe(2);
+      expect(run.stderr.replace(ANSI, "")).toContain(
+        "--timeout must be a whole number of seconds from 1 to 600",
+      );
+      expect(checker.runMcpCheck).not.toHaveBeenCalled();
+    },
+  );
 
   it("prints the error and exits 2 when the target is refused", async () => {
     const run = await runCheck(["http://mcp.example.com/mcp"]);

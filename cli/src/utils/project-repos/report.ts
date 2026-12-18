@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { readProjectConfig } from "../../generator/template-engine.js";
 import type { CheckResult, RepoConfig } from "../../types/index.js";
 import { defaultGitRunner, type GitRunner } from "./clone.js";
-import { validateRepoList } from "./validate.js";
+import { redactRepoUrl, validateRepoList } from "./validate.js";
 
 /**
  * Doctor check for configured service repositories. Read-only: never modifies repository state.
@@ -57,7 +57,7 @@ export async function checkProjectRepos(
   for (const repo of repoList) {
     const targetPath = resolve(projectRoot, repo.dir);
     if (!existsSync(targetPath)) {
-      missing.push(`${repo.url} at ${repo.dir}`);
+      missing.push(`${redactRepoUrl(repo.url)} at ${repo.dir}`);
       continue;
     }
 

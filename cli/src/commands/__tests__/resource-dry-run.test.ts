@@ -44,6 +44,51 @@ function runResourceCommand(root: string, args: string[], dryRun = true) {
 }
 
 describe("resource scaffolding preview", () => {
+  it("accepts an in-project folder that starts with two dots", () => {
+    const root = createTempProject();
+    runResourceCommand(root, ["--path", "..foo/sample"], false);
+    expect(snapshot(root)).toHaveProperty(["..foo/sample/service.json"]);
+  });
+
+  it.each(["../sample", "a/../../sample"])("rejects a path outside the project: %s", (path) => {
+    const root = createTempProject();
+    const result = runFlisk(["resource", "sample", "--path", path, "--yes", "--json"], {
+      cwd: root,
+    });
+    expect(result.status).toBe(1);
+    expect(parseEnvelope(result.stdout).errors[0]?.code).toBe("INVALID_PATH");
+  });
+
+  it.each(["react", "vue"])("uses the engine image for a %s Vite scaffold", (framework) => {
+    const root = createTempProject();
+    const args = ["--type", "frontend", "--framework", framework];
+    const preview = runResourceCommand(root, args);
+    expect(preview.files.map(({ path }: { path: string }) => path)).not.toContain(
+      "services/shop/sample/Dockerfile",
+    );
+
+    const resource = runResourceCommand(root, args, false);
+    const files = snapshot(root);
+    expect(files).not.toHaveProperty([`${resource.path}/Dockerfile`]);
+    const manifest = JSON.parse(readFileSync(join(root, resource.path, "service.json"), "utf8"));
+    expect(manifest).not.toHaveProperty("build");
+  });
+
+  it.each([
+    ["backend", []],
+    ["worker", ["--type", "worker"]],
+    ["Next frontend", ["--type", "frontend", "--framework", "next"]],
+  ] as const)("gives the %s Dockerfile an existing CMD script", (_type, args) => {
+    const root = createTempProject();
+    const resource = runResourceCommand(root, [...args], false);
+    const dir = join(root, resource.path);
+    const dockerfile = readFileSync(join(dir, "Dockerfile"), "utf8");
+    const script = dockerfile.match(/^CMD \["bun", "run", "([^"]+)"\]/m)?.[1];
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    expect(script).toBeDefined();
+    expect(pkg.scripts[script ?? ""]).toEqual(expect.any(String));
+  });
+
   it.each([
     ["backend", []],
     ["Express backend", ["--framework", "express"]],

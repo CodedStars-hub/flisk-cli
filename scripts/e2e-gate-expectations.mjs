@@ -67,7 +67,7 @@ if (
 	try {
 		main(process.argv.slice(2));
 	} catch (error) {
-		console.error(`e2e-gate-expectations: ${error.message}`);
+		console.error(`e2e-gate-expectations: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
 		process.exit(1);
 	}
 }

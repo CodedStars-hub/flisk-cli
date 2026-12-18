@@ -25,9 +25,10 @@
 // the real implementations transparently. See
 // flisk-extension-dist/src/index.ts for the server-side enforcement and
 // flisk-extension-dist/src/project-limit.ts for the project-limit logic.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { getCheckoutId } from "../utils/checkout-id.js";
 import { FliskError } from "../utils/errors.js";
 import { extractTarball } from "../utils/tar.js";
@@ -75,12 +76,172 @@ function getLicenseKey() {
 function getEndpoint() {
     return process.env.FLISK_PREMIUM_ENDPOINT?.trim() || DEFAULT_ENDPOINT;
 }
-function cacheTarballPath(key) {
-    // Cache is per-key (not shared across different keys on the same
-    // machine) so switching license keys doesn't serve a stale bundle
-    // fetched under a different plan.
+const PRIVATE_DIR_MODE = 0o700;
+const PRIVATE_FILE_MODE = 0o600;
+/**
+ * Cache directory for a license key: `~/.flisk/cache/premium-<hash>`.
+ *
+ * Cache is per-key (not shared across different keys on the same machine)
+ * so switching license keys doesn't serve a stale bundle fetched under a
+ * different plan. The directory name is the first 12 hex characters of the
+ * key's SHA-256, never any part of the key itself: the key is a credential,
+ * and the old `premium-<key>` name leaked it into `ls`, backups, screen
+ * shares and shell history (#979).
+ */
+export function premiumCacheDir(key) {
+    const digest = createHash("sha256").update(key).digest("hex").slice(0, 12);
+    return join(homedir(), ".flisk", "cache", `premium-${digest}`);
+}
+// The pre-#979 directory name, which embedded the (sanitised) key. Only
+// used to find and migrate or remove caches written by older versions.
+function legacyPremiumCacheDir(key) {
     const safeName = key.replace(/[^a-zA-Z0-9_-]/g, "_");
-    return join(homedir(), ".flisk", "cache", `premium-${safeName}`, "premium.tar.gz");
+    return join(homedir(), ".flisk", "cache", `premium-${safeName}`);
+}
+function cacheTarballPath(key) {
+    return join(premiumCacheDir(key), "premium.tar.gz");
+}
+// Best-effort chmod: on Windows the POSIX mode bits largely do not apply,
+// and a cache that cannot be tightened is still better than no cache.
+function tryChmod(path, mode) {
+    try {
+        chmodSync(path, mode);
+    }
+    catch {
+        // Ignore: see above.
+    }
+}
+// Creates dir (a premium cache dir or a directory inside one) and tightens
+// every level from ~/.flisk down to it to 0700, including levels an older
+// version created world-readable. mkdir's mode only applies to directories
+// it creates, and umask can still strip bits, so chmod each level.
+function ensurePrivateCacheDir(dir) {
+    mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
+    const home = homedir();
+    let current = home;
+    for (const part of relative(home, dir).split(sep).filter(Boolean)) {
+        current = join(current, part);
+        tryChmod(current, PRIVATE_DIR_MODE);
+    }
+}
+// Writes a cache file 0600. writeFileSync's mode only applies when the file
+// is created, so chmod afterwards to tighten a pre-existing file too.
+function writePrivateCacheFile(path, data) {
+    ensurePrivateCacheDir(dirname(path));
+    writeFileSync(path, data, { mode: PRIVATE_FILE_MODE });
+    tryChmod(path, PRIVATE_FILE_MODE);
+}
+// Tightens a whole cache tree (the migrated legacy dir, or the extracted
+// bundle, whose files arrive with the tarball's 0644/0755 modes) to 0700
+// directories and 0600 files. Symlinks are left alone, never followed.
+function tightenPrivateTree(root) {
+    let stat;
+    try {
+        stat = lstatSync(root);
+    }
+    catch {
+        return;
+    }
+    if (stat.isSymbolicLink())
+        return;
+    if (!stat.isDirectory()) {
+        tryChmod(root, PRIVATE_FILE_MODE);
+        return;
+    }
+    tryChmod(root, PRIVATE_DIR_MODE);
+    let entries;
+    try {
+        entries = readdirSync(root);
+    }
+    catch {
+        return;
+    }
+    for (const entry of entries)
+        tightenPrivateTree(join(root, entry));
+}
+/**
+ * Moves a pre-#979 `premium-<key>` cache to its hashed directory, so a
+ * valid key keeps its cached bundle and access checks instead of
+ * re-downloading, and the key stops appearing in the path. When both
+ * directories exist, entries missing from the hashed one are moved over
+ * (the hashed copy wins a clash) and the legacy directory is removed.
+ * Best-effort: a failed migration just means the next fetch re-downloads.
+ */
+function migrateLegacyPremiumCache(key) {
+    const legacyDir = legacyPremiumCacheDir(key);
+    const cacheDir = premiumCacheDir(key);
+    if (legacyDir === cacheDir || !existsSync(legacyDir))
+        return;
+    try {
+        if (!existsSync(cacheDir)) {
+            ensurePrivateCacheDir(dirname(cacheDir));
+            renameSync(legacyDir, cacheDir);
+        }
+        else {
+            ensurePrivateCacheDir(cacheDir);
+            for (const entry of readdirSync(legacyDir)) {
+                const from = join(legacyDir, entry);
+                const to = join(cacheDir, entry);
+                if (!existsSync(to))
+                    renameSync(from, to);
+            }
+            rmSync(legacyDir, { recursive: true, force: true });
+        }
+        ensurePrivateCacheDir(cacheDir);
+        tightenPrivateTree(cacheDir);
+    }
+    catch {
+        // Best-effort: see above. The legacy directory may remain; the release
+        // note tells users old premium-* cache folders can be deleted.
+    }
+}
+// Only a fresh grant is worth retaining: the live reader already treats a
+// grant older than CACHE_TTL_MS as expired, so keeping one here would pin
+// its cache directory in place indefinitely after a denial.
+function isGrantedAccessFile(path) {
+    if (!isCacheFresh(path))
+        return false;
+    try {
+        const cached = JSON.parse(readFileSync(path, "utf-8"));
+        return cached.granted === true;
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Removes what a denied key must not leave behind (#979): denied or
+ * unreadable `*-access.json` entries, and, when the bundle itself was
+ * denied, the stale tarball and its extraction. Fresh granted access
+ * entries for other resources (for example a ddd-only key) are kept, while
+ * expired grants are pruned like denials. The cache
+ * directory itself is removed once nothing is left in it; unknown files
+ * are never deleted, so a directory holding some stays, hashed and 0700.
+ */
+function pruneDeniedPremiumCache(key, options = {}) {
+    const cacheDir = premiumCacheDir(key);
+    try {
+        if (!existsSync(cacheDir))
+            return;
+        if (options.bundleDenied) {
+            rmSync(join(cacheDir, "premium.tar.gz"), { force: true });
+            rmSync(join(cacheDir, "extracted"), { recursive: true, force: true });
+        }
+        for (const entry of readdirSync(cacheDir)) {
+            // The just-denied resource goes even if an older grant is on file;
+            // other resources go only when their entry is not a grant.
+            const isDeniedResource = entry === `${options.deniedResource}-access.json`;
+            if (entry.endsWith("-access.json") &&
+                (isDeniedResource || !isGrantedAccessFile(join(cacheDir, entry)))) {
+                rmSync(join(cacheDir, entry), { force: true });
+            }
+        }
+        if (readdirSync(cacheDir).length === 0)
+            rmSync(cacheDir, { recursive: true, force: true });
+    }
+    catch {
+        // Best-effort cleanup; the denial itself is already decided.
+    }
 }
 function isCacheFresh(path) {
     if (!existsSync(path))
@@ -141,7 +302,7 @@ async function fetchPremiumBundle(key, projectId, options = {}) {
         }
         catch (err) {
             console.warn(`⚠️  Premium fetch failed (network error): ${err.message}`);
-            return null;
+            return { bundle: null, denied: false };
         }
         if (res.ok) {
             const bundle = Buffer.from(await res.arrayBuffer());
@@ -149,7 +310,7 @@ async function fetchPremiumBundle(key, projectId, options = {}) {
                 writeOverlayInfo(`🔎 Premium entitlement probe: granted resource=${resource} (HTTP ${res.status}); prior denials=${attempts.join(", ") || "none"}`, options);
                 writeOverlayInfo(`🔎 Premium bundle download: ${bundle.byteLength} bytes`, options);
             }
-            return bundle;
+            return { bundle, denied: false };
         }
         if (res.status === 401 || res.status === 403) {
             // Not granted for this specific resource name - try the next one
@@ -160,10 +321,10 @@ async function fetchPremiumBundle(key, projectId, options = {}) {
         // Anything else (404 missing bundle release, 502 upstream failure,
         // etc.) won't be fixed by trying a different resource name.
         console.warn(`⚠️  Premium fetch failed: ${resource} returned HTTP ${res.status}; prior entitlement probes: ${attempts.join(", ") || "none"}`);
-        return null;
+        return { bundle: null, denied: false };
     }
     console.warn(`⚠️  Premium entitlement probes denied: ${attempts.join(", ")}`);
-    return null;
+    return { bundle: null, denied: true };
 }
 /**
  * Fetches (with a local, time-limited cache) the premium bundle for the
@@ -183,28 +344,37 @@ export async function applyPremiumOverlay(projectRoot, destDir, options = {}) {
     const key = getLicenseKey();
     if (!key)
         return false;
+    migrateLegacyPremiumCache(key);
     const tarballPath = cacheTarballPath(key);
     const diagnostics = premiumDiagnosticsEnabled();
     if (!isCacheFresh(tarballPath)) {
         if (diagnostics)
             writeOverlayInfo("🔎 Premium bundle cache: miss; requesting bundle from distribution service", options);
         const projectId = getCheckoutId(projectRoot);
-        const bundle = await fetchPremiumBundle(key, projectId, options);
+        const { bundle, denied } = await fetchPremiumBundle(key, projectId, options);
         if (!bundle) {
+            // A denied key leaves no cache directory behind (#979). Nothing was
+            // created for a first-time denied key; this prunes a stale bundle
+            // left from when the key still worked.
+            if (denied)
+                pruneDeniedPremiumCache(key, { bundleDenied: true });
             console.warn("⚠️  No premium resources unlocked for this key - using free tier only.");
             return false;
         }
-        mkdirSync(join(tarballPath, ".."), { recursive: true });
-        writeFileSync(tarballPath, bundle);
+        writePrivateCacheFile(tarballPath, bundle);
     }
     else {
+        ensurePrivateCacheDir(dirname(tarballPath));
+        tryChmod(tarballPath, PRIVATE_FILE_MODE);
         if (diagnostics)
             writeOverlayInfo("🔎 Premium bundle cache: hit (cached bundle reused)", options);
     }
     try {
         const extractDir = join(tarballPath, "..", "extracted");
-        mkdirSync(extractDir, { recursive: true });
+        ensurePrivateCacheDir(extractDir);
         extractTarball(readFileSync(tarballPath), extractDir);
+        // Extracted files carry the tarball's modes; the cache tree is 0700/0600.
+        tightenPrivateTree(extractDir);
         let mapped = 0;
         const missing = [];
         const changed = [];
@@ -249,8 +419,7 @@ export async function applyPremiumOverlay(projectRoot, destDir, options = {}) {
     }
 }
 function liveResourceAccessCachePath(key, resource) {
-    const safeName = key.replace(/[^a-zA-Z0-9_-]/g, "_");
-    return join(homedir(), ".flisk", "cache", `premium-${safeName}`, `${resource}-access.json`);
+    return join(premiumCacheDir(key), `${resource}-access.json`);
 }
 /**
  * Checks whether the configured license key grants a given "live" premium
@@ -267,21 +436,43 @@ function liveResourceAccessCachePath(key, resource) {
  *
  * Best-effort: returns false if there's no key, the fetch
  * fails, or the worker denies the resource - the caller decides what "not
- * licensed" means. Caches the grant/deny outcome (not the bundle itself,
- * which we never need here) for CACHE_TTL_MS so repeated checks don't
- * re-download the full premium.tar.gz just to read a status code. With cachedOnly,
- * an unavailable fresh result throws instead of contacting the server or writing state.
+ * licensed" means. Caches a grant (not the bundle itself, which we never
+ * need here) for CACHE_TTL_MS so repeated checks don't re-download the
+ * full premium.tar.gz just to read a status code. A denial is not cached
+ * and leaves no cache directory behind (#979), so a denied check probes
+ * again next time. With cachedOnly, an unavailable fresh result throws
+ * instead of contacting the server or writing state.
  */
 async function hasLiveResourceLicense(projectRoot, resource, options = {}) {
     const key = getLicenseKey();
     if (!key)
         return false;
-    const cachePath = liveResourceAccessCachePath(key, resource);
+    // A preview writes nothing, so it reads a legacy cache where it lies and
+    // leaves migration to the next normal run.
+    if (!options.cachedOnly)
+        migrateLegacyPremiumCache(key);
+    let cachePath = liveResourceAccessCachePath(key, resource);
+    if (options.cachedOnly && !existsSync(cachePath)) {
+        const legacyPath = join(legacyPremiumCacheDir(key), `${resource}-access.json`);
+        if (existsSync(legacyPath))
+            cachePath = legacyPath;
+    }
     if (isCacheFresh(cachePath)) {
         try {
             const cached = JSON.parse(readFileSync(cachePath, "utf-8"));
             writeOverlayInfo(`🔎 ${resource} entitlement probe: cache=${cached.granted === true ? "granted" : "denied"}`, options);
-            return cached.granted === true;
+            if (cached.granted === true) {
+                if (!options.cachedOnly) {
+                    ensurePrivateCacheDir(dirname(cachePath));
+                    tryChmod(cachePath, PRIVATE_FILE_MODE);
+                }
+                return true;
+            }
+            // A cached denial can only come from an older version. Answer from
+            // it once, then prune it so no directory is left behind (#979).
+            if (!options.cachedOnly)
+                pruneDeniedPremiumCache(key, { deniedResource: resource });
+            return false;
         }
         catch {
             // Corrupt/unreadable cache - fall through and re-check live.
@@ -295,9 +486,11 @@ async function hasLiveResourceLicense(projectRoot, resource, options = {}) {
     }
     const projectId = getCheckoutId(projectRoot);
     let granted = false;
+    let denied = false;
     try {
         const res = await fetchPremium(key, resource, projectId);
         granted = res.ok;
+        denied = res.status === 401 || res.status === 403;
         writeOverlayInfo(`🔎 ${resource} entitlement probe: HTTP ${res.status} (${granted ? "granted" : "denied"})`, options);
         // Drain the body (a full premium.tar.gz on success) so we don't leave
         // it dangling - we only need the status, not the content.
@@ -309,12 +502,18 @@ async function hasLiveResourceLicense(projectRoot, resource, options = {}) {
         console.warn(`⚠️  ${resource} license check failed (network error): ${err.message}`);
         return false;
     }
-    try {
-        mkdirSync(join(cachePath, ".."), { recursive: true });
-        writeFileSync(cachePath, JSON.stringify({ granted, checked: new Date().toISOString() }));
+    if (granted) {
+        try {
+            writePrivateCacheFile(liveResourceAccessCachePath(key, resource), JSON.stringify({ granted, checked: new Date().toISOString() }));
+        }
+        catch {
+            // Best-effort cache; a write failure just means we re-check next time.
+        }
     }
-    catch {
-        // Best-effort cache; a write failure just means we re-check next time.
+    else if (denied) {
+        // Not cached, and no directory left behind for a wholly denied key.
+        // An unexpected status is not a denial and prunes nothing.
+        pruneDeniedPremiumCache(key, { deniedResource: resource });
     }
     return granted;
 }

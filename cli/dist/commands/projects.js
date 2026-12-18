@@ -222,7 +222,8 @@ export const projectsCommand = addProjectOption(attachNoPositionalHint(new Comma
             const runningProjects = report.staleProjects.filter((proj) => proj.running);
             const stoppedSize = formatSectionSize(sumEstimatedBytes(stoppedProjects));
             const runningBytes = sumEstimatedBytes(runningProjects);
-            printStaleSection(`Found ${formatCount(stoppedProjects.length, "stale project")} (${stoppedSize} total space used):\n`, stoppedProjects);
+            console.log(chalk.yellow(`Found ${formatCount(report.totalProjects, "stale project")} (${report.totalSize} total space used):\n`));
+            printStaleSection(`Stopped (${formatCount(stoppedProjects.length, "project")}, ${stoppedSize}):\n`, stoppedProjects);
             printStaleSection(`Directory missing, containers still running (${formatCount(runningProjects.length, "project")}${runningBytes === null ? ", unknown size" : runningBytes > 0 ? `, ${formatBytes(runningBytes)}` : ""}):\n`, runningProjects);
             console.log(chalk.gray("Stopped projects show how to remove leftovers (--prune deletes stopped projects Flisk recorded, database volumes included). Running projects are excluded from --prune unless --force is passed.\n"));
             if (options.check) {

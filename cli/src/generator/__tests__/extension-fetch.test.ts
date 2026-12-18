@@ -1,17 +1,21 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 
+import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +31,26 @@ const originalUserProfile = process.env.USERPROFILE;
 // key in a public repository is an exposed credential.
 const LICENSE_KEY_GRANTED = "flisk-test-key-0001";
 const LICENSE_KEY_DENIED = "flisk-test-key-0002";
+
+// The cache directory for a key is named from a hash of the key, never from
+// the key itself (#979). Computed here independently of the implementation.
+function premiumDirFor(key: string): string {
+  const digest = createHash("sha256").update(key).digest("hex").slice(0, 12);
+  return join(fakeHome, ".flisk", "cache", `premium-${digest}`);
+}
+
+function legacyPremiumDirFor(key: string): string {
+  return join(fakeHome, ".flisk", "cache", `premium-${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`);
+}
+
+function cacheEntries(): string[] {
+  const cacheDir = join(fakeHome, ".flisk", "cache");
+  return existsSync(cacheDir) ? readdirSync(cacheDir) : [];
+}
+
+function modeOf(path: string): number {
+  return statSync(path).mode & 0o777;
+}
 
 // Minimal USTAR writer: the fixture archive is assembled in memory with Node
 // built-ins only, so the test never shells out to an external `tar` binary
@@ -463,13 +487,7 @@ describe("applyPremiumOverlay", () => {
     const { applyPremiumOverlay } = await import("../extension-fetch.js");
     await applyPremiumOverlay(projectRoot, destDir);
 
-    const cachedPath = join(
-      fakeHome,
-      ".flisk",
-      "cache",
-      `premium-${LICENSE_KEY_GRANTED}`,
-      "premium.tar.gz",
-    );
+    const cachedPath = join(premiumDirFor(LICENSE_KEY_GRANTED), "premium.tar.gz");
     expect(existsSync(cachedPath)).toBe(true);
     const longAgo = new Date(Date.now() - 13 * 60 * 60 * 1000);
     utimesSync(cachedPath, longAgo, longAgo);
@@ -561,7 +579,7 @@ describe("license key transport", () => {
     "uses a cached DDD grant of %s without updating it during a preview",
     async (granted) => {
       process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
-      const cacheDir = join(fakeHome, ".flisk", "cache", `premium-${LICENSE_KEY_GRANTED}`);
+      const cacheDir = premiumDirFor(LICENSE_KEY_GRANTED);
       mkdirSync(cacheDir, { recursive: true });
       const cachePath = join(cacheDir, "ddd-access.json");
       const content = JSON.stringify({ granted, checked: "unchanged" });
@@ -646,17 +664,21 @@ describe("license key transport", () => {
     expect(await hasVerdaccioLicense(projectRoot)).toBe(true);
     expect(await hasSablierLicense(projectRoot)).toBe(false);
 
-    // Call again to test cache hit
+    // Call again: the grant is a cache hit. The denial is not cached (#979:
+    // a denied key leaves no cache directory behind), so it probes again.
     expect(await hasVerdaccioLicense(projectRoot)).toBe(true);
     expect(await hasSablierLicense(projectRoot)).toBe(false);
 
-    // fetch was only called twice (once per resource), subsequent checks were cached
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    const cacheDir = premiumDirFor(LICENSE_KEY_GRANTED);
+    expect(existsSync(join(cacheDir, "verdaccio-access.json"))).toBe(true);
+    expect(existsSync(join(cacheDir, "sablier-access.json"))).toBe(false);
+    expect(cacheEntries()).not.toContain(`premium-${LICENSE_KEY_GRANTED}`);
   });
 
   it("handles corrupt cache files in live resource checks and falls back to live fetch", async () => {
     process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
-    const cacheDir = join(fakeHome, ".flisk", "cache", `premium-${LICENSE_KEY_GRANTED}`);
+    const cacheDir = premiumDirFor(LICENSE_KEY_GRANTED);
     mkdirSync(cacheDir, { recursive: true });
     writeFileSync(join(cacheDir, "ddd-access.json"), "{ invalid-json ");
 
@@ -674,5 +696,247 @@ describe("license key transport", () => {
 
     const { hasDddLicense } = await import("../extension-fetch.js");
     expect(await hasDddLicense(projectRoot)).toBe(false);
+  });
+});
+
+describe("premium cache privacy (#979)", () => {
+  it("names the cache directory from a hash, with no part of the key in the path", async () => {
+    const { premiumCacheDir } = await import("../extension-fetch.js");
+    const fakeKey = "fake-license-key-for-tests-0001";
+    const dir = premiumCacheDir(fakeKey);
+
+    expect(dir).toBe(premiumDirFor(fakeKey));
+    expect(dir).not.toContain(fakeKey);
+    expect(dir).not.toContain("fake-license");
+    expect(basename(dir)).toMatch(/^premium-[0-9a-f]{12}$/);
+    // Stable for the same key, separate for a different key, and safe for
+    // keys with path characters in them.
+    expect(premiumCacheDir(fakeKey)).toBe(dir);
+    expect(premiumCacheDir("fake-license-key-for-tests-0002")).not.toBe(dir);
+    const weird = premiumCacheDir("fake key/with spaces ../etc");
+    expect(basename(weird)).toMatch(/^premium-[0-9a-f]{12}$/);
+    expect(weird).not.toContain("fake");
+  });
+
+  it("creates the cache tree 0700 and cache files 0600 on a granted overlay", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    fixtureTarball ??= buildFixtureTarball();
+    // Pre-existing world-readable parents must be tightened, not just new dirs.
+    mkdirSync(join(fakeHome, ".flisk", "cache"), { recursive: true });
+    chmodSync(join(fakeHome, ".flisk"), 0o755);
+    chmodSync(join(fakeHome, ".flisk", "cache"), 0o755);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(new Uint8Array(fixtureTarball), { status: 200 })),
+    );
+
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
+
+    const cacheDir = premiumDirFor(LICENSE_KEY_GRANTED);
+    expect(cacheEntries()).toEqual([basename(cacheDir)]);
+    expect(cacheEntries().join(" ")).not.toContain(LICENSE_KEY_GRANTED);
+    if (process.platform !== "win32") {
+      expect(modeOf(join(fakeHome, ".flisk"))).toBe(0o700);
+      expect(modeOf(join(fakeHome, ".flisk", "cache"))).toBe(0o700);
+      expect(modeOf(cacheDir)).toBe(0o700);
+      expect(modeOf(join(cacheDir, "premium.tar.gz"))).toBe(0o600);
+      expect(modeOf(join(cacheDir, "extracted"))).toBe(0o700);
+      expect(modeOf(join(cacheDir, "extracted", "typescript"))).toBe(0o700);
+      expect(modeOf(join(cacheDir, "extracted", "c4_diagram.star"))).toBe(0o600);
+      expect(modeOf(join(cacheDir, "extracted", "typescript", "playwright_config.star"))).toBe(
+        0o600,
+      );
+    }
+  });
+
+  it("leaves no premium cache directory for a denied overlay key", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("denied", { status: 403 })));
+
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([]);
+  });
+
+  it("removes a stale bundle and its directory when the key is now denied", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const cacheDir = premiumDirFor(LICENSE_KEY_DENIED);
+    mkdirSync(join(cacheDir, "extracted"), { recursive: true });
+    const tarball = join(cacheDir, "premium.tar.gz");
+    writeFileSync(tarball, "stale fake bundle");
+    writeFileSync(join(cacheDir, "extracted", "c4_diagram.star"), "# stale\n");
+    const longAgo = new Date(Date.now() - 13 * 60 * 60 * 1000);
+    utimesSync(tarball, longAgo, longAgo);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("denied", { status: 403 })));
+
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([]);
+  });
+
+  it("leaves no premium cache directory for a denied live license check", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const fetchSpy = vi.fn().mockResolvedValue(new Response("denied", { status: 403 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { hasDddLicense } = await import("../extension-fetch.js");
+    expect(await hasDddLicense(projectRoot)).toBe(false);
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([]);
+    // Denials are not cached, so a second check probes again.
+    expect(await hasDddLicense(projectRoot)).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([]);
+  });
+
+  it("removes a stale grant and its directory when the key is now denied", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const cacheDir = premiumDirFor(LICENSE_KEY_DENIED);
+    mkdirSync(cacheDir, { recursive: true });
+    const accessPath = join(cacheDir, "ddd-access.json");
+    writeFileSync(accessPath, JSON.stringify({ granted: true, checked: "stale" }));
+    const longAgo = new Date(Date.now() - 13 * 60 * 60 * 1000);
+    utimesSync(accessPath, longAgo, longAgo);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("denied", { status: 403 })));
+
+    const { hasDddLicense } = await import("../extension-fetch.js");
+    expect(await hasDddLicense(projectRoot)).toBe(false);
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([]);
+  });
+
+  it("prunes an expired DDD grant and its directory when the bundle is denied", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const cacheDir = premiumDirFor(LICENSE_KEY_DENIED);
+    mkdirSync(cacheDir, { recursive: true });
+    const accessPath = join(cacheDir, "ddd-access.json");
+    writeFileSync(
+      accessPath,
+      JSON.stringify({
+        granted: true,
+        checked: new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString(),
+      }),
+    );
+    const longAgo = new Date(Date.now() - 13 * 60 * 60 * 1000);
+    utimesSync(accessPath, longAgo, longAgo);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("denied", { status: 403 })));
+
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([]);
+  });
+
+  it("keeps a fresh DDD grant when the bundle is denied", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const cacheDir = premiumDirFor(LICENSE_KEY_DENIED);
+    mkdirSync(cacheDir, { recursive: true });
+    const accessPath = join(cacheDir, "ddd-access.json");
+    const content = JSON.stringify({ granted: true, checked: new Date().toISOString() });
+    writeFileSync(accessPath, content);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("denied", { status: 403 })));
+
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(readFileSync(accessPath, "utf-8")).toBe(content);
+    expect(cacheEntries()).toEqual([basename(cacheDir)]);
+  });
+
+  it("caches a granted live license check privately and reuses it", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    const fetchSpy = vi.fn().mockResolvedValue(new Response("granted", { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { hasDddLicense } = await import("../extension-fetch.js");
+    expect(await hasDddLicense(projectRoot)).toBe(true);
+    expect(await hasDddLicense(projectRoot)).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const cacheDir = premiumDirFor(LICENSE_KEY_GRANTED);
+    expect(cacheEntries().join(" ")).not.toContain(LICENSE_KEY_GRANTED);
+    if (process.platform !== "win32") {
+      expect(modeOf(join(fakeHome, ".flisk"))).toBe(0o700);
+      expect(modeOf(join(fakeHome, ".flisk", "cache"))).toBe(0o700);
+      expect(modeOf(cacheDir)).toBe(0o700);
+      expect(modeOf(join(cacheDir, "ddd-access.json"))).toBe(0o600);
+    }
+  });
+
+  it("migrates a legacy premium-<key> bundle without re-downloading", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    fixtureTarball ??= buildFixtureTarball();
+    const legacyDir = legacyPremiumDirFor(LICENSE_KEY_GRANTED);
+    mkdirSync(legacyDir, { recursive: true });
+    chmodSync(join(fakeHome, ".flisk"), 0o755);
+    chmodSync(join(fakeHome, ".flisk", "cache"), 0o755);
+    chmodSync(legacyDir, 0o755);
+    writeFileSync(join(legacyDir, "premium.tar.gz"), fixtureTarball);
+    chmodSync(join(legacyDir, "premium.tar.gz"), 0o644);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(existsSync(legacyDir)).toBe(false);
+    const cacheDir = premiumDirFor(LICENSE_KEY_GRANTED);
+    expect(existsSync(join(cacheDir, "premium.tar.gz"))).toBe(true);
+    expect(cacheEntries().join(" ")).not.toContain(LICENSE_KEY_GRANTED);
+    if (process.platform !== "win32") {
+      expect(modeOf(cacheDir)).toBe(0o700);
+      expect(modeOf(join(cacheDir, "premium.tar.gz"))).toBe(0o600);
+    }
+  });
+
+  it("migrates a legacy granted access cache without probing again", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    const legacyDir = legacyPremiumDirFor(LICENSE_KEY_GRANTED);
+    mkdirSync(legacyDir, { recursive: true });
+    writeFileSync(
+      join(legacyDir, "ddd-access.json"),
+      JSON.stringify({ granted: true, checked: new Date().toISOString() }),
+    );
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { hasDddLicense } = await import("../extension-fetch.js");
+    expect(await hasDddLicense(projectRoot)).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(existsSync(legacyDir)).toBe(false);
+    expect(existsSync(join(premiumDirFor(LICENSE_KEY_GRANTED), "ddd-access.json"))).toBe(true);
+  });
+
+  it("cleans up a legacy denied access cache and leaves no directory", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const legacyDir = legacyPremiumDirFor(LICENSE_KEY_DENIED);
+    mkdirSync(legacyDir, { recursive: true });
+    writeFileSync(
+      join(legacyDir, "ddd-access.json"),
+      JSON.stringify({ granted: false, checked: new Date().toISOString() }),
+    );
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { hasDddLicense } = await import("../extension-fetch.js");
+    expect(await hasDddLicense(projectRoot)).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([]);
+  });
+
+  it("reads a legacy granted cache in a cached-only preview without writing", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    const legacyDir = legacyPremiumDirFor(LICENSE_KEY_GRANTED);
+    mkdirSync(legacyDir, { recursive: true });
+    writeFileSync(
+      join(legacyDir, "ddd-access.json"),
+      JSON.stringify({ granted: true, checked: new Date().toISOString() }),
+    );
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { hasDddLicense } = await import("../extension-fetch.js");
+    expect(await hasDddLicense(projectRoot, { cachedOnly: true })).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // A preview writes nothing: migration waits for the next normal run.
+    expect(existsSync(legacyDir)).toBe(true);
+    expect(existsSync(premiumDirFor(LICENSE_KEY_GRANTED))).toBe(false);
   });
 });

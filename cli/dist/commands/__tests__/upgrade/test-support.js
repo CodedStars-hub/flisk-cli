@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
@@ -30,6 +30,11 @@ const tarMock = {
     extractTarball: (_data, destination) => {
         mkdirSync(destination, { recursive: true });
         writeFileSync(join(destination, "engine-marker"), "extracted");
+    },
+    extractTarballFile: (filePath, destination) => {
+        mkdirSync(destination, { recursive: true });
+        writeFileSync(join(destination, "engine-marker"), "extracted");
+        writeFileSync(join(destination, "engine-source"), readFileSync(filePath));
     },
 };
 const promptMock = {
@@ -295,10 +300,12 @@ export function createGitHubReleaseFetch({ sumsText, tag = "v1.4.0", includeChec
             return { ok: true, status: 200, text: async () => "{}" };
         }
         if (isReleaseAssetUrl(url)) {
+            const bytes = Buffer.from(url.pathname.includes("engine") ? "fake-engine" : "fake-bin");
             return {
                 ok: true,
                 status: 200,
-                arrayBuffer: async () => Buffer.from(url.pathname.includes("engine") ? "fake-engine" : "fake-bin"),
+                body: new Response(bytes).body,
+                arrayBuffer: async () => bytes,
             };
         }
         throw new Error(`Unexpected fetch URL: ${url.href}`);

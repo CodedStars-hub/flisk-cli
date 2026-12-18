@@ -19,6 +19,7 @@ import {
 } from "../../utils/capabilities.js";
 import { CONTAINER_RUNTIME_CHECK } from "../../utils/constants.js";
 import type { DiskRuntime } from "../../utils/disk-guard.js";
+import { createDoctorSourceScan } from "../../utils/doctor/source-scan.js";
 import { hasFailedActions } from "../../utils/doctor-fix.js";
 import {
   createDoctorProbeEnvironment,
@@ -35,9 +36,10 @@ import {
   summarizeDoctorFix,
 } from "../../utils/doctor-report.js";
 import {
+  countDoctorWarnings,
   type DoctorCheckFn,
   doctorCheckName,
-  getDoctorOutcomeMessage,
+  doctorVerdictLine,
   orderDoctorResults,
   runChecks,
 } from "../../utils/doctor-runner.js";
@@ -242,6 +244,7 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
     cachedExec,
     manifestTypoNotes,
     probeEnv,
+    sourceScan: createDoctorSourceScan(),
     dockerProbeTimeout,
     diskRuntime,
     execSync,
@@ -453,9 +456,6 @@ export async function runDoctor(options: DoctorOptions): Promise<void> {
     ).length;
     if (!options.json) printFixActions(fixActions, options.dryRun as boolean, failedCount);
   }
-  const outcome = getDoctorOutcomeMessage(inProject, allPassed);
-  console.log(
-    `${allPassed ? chalk.green(chalk.bold("✓")) : chalk.red(chalk.bold("✗"))} ${outcome}`,
-  );
+  console.log(doctorVerdictLine(inProject, allPassed, countDoctorWarnings(results)));
   if (exitCode !== 0) process.exit(exitCode);
 }

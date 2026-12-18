@@ -1,6 +1,9 @@
 {
   "name": "super-agent-planner",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "description": "Optional: `npm install` here and set ANTHROPIC_API_KEY so Claude plans instead of the rules.",
   "dependencies": {

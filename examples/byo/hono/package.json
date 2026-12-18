@@ -1,1 +1,1 @@
-{ "name": "orders-api", "private": true, "type": "module", "dependencies": { "hono": "^4.13.18", "@hono/node-server": "^2.1.8" } }
+{ "name": "orders-api", "private": true, "license": "MIT", "engines": { "node": ">=22" }, "type": "module", "dependencies": { "hono": "^4.13.18", "@hono/node-server": "^2.1.8" } }

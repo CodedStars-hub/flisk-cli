@@ -116,7 +116,7 @@ describe("executeImport writes the agent skills", () => {
       expect(fs.existsSync(path.join(dir, "AGENTS.md"))).toBe(true);
       expect(fs.existsSync(path.join(dir, ".agents", "skills", "flisk-up", "SKILL.md"))).toBe(true);
       expect(err).toHaveBeenCalledWith(
-        expect.stringContaining("wrote AGENTS.md and the Flisk agent skills"),
+        expect.stringContaining(`wrote ${path.join(dir, "AGENTS.md")} and the Flisk agent skills`),
       );
     } finally {
       process.exitCode = undefined;

@@ -75,6 +75,34 @@ describe("isFrontendReady", () => {
   it("is false when the URL does not answer", async () => {
     expect(await isFrontendReady("http://127.0.0.1:1/", 200)).toBe(false);
   });
+
+  it("keeps waiting through Traefik's missing-route response, then accepts an app redirect", async () => {
+    vi.useFakeTimers();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("404 page not found\n", { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: "/login" } }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const waiting = pickReadyFrontend([targets[0]], 4_000);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await waiting).toEqual(targets[0]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls[1][1]).toMatchObject({ redirect: "manual" });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([401, 403, 404])("accepts a frontend's own %i response", async (status) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("app response", { status })));
+    try {
+      expect(await isFrontendReady(targets[0].url)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("shouldWaitForFrontend", () => {

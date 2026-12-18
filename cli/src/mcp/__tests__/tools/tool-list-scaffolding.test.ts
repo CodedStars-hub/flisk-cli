@@ -442,7 +442,9 @@ describe("tool list", () => {
     }
     await tools.find((t) => t.name === "project_init")?.handler({ template: "saas", path: "app" });
     await tools.find((t) => t.name === "project_eject")?.handler({ dryRun: true });
-    expect(seen).toHaveLength(Object.keys(calls).length + 2);
+    // resource_list and stack_list are in the calls above but answer in-process, so they start no child (#887).
+    const IN_PROCESS = new Set(["resource_list", "stack_list"]);
+    expect(seen).toHaveLength(Object.keys(calls).length + 2 - IN_PROCESS.size);
     for (const { args } of seen) expect(undeclaredArguments(args, commands)).toEqual([]);
     expect(
       undeclaredArguments(

@@ -14,6 +14,26 @@ vi.mock("node:child_process", async (importOriginal) => {
   const { join: joinPath } = await import("node:path");
   return {
     ...actual,
+    // Local installs run through spawn: stand in a child that prints the wanted output and fails, or succeeds.
+    spawn: ((command: string, args: readonly string[], options: { cwd?: string }) => {
+      const fails = command === failingInstall.command || args.includes(failingInstall.command);
+      return actual.spawn(
+        process.execPath,
+        [
+          "-e",
+          "process.stderr.write(process.env.FAKE_OUTPUT); process.exitCode = Number(process.env.FAKE_EXIT)",
+        ],
+        {
+          ...options,
+          env: {
+            ...process.env,
+            FAKE_OUTPUT: fails ? failingInstall.output : "",
+            FAKE_EXIT: fails ? "1" : "0",
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+    }) as unknown as typeof actual.spawn,
     spawnSync: ((command: string, args: readonly string[] | unknown, options: unknown) => {
       const words = Array.isArray(args) ? args.map(String) : [];
       if (

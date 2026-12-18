@@ -144,7 +144,7 @@ const RESOURCE_FILES: Golden[] = [
   },
   {
     file: `${SERVICE}/service.yaml`,
-    sha256: "aa653e58aa1a881722a7f2233ab55c0acd8f4e7e5ec3f36985b666585fac7b7f",
+    sha256: "2e966e5eedce5d375decfbf15dd683929096cf607fac442ea0342f20e56df725",
     contains: ["storefront-web"],
   },
 ];

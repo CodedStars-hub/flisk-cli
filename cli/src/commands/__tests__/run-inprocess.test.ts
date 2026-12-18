@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { type ChildProcess, type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createTempDir,
@@ -113,7 +114,7 @@ describe("flisk run --json, in process", () => {
     ];
     expect(file).toBe("printenv");
     expect(args).toEqual(["GREETING"]);
-    expect(options.cwd).toBe(`${root}/services/app/api`);
+    expect(options.cwd).toBe(join(root, "services", "app", "api"));
     expect(options.env).toMatchObject({ GREETING: "hi", PORT: "4567", FROM_DOT_ENV: "yes" });
     expect(options.stdio).toEqual(["ignore", "pipe", "pipe"]);
   });
@@ -208,6 +209,39 @@ describe("flisk run --json, in process", () => {
     expect(run.status).toBe(1);
   });
 
+  it.each([
+    ["SIGTERM", 143],
+    ["SIGKILL", 137],
+  ] as const)(
+    "preserves %s and its exit code in JSON and interactive modes",
+    async (signal, code) => {
+      const root = project();
+      fakeSpawnSync("", result("", null, { signal }));
+      const json = await runCommandInProcess(runServiceCommand, ["api", "--json", "node"], root);
+      expect(parseEnvelope(json.stdout).data).toMatchObject({ signal, exitCode: code });
+      expect(process.exitCode).toBe(code);
+
+      runServiceCommand.setOptionValue("json", false);
+      vi.mocked(spawn).mockImplementation((() =>
+        fakeChild((child) => child.emit("exit", null, signal))) as never);
+      await runCommandInProcess(runServiceCommand, ["api", "node"], root);
+      expect(process.exitCode).toBe(code);
+    },
+  );
+
+  it.each([
+    ["ETIMEDOUT", "timed out after 10 minutes"],
+    ["ENOBUFS", "exceeded the 32 MiB output limit"],
+  ])("reports %s as a run failure with its limit", async (code, message) => {
+    fakeSpawnSync("", result("", null, { error: Object.assign(new Error(code), { code }) }));
+    const run = await runCommandInProcess(runServiceCommand, ["api", "--json", "node"], project());
+    expect(run.status).toBe(1);
+    expect(parseEnvelope(run.stdout).errors[0]).toMatchObject({
+      code: "RUN_FAILED",
+      message: expect.stringContaining(message),
+    });
+  });
+
   it("reports an error outside a project", async () => {
     const run = await runCommandInProcess(
       runServiceCommand,
@@ -250,7 +284,7 @@ describe("flisk run, interactive, in process", () => {
     expect(file).toBe("node");
     expect(args).toEqual(["seed.js"]);
     expect(options.stdio).toBe("inherit");
-    expect(options.cwd).toBe(`${root}/services/app/api`);
+    expect(options.cwd).toBe(join(root, "services", "app", "api"));
     expect(options.env).toMatchObject({ PORT: "4567" });
   });
 
@@ -271,7 +305,7 @@ describe("flisk run, interactive, in process", () => {
     expect(file).toBe("docker");
     expect(args).toEqual(["exec", "-i", "-t", "abc123", "sh"]);
     expect(options.env).toBe(process.env);
-    expect(process.exitCode).toBe(129);
+    expect(process.exitCode).toBe(143);
   });
 
   it("exits 1 when the command ends with neither a code nor a signal", async () => {

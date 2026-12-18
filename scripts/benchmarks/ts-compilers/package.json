@@ -1,6 +1,8 @@
 {
   "name": "flisk-ts-compiler-benchmark-tools",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "description": "Experimental compilers for the CI | TypeScript Compiler Benchmark. Installed only by that workflow (npm ci, from package-lock.json). Not part of the Flisk developer setup.",
   "devDependencies": {
     "@typescript/native-preview": "7.0.0-dev.20260707.2",

@@ -113,7 +113,7 @@ function main(argv) {
 			console.log(`${dryRun ? "would rerun" : "requested rerun of"} ${run.id} ${run.name} (${run.event}, ${run.created_at})`);
 			reran++;
 		} catch (err) {
-			console.error(`rerun of ${run.id} ${run.name} failed: ${`${err.stderr ?? ""}${err.message ?? ""}`.split("\n")[0]}`);
+			console.error(`rerun of ${run.id} ${run.name} failed: ${`${err.stderr ?? ""}${err.message ?? ""}`.replace(/[\r\n].*/s, "")}`);
 			errored++;
 		}
 	}

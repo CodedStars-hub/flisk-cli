@@ -4,7 +4,8 @@ import { renderToString } from "ink";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import type { ResourceMetadata } from "../types/index.js";
-import { ResourceTable } from "./ResourceTable.js";
+import { computeResourceTableLayout, ResourceTable } from "./ResourceTable.js";
+import { createTUITheme, TUIThemeContext } from "./ui-theme.js";
 
 const resources: ResourceMetadata[] = [
   {
@@ -34,10 +35,18 @@ const resources: ResourceMetadata[] = [
   },
 ];
 
-function renderTable(maxWidth: number): string {
-  return renderToString(createElement(ResourceTable, { resources, maxWidth }), {
-    columns: maxWidth,
-  });
+const ANSI_CSI = new RegExp([String.fromCharCode(0x1b), "\\[[0-?]*[ -/]*[@-~]"].join(""), "g");
+
+function renderTable(maxWidth: number, env?: Record<string, string | undefined>): string {
+  const columns = Number.isFinite(maxWidth) ? Math.max(1, Math.floor(maxWidth)) : 100;
+  const element = env
+    ? createElement(
+        TUIThemeContext.Provider,
+        { value: createTUITheme(false, env) },
+        createElement(ResourceTable, { resources, maxWidth }),
+      )
+    : createElement(ResourceTable, { resources, maxWidth });
+  return renderToString(element, { columns }).replace(ANSI_CSI, "");
 }
 
 function expectLinesToFit(output: string, maxWidth: number): void {
@@ -76,5 +85,93 @@ describe("ResourceTable", () => {
     expect(output).toContain("shop");
     expect(output).not.toContain("shop/orders-api");
     expectLinesToFit(output, 80);
+  });
+
+  it("keeps every visible column width positive and summed to contentWidth across all layout modes", () => {
+    const cases: Array<[number, "minimal" | "compact" | "narrow" | "wide"]> = [
+      [-10, "minimal"],
+      [0, "minimal"],
+      [1, "minimal"],
+      [4, "minimal"],
+      [6, "minimal"],
+      [10, "minimal"],
+      [14, "minimal"],
+      [15, "compact"],
+      [22, "compact"],
+      [27, "compact"],
+      [28, "narrow"],
+      [50, "narrow"],
+      [79, "narrow"],
+      [80, "wide"],
+      [120, "wide"],
+      [Number.NaN, "wide"],
+    ];
+
+    for (const [width, expectedMode] of cases) {
+      const layout = computeResourceTableLayout(width, true);
+      expect(layout.mode).toBe(expectedMode);
+      expect(layout.nameWidth).toBeGreaterThanOrEqual(1);
+      if (layout.showStack) expect(layout.stackWidth).toBeGreaterThanOrEqual(1);
+      if (layout.showType) expect(layout.typeWidth).toBeGreaterThanOrEqual(1);
+      if (layout.showStatus) expect(layout.statusWidth).toBeGreaterThanOrEqual(1);
+      if (layout.showCreated) expect(layout.createdWidth).toBeGreaterThanOrEqual(1);
+      expect(
+        layout.nameWidth +
+          layout.stackWidth +
+          layout.typeWidth +
+          layout.statusWidth +
+          layout.createdWidth,
+      ).toBe(layout.contentWidth);
+      expect(
+        layout.contentWidth + layout.paddingX * 2 + (layout.showBorder ? 2 : 0),
+      ).toBeLessThanOrEqual(layout.maxWidth);
+    }
+  });
+
+  it("drops Stack and Type in compact mode (15-27 columns) without wrapping headers or rows", () => {
+    const unicodeEnv = { TERM: "xterm-256color" };
+    for (const width of [15, 18, 22, 27]) {
+      const output = renderTable(width, unicodeEnv);
+      expect(output).toContain("Name");
+      expect(output).toContain("Status");
+      expect(output).not.toContain("Stack");
+      expect(output).not.toContain("Type");
+      expect(output).not.toContain("Created");
+      expect(output.split("\n")).toHaveLength(5);
+      expectLinesToFit(output, width);
+    }
+  });
+
+  it("renders single-column minimal mode cleanly at extreme narrow widths in Unicode and ASCII", () => {
+    const unicodeEnv = { TERM: "xterm-256color" };
+    const asciiEnv = { NO_COLOR: "1" };
+
+    for (const width of [14, 10, 6, 4, 2, 1]) {
+      const unicodeOutput = renderTable(width, unicodeEnv);
+      expect(unicodeOutput.split("\n")).toHaveLength(width >= 4 ? 5 : 3);
+      expectLinesToFit(unicodeOutput, width);
+
+      const asciiOutput = renderTable(width, asciiEnv);
+      expect(asciiOutput.split("\n")).toHaveLength(3);
+      expectLinesToFit(asciiOutput, width);
+    }
+
+    expect(renderTable(14, unicodeEnv)).toContain("Name");
+    expect(renderTable(14, unicodeEnv)).toContain("worker");
+    expect(renderTable(10, unicodeEnv)).toContain("ord...");
+    expect(renderTable(6, unicodeEnv)).toContain("Na");
+  });
+
+  it("handles non-positive and non-finite maxWidth values safely", () => {
+    const unicodeEnv = { TERM: "xterm-256color" };
+    for (const width of [0, -5]) {
+      const output = renderTable(width, unicodeEnv);
+      expect(output.split("\n")).toHaveLength(3);
+      expectLinesToFit(output, 1);
+    }
+
+    const nanOutput = renderTable(Number.NaN, unicodeEnv);
+    expect(nanOutput).toContain("Created");
+    expectLinesToFit(nanOutput, 100);
   });
 });

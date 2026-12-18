@@ -14,7 +14,7 @@ export { buildForwardedImportArgs, IMPORT_PACKAGE, importInvocation, TILTFILE_IM
 export { parseImportPlan, } from "./import/plan.js";
 export { parseComposePortRanges, syncImportedPortRanges } from "./import/port-ranges.js";
 // Execution and reporting.
-export { carryOverBuildCommand, checkImportDirArg, executeImport, importDirArg, importFailure, importReport, installImportAgentSkills, nonInteractiveRefusal, resolveImportOptions, runImport, runImportCaptured, syncImportedManifestCommands, } from "./import/run.js";
+export { carryOverBuildCommand, checkImportDirArg, executeImport, importDirArg, importFailure, importReport, importTargetNotice, installImportAgentSkills, nonInteractiveRefusal, qualifyImportLine, resolveImportOptions, runImport, runImportCaptured, syncImportedManifestCommands, } from "./import/run.js";
 export { findSkippedProcfiles, importTargetDir, skippedImportSources, skippedSourcesNotice, } from "./import/skipped-sources.js";
 // The coverage summary: what an import dropped, approximated or skipped by design.
 export { customNetworkNames, formatCoverageBlock, importCoverage, importCoverageSummary, importedFiles, networksFinding, portRangeFindings, } from "./import/summary.js";

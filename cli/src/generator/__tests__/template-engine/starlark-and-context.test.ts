@@ -20,6 +20,10 @@ describe("starlark helper", () => {
     expect(render("C:\\dir\\")).toBe('"C:\\\\dir\\\\"');
   });
 
+  it("escapes a newline so it cannot split the string literal across lines", () => {
+    expect(render("services/**/a\nb")).toBe('"services/**/a\\nb"');
+  });
+
   it("escapes quotes and backslashes in object keys too", () => {
     expect(render({ 'a"b\\': "x" })).toBe('{"a\\"b\\\\": "x"}');
   });
@@ -41,6 +45,26 @@ describe("starlark helper", () => {
 
   it("json helper emits compact JSON", () => {
     expect(compile("{{{json v}}}")({ v: { a: 1, b: [null] } })).toBe('{"a":1,"b":[null]}');
+  });
+});
+
+describe("spec.master and Tiltfile render project fields as Starlark strings", () => {
+  it("quotes project.version and discovery.paths without HTML entities or split literals", () => {
+    const engine = new TemplateEngine();
+    const context = engine.buildContext(
+      projectConfig({
+        project: { name: "app", version: `1.0.0'&x=1"\\` },
+        discovery: { paths: ["services/**/a\nb"] },
+      }),
+    );
+
+    const specMaster = engine.generateSpecMaster(context);
+    expect(specMaster).not.toContain("&#x");
+    expect(specMaster).not.toContain("&amp;");
+    expect(specMaster).toContain(`VERSION = "1.0.0'&x=1\\"\\\\",`);
+    expect(specMaster).toContain('RESOURCE_PATTERNS = ["services/**/a\\nb"],');
+
+    expect(engine.generateTiltfile(context)).not.toContain("&#x");
   });
 });
 

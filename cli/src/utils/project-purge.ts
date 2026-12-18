@@ -242,6 +242,12 @@ export function listActiveContainerNames(docker: DockerRun = defaultDocker): Set
   }
 }
 
+/** Drops a leading `Untagged:` and the spaces after it, without a backtracking regex. */
+function stripUntaggedPrefix(line: string): string {
+  const prefix = "Untagged:";
+  return line.startsWith(prefix) ? line.slice(prefix.length).trimStart() : line;
+}
+
 /**
  * The names Docker reported removing in the stdout of a failed batch `docker rm`/`volume rm`/`network rm`/`image rm`.
  * Docker keeps going past a refused object, so the batch's stdout lists the ones it did remove.
@@ -252,7 +258,7 @@ function removedInBatch(kind: keyof ProjectArtifacts, err: unknown, names: strin
   const removed = new Set<string>();
   for (const line of lines(stdout)) {
     // `docker image rm` prints `Untagged: <ref>` for each reference it removed.
-    const name = kind === "images" ? line.replace(/^Untagged:\s*/, "") : line;
+    const name = kind === "images" ? stripUntaggedPrefix(line) : line;
     if (wanted.has(name)) removed.add(name);
   }
   return removed;

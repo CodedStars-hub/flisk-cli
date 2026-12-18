@@ -1,6 +1,8 @@
 {
   "name": "edge-api",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "type": "module",
   "scripts": {
     "build": "nitropack build"

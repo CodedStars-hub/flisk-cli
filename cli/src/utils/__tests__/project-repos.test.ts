@@ -100,6 +100,23 @@ describe("project-repos utility", () => {
       expect(validateRepoUrl("https://github.com/repo|evil").valid).toBe(false);
       expect(validateRepoUrl("https://github.com/repo&evil").valid).toBe(false);
     });
+
+    it("redacts embedded credentials in validation error messages", () => {
+      const unsupported = validateRepoUrl("ftp://user:secret@example.com/org/repo.git");
+      expect(unsupported.valid).toBe(false);
+      expect(unsupported.reason).not.toContain("secret");
+      expect(unsupported.reason).toContain("ftp://***@example.com/org/repo.git");
+
+      const dangerous = validateRepoUrl("https://user:secret@example.com/org/repo;evil");
+      expect(dangerous.valid).toBe(false);
+      expect(dangerous.reason).not.toContain("secret");
+      expect(dangerous.reason).toContain("https://***@example.com/org/repo;evil");
+
+      const dash = validateRepoUrl("--upload-pack=https://user:secret@example.com/org/repo");
+      expect(dash.valid).toBe(false);
+      expect(dash.reason).not.toContain("secret");
+      expect(dash.reason).toContain("https://***@example.com/org/repo");
+    });
   });
 
   describe("validateRepoBranch", () => {
@@ -538,6 +555,45 @@ describe("project-repos utility", () => {
       expect((error as FliskError).message).toContain("***@github.com");
     });
 
+    it("passes raw credentials to git clone while redacting returned result URLs", async () => {
+      mkdirSync(join(tempDir, "services/existing"), { recursive: true });
+      const runner = cloneRunner("broken", "fatal: authentication failed");
+
+      const results = await cloneMissingRepos(
+        tempDir,
+        [
+          { url: "https://user:secret1@github.com/acme/existing.git", dir: "services/existing" },
+          { url: "https://user:secret2@github.com/acme/broken.git", dir: "services/broken" },
+          { url: "https://ghp_secret3@github.com/acme/new.git", dir: "services/new" },
+        ],
+        runner,
+      );
+
+      expect(runner.mock.calls.map((call) => call[0])).toEqual(
+        expect.arrayContaining([
+          expect.arrayContaining(["https://ghp_secret3@github.com/acme/new.git"]),
+        ]),
+      );
+      expect(results.map((r) => r.url)).toEqual([
+        "https://***@github.com/acme/existing.git",
+        "https://***@github.com/acme/broken.git",
+        "https://***@github.com/acme/new.git",
+      ]);
+      expect(JSON.stringify(results)).not.toContain("secret");
+    });
+
+    it("redacts credentials when cloneRepo rejects an invalid URL", async () => {
+      const error = await cloneRepo(
+        { url: "ftp://user:secret@github.com/acme/x.git", dir: "services/x" },
+        tempDir,
+        vi.fn(),
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(FliskError);
+      expect((error as FliskError).message).not.toContain("secret");
+      expect((error as FliskError).message).toContain("ftp://***@github.com/acme/x.git");
+    });
+
     it("clones multiple missing repos via cloneMissingRepos", async () => {
       const runner = vi.fn().mockImplementation(createCloneDestination);
       const results = await cloneMissingRepos(
@@ -665,6 +721,32 @@ describe("project-repos utility", () => {
         planRepoClones(tempDir, [{ url: "https://github.com/acme/x.git", dir: "../escape" }]),
       ).toThrow(FliskError);
     });
+
+    it("redacts embedded credentials in planned entries and validation errors", () => {
+      mkdirSync(join(tempDir, "services/present"), { recursive: true });
+
+      const plan = planRepoClones(tempDir, [
+        { url: "https://user:secret1@github.com/acme/orders.git", dir: "services/orders" },
+        { url: "https://ghp_secret2@github.com/acme/present.git", dir: "services/present" },
+      ]);
+
+      expect(plan.map((entry) => entry.url)).toEqual([
+        "https://***@github.com/acme/orders.git",
+        "https://***@github.com/acme/present.git",
+      ]);
+
+      let caught: unknown;
+      try {
+        planRepoClones(tempDir, [
+          { url: "ftp://user:secret3@github.com/acme/bad.git", dir: "services/bad" },
+        ]);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(FliskError);
+      expect((caught as FliskError).message).not.toContain("secret3");
+      expect((caught as FliskError).message).toContain("ftp://***@github.com/acme/bad.git");
+    });
   });
 
   describe("checkProjectRepos (doctor integration)", () => {
@@ -681,6 +763,25 @@ describe("project-repos utility", () => {
       expect(res.didPass).toBe(false);
       expect(res.message).toContain("1 service repository missing");
       expect(res.fix).toContain("flisk repos clone");
+    });
+
+    it("redacts embedded credentials in missing and invalid repository messages", async () => {
+      const missing = await checkProjectRepos(tempDir, [
+        { url: "https://ghp_secretToken@github.com/acme/missing.git", dir: "services/missing" },
+        { url: "https://user:passSecret@github.com/acme/other.git", dir: "services/other" },
+      ]);
+      expect(missing.didPass).toBe(false);
+      expect(missing.message).not.toContain("ghp_secretToken");
+      expect(missing.message).not.toContain("passSecret");
+      expect(missing.message).toContain("https://***@github.com/acme/missing.git");
+      expect(missing.message).toContain("https://***@github.com/acme/other.git");
+
+      const invalid = await checkProjectRepos(tempDir, [
+        { url: "ftp://user:passSecret@github.com/acme/bad.git", dir: "services/bad" },
+      ]);
+      expect(invalid.didPass).toBe(false);
+      expect(invalid.message).not.toContain("passSecret");
+      expect(invalid.message).toContain("ftp://***@github.com/acme/bad.git");
     });
 
     it("reports failure when target directory is not a git repository", async () => {

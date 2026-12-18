@@ -5,6 +5,10 @@ compatibility_date = "2026-10-01"
 # Runs on a timer only, so it has no public URL.
 workers_dev = false
 
+# Keep the logs, so a failed dispatch can be read after the run.
+[observability]
+enabled = true
+
 [triggers]
 # Once an hour: Cilytics every hour, the Discord bot every 5 hours (5 runs a day). See src/index.js.
 crons = ["17 * * * *"]

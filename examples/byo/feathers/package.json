@@ -1,2 +1,2 @@
-{ "name": "orders-api", "private": true, "type": "module",
+{ "name": "orders-api", "private": true, "license": "MIT", "engines": { "node": ">=22" }, "type": "module",
   "dependencies": { "@feathersjs/feathers": "^5.0.30", "@feathersjs/koa": "^5.0.30" } }

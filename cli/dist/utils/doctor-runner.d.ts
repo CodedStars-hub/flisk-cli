@@ -1,9 +1,15 @@
-/** Runs doctor checks, skips container checks once the runtime failed, and orders and summarises results. */
 import type { CheckResult } from "../types/index.js";
 import type { ExecAsync } from "./exec-async.js";
 /** Failures are shown before passing statuses, with a 5432 conflict first. */
 export declare function orderDoctorResults(results: CheckResult[]): CheckResult[];
-export declare function getDoctorOutcomeMessage(inProject: boolean, allPassed: boolean): string;
+export declare function getDoctorOutcomeMessage(inProject: boolean, allPassed: boolean, warningCount?: number): string;
+/**
+ * The final line of a human doctor run: ✓ for a clean pass, ✗ for a failure, and a yellow ⚠ for a pass with
+ * warnings, so warnings never turn the verdict red or green (#126).
+ */
+export declare function doctorVerdictLine(inProject: boolean, allPassed: boolean, warningCount?: number): string;
+/** How many checks of a run are non-blocking warnings (skipped checks are not warnings). */
+export declare function countDoctorWarnings(results: readonly CheckResult[]): number;
 export type DoctorCheckFn = ((exec?: ExecAsync) => CheckResult | Promise<CheckResult>) & {
     requiresContainerRuntime?: boolean;
     checkName?: string;

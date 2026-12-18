@@ -9,7 +9,10 @@
  * registry entry shows up in the completions without touching this file.
  */
 import type { Command, Option } from "commander";
-import { BACKEND_FRAMEWORKS } from "../backend-frameworks/registry.js";
+import {
+  BACKEND_FRAMEWORK_LANGUAGE_ALIASES,
+  BACKEND_FRAMEWORKS,
+} from "../backend-frameworks/registry.js";
 import { BACKEND_LANGUAGES } from "../backend-languages/registry.js";
 import { FRONTEND_FRAMEWORKS } from "../frontend-frameworks/registry.js";
 import {
@@ -142,7 +145,11 @@ const TYPE_VALUES: Record<string, TypeDependentValues> = {
   "--framework": {
     byType: {
       frontend: Object.keys(FRONTEND_FRAMEWORKS),
-      backend: Object.keys(BACKEND_FRAMEWORKS),
+      // The aliases (`fastapi`) are values `--framework` accepts, so completion offers them too (#548).
+      backend: [
+        ...Object.keys(BACKEND_FRAMEWORKS),
+        ...Object.keys(BACKEND_FRAMEWORK_LANGUAGE_ALIASES),
+      ],
       database: [...DATABASE_FRAMEWORKS],
       ...Object.fromEntries(
         Object.entries(PRESET_RESOURCE_TYPES).map(([type, { frameworks }]) => [
@@ -152,7 +159,10 @@ const TYPE_VALUES: Record<string, TypeDependentValues> = {
       ),
     },
     // `flisk resource` creates a backend unless the user asks for another type.
-    fallback: Object.keys(BACKEND_FRAMEWORKS),
+    fallback: [
+      ...Object.keys(BACKEND_FRAMEWORKS),
+      ...Object.keys(BACKEND_FRAMEWORK_LANGUAGE_ALIASES),
+    ],
   },
   "--language": {
     byType: { backend: Object.keys(BACKEND_LANGUAGES) },

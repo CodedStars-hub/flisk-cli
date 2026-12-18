@@ -3,7 +3,7 @@
 FROM maven:3-eclipse-temurin-21@sha256:3e18d95a0a49d18aa5b075e5ee3c30a98078c382850467dcd4caa49bb7dc4038 AS build
 WORKDIR /work
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl unzip >/dev/null \
- && curl -fsSL "https://code.quarkus.io/d?g=dev.flisk&a=app&b=MAVEN&e=rest&e=smallrye-health&nc=true" -o starter.zip \
+ && curl --proto '=https' -fsSL "https://code.quarkus.io/d?g=dev.flisk&a=app&b=MAVEN&e=rest&e=smallrye-health&nc=true" -o starter.zip \
  && unzip -q starter.zip && rm starter.zip && ls
 WORKDIR /work/app
 RUN mvn -q -B -DskipTests package && ls target/quarkus-app

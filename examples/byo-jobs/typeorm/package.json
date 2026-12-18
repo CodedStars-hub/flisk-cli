@@ -1,6 +1,8 @@
 {
   "name": "typeorm-job",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "version": "0.0.0",
   "dependencies": {
     "pg": "^8.13.0",

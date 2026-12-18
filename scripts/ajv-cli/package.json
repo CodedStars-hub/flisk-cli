@@ -1,6 +1,8 @@
 {
   "name": "flisk-e2e-ajv-cli",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "version": "1.0.0",
   "devDependencies": {
     "ajv-cli": "5.0.0"

@@ -155,19 +155,41 @@ describe("collectAnswers without a terminal", () => {
     await expect(collectAnswers("shop", { runtime: "vm" }, false)).rejects.toThrow(/local, docker/);
   });
 
-  it("points a --backend from Python, Go or Rust at --language", async () => {
+  it("accepts --backend fastapi as the Python backend, like --language python (#548)", async () => {
+    const byFramework = await collectAnswers(
+      "shop",
+      { backend: "fastapi", language: "python" },
+      false,
+    );
+    const byLanguage = await collectAnswers("shop", { language: "python" }, false);
+    expect(byFramework.backend).toEqual({ language: "python" });
+    expect(byFramework.backend).toEqual(byLanguage.backend);
+
+    const bare = await collectAnswers("shop", { backend: "fastapi" }, false);
+    expect(bare.backend).toEqual({ language: "python" });
+    const capitalised = await collectAnswers("shop", { backend: "FastAPI" }, false);
+    expect(capitalised.backend).toEqual({ language: "python" });
+
+    await expect(
+      collectAnswers("shop", { backend: "fastapi", language: "go" }, false),
+    ).rejects.toThrow(/--backend fastapi runs on python, not go/);
+  });
+
+  it("points a --backend Flisk does not scaffold at --language", async () => {
     const unknown = (value: string) =>
       collectAnswers("shop", { backend: value }, false).catch((err: unknown) => err);
 
-    const fastapi = await unknown("fastapi");
-    expect(fastapi).toBeInstanceOf(FliskError);
-    expect((fastapi as FliskError).suggestions.join("\n")).toContain("--language python");
+    // The Python scaffold is FastAPI, so flask must not alias to it and silently build FastAPI.
+    const flask = await unknown("flask");
+    expect(flask).toBeInstanceOf(FliskError);
+    expect((flask as FliskError).suggestions.join("\n")).toContain("--language python");
 
     const gin = await unknown("gin");
     expect((gin as FliskError).suggestions.join("\n")).toContain("--language go");
 
     const nope = await unknown("nope");
     expect((nope as FliskError).message).toContain('Unknown --backend "nope"');
+    expect((nope as FliskError).message).toContain("fastapi");
     expect((nope as FliskError).suggestions.join("\n")).toContain("--language python|go|rust");
   });
 
@@ -995,14 +1017,15 @@ describe("flisk create (the real CLI, no terminal)", () => {
     expect(run.stdout).not.toContain("npm run dev");
   });
 
-  it("the Docker route still writes the container-based project", () => {
+  it("the Docker route still writes the container-based project, without a standalone Vite Dockerfile", () => {
     const run = runFlisk(["create", "shop", "--runtime", "docker", "--yes"], {
       cwd: dirOf(),
       timeout: 180_000,
     });
     expect(run.status, run.stdout + run.stderr).toBe(0);
     const web = join(dirOf(), "shop", "services", "main", "shop-web");
-    expect(existsSync(join(web, "Dockerfile"))).toBe(true);
+    expect(existsSync(join(web, "Dockerfile"))).toBe(false);
+    expect(existsSync(join(web, "service.json"))).toBe(true);
     expect(existsSync(join(web, "vite.config.ts"))).toBe(false);
     expect(run.stdout).toContain("flisk up main");
     expect(run.stdout).toMatch(/Docker and Tilt/);

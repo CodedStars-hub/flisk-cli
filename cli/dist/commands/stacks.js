@@ -6,11 +6,37 @@ import { routeUsageErrorsToJson } from "../utils/command-helpers.js";
 import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { errorFactories, FliskError, runCommand } from "../utils/errors.js";
 import { formatCount, showDetail, showEmptyState, showStep } from "../utils/formatting.js";
-import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
+import { createMachineEnvelope, writeMachineError, } from "../utils/machine-output.js";
 import { findProjectRoot } from "../utils/paths.js";
 import { readProjectJson } from "../utils/project-reader.js";
 import { addProjectOption } from "../utils/project-resolution.js";
-import { skippedServiceFiles, stackExists } from "../utils/services.js";
+import { discoverResourcesWithProblems, discoverStackNames, discoverStacks, skippedServiceFiles, stackExists, } from "../utils/services.js";
+/**
+ * The `flisk stacks --json` envelope. The command and the MCP `stack_list` tool both call it, so the tool answers
+ * in-process with exactly the bytes the CLI prints (#887).
+ */
+export function stacksEnvelope(projectRoot, options = {}, context) {
+    readProjectJson(projectRoot, { rejectInvalid: true });
+    // The command passes the discovery it already made; the MCP tool has none.
+    const { resources, problems } = context ?? discoverResourcesWithProblems(projectRoot);
+    const stackName = options.stack;
+    if (stackName !== undefined && (stackName === "" || !stackExists(stackName, resources))) {
+        throw errorFactories.stackNotFound(stackName, discoverStackNames(projectRoot, resources));
+    }
+    const discovered = context?.stacks ?? discoverStacks(resources);
+    const visibleStacks = stackName !== undefined ? discovered.filter((stack) => stack.name === stackName) : discovered;
+    return createMachineEnvelope({
+        stacks: visibleStacks.map((stack) => ({
+            name: stack.name,
+            resourceCount: stack.resourceCount,
+            ...(options.verbose === true ? { description: stack.description } : {}),
+            ...(options.services === true
+                ? { services: stack.resources.map((service) => service.name) }
+                : {}),
+        })),
+        ...skippedServiceFiles(problems, projectRoot),
+    });
+}
 export const stacksCommand = addProjectOption(routeUsageErrorsToJson(new Command("stacks")), "stacks")
     .description("List all stacks and their resources")
     .alias("ls") // Keep 'flisk ls' as shorthand
@@ -47,13 +73,9 @@ export const stacksCommand = addProjectOption(routeUsageErrorsToJson(new Command
             : discovery.stacks;
         const visibleNames = visibleStacks.map((stack) => stack.name);
         if (options.json) {
-            const stacks = visibleStacks.map((stack) => ({
-                name: stack.name,
-                resourceCount: stack.resourceCount,
-                ...(verbose ? { description: stack.description } : {}),
-                ...(options.services ? { services: stack.resources.map((service) => service.name) } : {}),
-            }));
-            console.log(JSON.stringify(createMachineEnvelope({ stacks, ...skippedServiceFiles(discovery.problems) })));
+            if (!projectRoot)
+                writeMachineError(errorFactories.notInProject());
+            console.log(JSON.stringify(stacksEnvelope(projectRoot, { stack: stackName, verbose, services: options.services === true }, discovery)));
             return;
         }
         if (visibleNames.length === 0) {

@@ -6,6 +6,11 @@ import { sectionTitle, useTUITheme } from "../../../components/ui-theme.js";
 import { ScreenSelectList } from "./select-list.js";
 import type { TuiScreen, TuiScreenProps } from "./types.js";
 
+function formatServiceConfig(config: unknown): string {
+  const serialized = JSON.stringify(config, null, 2);
+  return serialized === undefined ? "No configuration available" : serialized.slice(0, 1000);
+}
+
 const ConfigScreen: React.FC<TuiScreenProps> = ({ selectedServiceData, ...listProps }) => {
   const theme = useTUITheme();
   return (
@@ -24,7 +29,7 @@ const ConfigScreen: React.FC<TuiScreenProps> = ({ selectedServiceData, ...listPr
             paddingX={1}
           >
             <Text color={theme.muted} wrap="wrap">
-              {JSON.stringify(selectedServiceData.service.config, null, 2).slice(0, 1000)}
+              {formatServiceConfig(selectedServiceData.service.config)}
             </Text>
           </Box>
         </Box>

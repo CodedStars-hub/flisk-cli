@@ -1,6 +1,8 @@
 {
   "name": "flisk-chaos",
   "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "description": "Chaos tests for service.json handling: random dependsOn edits checked against Tilt, flisk up and flisk config verify; a bulk check of good and corrupted service.json sets through the gates; a Docker tier that follows each value into the generated Compose file and Dockerfile. Needs tilt (and docker for the Docker tier) on PATH. Run: bun install && bun run chaos",
   "type": "module",
   "scripts": {

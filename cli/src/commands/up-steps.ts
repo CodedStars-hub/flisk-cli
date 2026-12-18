@@ -164,6 +164,7 @@ import {
   runSmokePlans,
   safeSmokeDeps,
 } from "../utils/smoke.js";
+import { removeStaleProjectImages } from "../utils/stale-projects.js";
 import { explainFailures, machineProblemFixes, withLoggedReasons } from "../utils/startup-fixes.js";
 import { buildStartupReport, isStartupStalled } from "../utils/startup-report.js";
 import { formatFailureDetail, formatStartupReport } from "../utils/startup-report-format.js";
@@ -209,6 +210,7 @@ import {
   getDisabledHealthResourceNames,
   getOptionalHealthResourceNames,
   healthProbeCannotRun,
+  nativeReadyTimeoutMs,
   tiltGetUiResources,
   tiltResourceLogs,
   waitForTiltResourcesReady,
@@ -1059,7 +1061,7 @@ export async function checkStackUrls(
   const targets = buildPrintedUrlTargets(resources, ingressPort, deferred);
   if (targets.length === 0) return [];
   let uiResources: Promise<string | null> | undefined;
-  return (deps.check ?? checkPrintedUrls)(targets, {
+  const checks = await (deps.check ?? checkPrintedUrls)(targets, {
     diagnosis: {
       hasExited: async (name) => {
         uiResources ??= tiltGetUiResources(tiltPort);
@@ -1069,6 +1071,11 @@ export async function checkStackUrls(
       logs: (name) => tiltResourceLogs(tiltPort, name),
     },
   });
+  // stderr, so `--json` output stays one envelope.
+  for (const check of checks) {
+    if (check.warning) console.warn(`⚠ ${check.url}: ${check.warning}`);
+  }
+  return checks;
 }
 
 /** The note `flisk up` prints for services a profile kept out. */
@@ -1513,6 +1520,20 @@ async function upCloneDeclaredRepos(run: UpRun): Promise<void> {
 }
 
 /**
+ * The local-process ready timeout for this run (#809): an explicit `--wait-timeout` wins, then
+ * FLISK_UP_READY_TIMEOUT_MS when it is set to a valid value. Undefined otherwise, so the supervisor keeps
+ * its 60s default instead of inheriting the container path's 15 minutes.
+ */
+function readyTimeoutForNativeRun(options: UpOptions): number | undefined {
+  const parsed =
+    typeof options.waitTimeout !== "undefined" ? parseWaitTimeout(options.waitTimeout) : undefined;
+  return nativeReadyTimeoutMs(
+    parsed?.ok ? parsed.seconds * 1000 : undefined,
+    process.env.FLISK_UP_READY_TIMEOUT_MS,
+  );
+}
+
+/**
  * A plain Node repo with no project root, service.json, Compose, or Tiltfile: infer one service from package.json.
  * Inference is skipped when a stack name, --only, --env-file or --profile is given.
  */
@@ -1545,6 +1566,7 @@ async function upInferredNodeProject(run: UpRun): Promise<void> {
       quiet: run.options.quiet,
       force: run.options.force,
       emit: run.emit,
+      readyTimeoutMs: readyTimeoutForNativeRun(run.options),
       inferred: { command: inferredProject.command, script: inferredProject.script },
     });
     run.didFinish = true;
@@ -1635,6 +1657,7 @@ async function upNativeRun(run: UpRun): Promise<void> {
       quiet: run.options.quiet,
       force: run.options.force,
       emit: run.emit,
+      readyTimeoutMs: readyTimeoutForNativeRun(run.options),
     });
     run.didFinish = true;
   }
@@ -1716,6 +1739,13 @@ async function upDockerMaintenance(run: UpRun): Promise<void> {
       chalk.gray(
         `Removed ${tilt.removed.length} superseded tilt-* image(s) (up to ${(tilt.removedBytes / 1e9).toFixed(1)} GB).`,
       ),
+    );
+  }
+  // A deleted project folder leaves its images behind: nothing else runs `flisk down` for it.
+  const orphaned = removeStaleProjectImages();
+  if (orphaned.length > 0 && !run.options.quiet) {
+    console.log(
+      chalk.gray(`Removed ${orphaned.length} image(s) of projects whose folders are gone.`),
     );
   }
   const cache = await enforceBuildCacheCeiling();

@@ -301,7 +301,8 @@ describe("super-agent planner", () => {
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "medium", format: { type: "json_schema" } },
-      messages: [{ role: "user", content: "explain flisk and mcp" }],
+      // Fenced, so a goal cannot pass for the planner's own instructions.
+      messages: [{ role: "user", content: "<user_goal>\nexplain flisk and mcp\n</user_goal>" }],
     });
   });
 

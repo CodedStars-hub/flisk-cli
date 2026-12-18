@@ -5,6 +5,7 @@ import type { execSync } from "node:child_process";
 import type { DiscoveredResource, HostPortPlan } from "../../types/index.js";
 import type { HostInfo } from "../../utils/agent-host.js";
 import type { DiskRuntime } from "../../utils/disk-guard.js";
+import type { DoctorSourceScan } from "../../utils/doctor/source-scan.js";
 import type { DoctorProbeEnvironment } from "../../utils/doctor-probe-cache.js";
 import type { ExecAsync } from "../../utils/exec-async.js";
 import type { HostCommandCache } from "../../utils/host-command-cache.js";
@@ -54,6 +55,8 @@ export interface DoctorRunContext {
   manifestTypoNotes: () => string[];
   /** Resolved lazily and memoized: the file-sharing and network probes share one resolved identity. */
   probeEnv: () => Promise<DoctorProbeEnvironment>;
+  /** The run-scoped source scan: `src/` listings and reads are shared by every source-reading check in this run (#879). */
+  sourceScan?: DoctorSourceScan;
   /** Hard timeout for the Docker bind-mount probe, in milliseconds. */
   dockerProbeTimeout: number;
   /** What the disk check sizes for: a mixed local-process run still needs Docker for its image services. */

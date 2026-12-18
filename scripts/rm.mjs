@@ -23,6 +23,6 @@ try {
     rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 } catch (error) {
-  console.error(`rm: ${error.message}`);
+  console.error(`rm: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
   process.exit(1);
 }

@@ -149,7 +149,7 @@ export async function run({
   try {
     for (const e of await loadRegistry()) if (e.discord) people.set(e.github.toLowerCase(), e.discord);
   } catch (error) {
-    log(`::warning::Could not read the Discord contributor map: ${error.message}`);
+    log(`::warning::Could not read the Discord contributor map: ${String(error.message).replaceAll(/[\r\n]+/g, " ")}`);
   }
   const content = buildMessage(version, items, people);
   if (!content) return log(`::warning::No changelog entry for ${version}; not posting on Discord.`);

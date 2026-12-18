@@ -561,6 +561,39 @@ describe("project command action", () => {
     }
   });
 
+  it("requires --force before using --config-file in an existing project", async () => {
+    const original = writeProjectConfig(projectConfig([]));
+    await expect(runProject({ yes: true, configFile: join(root, "missing.json") })).rejects.toThrow(
+      "`--config-file` requires `--force` when .flisk/project.json exists",
+    );
+    expect(readFileSync(projectJsonPath(), "utf-8")).toBe(original);
+    expect(mocks.generateMasterConfigs).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["--check", { check: true }],
+    ["--force", { force: true }],
+    ["--config-file", { configFile: "missing.json" }],
+  ] as const)("refuses %s before cloning a starter template", async (flag, options) => {
+    await expect(
+      runProject({ ...options, yes: true, path: join(root, "starter") }, "swarm"),
+    ).rejects.toThrow(`Starter templates do not accept \`${flag}\``);
+    expect(existsSync(join(root, "starter"))).toBe(false);
+  });
+
+  it("loads --config-file with --force and saves the old manifest", async () => {
+    const original = writeProjectConfig(projectConfig([]));
+    const replacement = projectConfig([]);
+    replacement.project.name = "replacement";
+    const configFile = join(root, "replacement.json");
+    writeFileSync(configFile, JSON.stringify(replacement));
+
+    await runProject({ yes: true, force: true, configFile });
+
+    expect(readProjectConfig().project.name).toBe("replacement");
+    expect(readFileSync(`${projectJsonPath()}.bak`, "utf-8")).toBe(original);
+  });
+
   it("refuses --name with --config-file", async () => {
     const customPath = join(root, "custom-config.json");
     writeFileSync(customPath, JSON.stringify(projectConfig([]), null, 2));

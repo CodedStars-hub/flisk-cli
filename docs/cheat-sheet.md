@@ -422,7 +422,7 @@ flisk up --json &                # one JSON object when ready; Tilt keeps runnin
 | `--env-file <path>` | Use this project env file for the run instead of .env (for example: --env-file .env.integration) |
 | `--no-gateway` | Run without gateway routing (no Traefik). Needs `"capabilities": { "gateway": false }` in `.flisk/project.json`; regenerates `.flisk/.flisk-out/` from it |
 | `--wait` | Start the stack in the background and return once every service is healthy (exit 0), or when it fails or `--wait-timeout` passes (exit 1). Services with `sablier.deferStart` are not waited for: they stay stopped until their first request. A stack that is already running (local processes, or a Tilt started earlier) returns success without checking health. The stack keeps running; `flisk down` stops it |
-| `--wait-timeout <seconds>` | With --wait: seconds to wait for a healthy stack, 1 to 21600 (default 1800) |
+| `--wait-timeout <seconds>` | With --wait: seconds to wait for a healthy stack, 1 to 21600 (default 1800). When given, it also caps local-process readiness (default 60s, or `FLISK_UP_READY_TIMEOUT_MS`) |
 | `--dry-run` | Show what would start |
 | `-f`, `--force` | Kill an existing Tilt process before starting |
 | `--ignore-drift` | Start even if generated files differ from `service.json` |
@@ -894,7 +894,7 @@ stdout holds one JSON document (one line per call); diagnostics go to stderr. Se
 | `FLISK_BIND_ADDRESS` | Bind address for dev ports (default `127.0.0.1`; `0.0.0.0` to test from a phone) |
 | `TILT_PORT` | Tilt UI port (default 10350) |
 | `FLISK_SERVICE_BASE_URL` | Base URL for doctor pings and `up` smoke checks (default `<project>.localhost`) |
-| `FLISK_UP_READY_TIMEOUT_MS` | How long `flisk up --json` waits for readiness (default 15 minutes) |
+| `FLISK_UP_READY_TIMEOUT_MS` | How long `flisk up` waits for readiness: container projects default to 15 minutes, local-process projects to 60s. An explicit `--wait-timeout` wins over it |
 | `FLISK_UP_FAILURE_GRACE_MS` | How long `flisk up` keeps waiting on a container that is running but failing its health check, such as a database on its first start, before reporting it failed (default 2 minutes) |
 | `FLISK_ALLOW_NATIVE_WINDOWS` | Set to `1` to allow `flisk up` on native Windows |
 | `FLISK_DEMO_ON_KIRI` | Set to `1` to run the full `flisk demo` on Kiri. Without it the demo runs as local processes there, because Kiri 0.2.1 cannot build its images |

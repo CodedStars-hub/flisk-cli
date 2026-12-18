@@ -79,6 +79,8 @@ const sha = (path: string) => createHash("sha256").update(readFileSync(path)).di
 // base, and tsconfig.test.json is added. Re-captured for #5480: the service package is scoped to the project name
 // (`@shop/orders-api` in this pinned project) instead of the literal `@project/orders-api`.
 // Re-captured for #153: the Bun `src/index.ts` uses template literals and `const allReady`, and the
+// Re-captured for #1004: tsconfig.test.json now lists "types": ["node", "bun"] so the scaffolded
+// bun:test imports typecheck. That is the only file that differs.
 // backend `biome.json` drops the `useConst`/`useTemplate` carve-outs, so the scaffold passes its own
 // `biome check .` under the recommended rules. Those are the only two files that differ.
 const BUN_BASELINE: Record<string, string> = {
@@ -90,7 +92,7 @@ const BUN_BASELINE: Record<string, string> = {
   "src/index.ts": "ec79022700156a478c68f1a497bb16c2dbf44c816b3c41bdbc717cf564cb2879",
   "tests/orders-api.test.ts": "33c79ff360251f3795409dee54ee846dd5badb5eedb3fe92628b6dcf182be862",
   "tsconfig.json": "79a89a4a6fc050ca36cf5c1cc6127dac3de41b19a9072a4f1a349cf724ccd2b6",
-  "tsconfig.test.json": "d60cb0d6c69cb8ceb89265572cb613dbedf3bbbae3dff27097ca30915d9524c9",
+  "tsconfig.test.json": "76ad5dc755a13d74de91864b367dd29786edfea063e6768bf68a35698a1c31ca",
 };
 
 describe("backend language registry", () => {

@@ -6,7 +6,8 @@ import { formatCount } from "../../formatting.js";
 import { findProjectRoot } from "../../paths.js";
 import { isApiServiceType } from "../../resource-kind.js";
 import { discoverResourcesFromRoot } from "../../services.js";
-import { COMMENT_LINE, listSourceFiles, projectName } from "./shared.js";
+import { createDoctorSourceScan } from "../source-scan.js";
+import { COMMENT_LINE, projectName } from "./shared.js";
 /** Backends are the only resources that listen on their `port`. */
 function backendPorts(resources) {
     const ports = new Map();
@@ -64,15 +65,15 @@ export function checkServiceUrlPorts(projectRoot = findProjectRoot() ?? process.
     };
 }
 const LOCALHOST_PORT = /(?:localhost|127\.0\.0\.1):(\d{2,5})\b/g;
-export function checkFrontendBackendUrls(projectRoot = findProjectRoot() ?? process.cwd()) {
+export function checkFrontendBackendUrls(projectRoot = findProjectRoot() ?? process.cwd(), scan = createDoctorSourceScan()) {
     const resources = discoverResourcesFromRoot(projectRoot);
     const byPort = new Map([...backendPorts(resources)].map(([name, port]) => [port, name]));
     const problems = [];
     for (const resource of resources.filter((r) => r.config?.appType === "frontend")) {
-        for (const file of listSourceFiles(join(resource.path, "src"))) {
-            readFileSync(file, "utf-8")
-                .split("\n")
-                .forEach((line, index) => {
+        for (const file of scan.listSourceFiles(join(resource.path, "src"))) {
+            // Legacy URL-check semantics: an unreadable file surfaces as an error.
+            const text = scan.readTextStrict(file);
+            text.split("\n").forEach((line, index) => {
                 if (COMMENT_LINE.test(line))
                     return;
                 for (const [, portText] of line.matchAll(LOCALHOST_PORT)) {

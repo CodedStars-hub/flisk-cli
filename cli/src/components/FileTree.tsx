@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 import { Box, Text } from "ink";
 import type React from "react";
-import { useState } from "react";
 import type { FileNode, FileTreeProps, FileType } from "../types/index.js";
 import { formatBytes } from "../utils/formatting.js";
 import { useTUITheme } from "./ui-theme.js";
@@ -31,23 +30,49 @@ export function expandMarker(ascii: boolean, isExpanded: boolean): string {
   return isExpanded ? "\u25BC" : "\u25B6";
 }
 
-// biome-ignore lint/correctness/noUnusedFunctionParameters: reserved callback prop kept in the component API
-export const FileTree: React.FC<FileTreeProps> = ({ nodes, onSelect, selectedPath }) => {
-  const theme = useTUITheme();
-  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
-
-  const _toggleNode = (path: string) => {
-    const newExpanded = new Set(expandedNodes);
-    if (newExpanded.has(path)) {
-      newExpanded.delete(path);
-    } else {
-      newExpanded.add(path);
+/** Collect directory paths that contain a descendant matching `targetPath`. */
+function collectAncestorPaths(
+  nodes: readonly FileNode[],
+  targetPath: string,
+  ancestors: Set<string>,
+): boolean {
+  let found = false;
+  for (const node of nodes) {
+    if (node.path === targetPath) {
+      found = true;
     }
-    setExpandedNodes(newExpanded);
-  };
+    if (node.type === "directory" && node.children?.length) {
+      if (collectAncestorPaths(node.children, targetPath, ancestors)) {
+        ancestors.add(node.path);
+        found = true;
+      }
+    }
+  }
+  return found;
+}
+
+/** Return the set of ancestor directory paths that must be expanded to reveal `targetPath`. */
+export function findAncestorDirectoryPaths(
+  nodes: readonly FileNode[],
+  targetPath: string | undefined,
+): Set<string> {
+  const ancestors = new Set<string>();
+  if (targetPath) {
+    collectAncestorPaths(nodes, targetPath, ancestors);
+  }
+  return ancestors;
+}
+
+export const FileTree: React.FC<FileTreeProps> = ({
+  nodes,
+  selectedPath,
+  defaultExpanded = false,
+}) => {
+  const theme = useTUITheme();
+  const expandedAncestors = findAncestorDirectoryPaths(nodes, selectedPath);
 
   const renderNode = (node: FileNode, depth: number = 0): React.ReactElement => {
-    const isExpanded = expandedNodes.has(node.path);
+    const isExpanded = defaultExpanded || expandedAncestors.has(node.path);
     const isSelected = selectedPath === node.path;
     const indent = "  ".repeat(depth);
 
@@ -82,7 +107,7 @@ export const FileTree: React.FC<FileTreeProps> = ({ nodes, onSelect, selectedPat
         >
           {indent} {icon} {node.name}
         </Text>
-        {node.size && (
+        {node.size !== undefined && (
           <Text color={theme.muted} dimColor={theme.dimMuted} bold={theme.boldMuted}>
             {" "}
             ({formatBytes(node.size)})

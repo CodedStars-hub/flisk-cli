@@ -148,8 +148,8 @@ SUPPORTED_FEATURES = [
 # =============================================================================
 
 PROJECT = struct(
-NAME = "{{project.name}}",
-VERSION = "{{project.version}}",
+NAME = {{starlark project.name}},
+VERSION = {{starlark project.version}},
 
 PHASES = struct(
 PRE_ALPHA = FOCUS_PRE_ALPHA,

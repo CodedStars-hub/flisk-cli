@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { argSpec, option, positional } from "../../spec-args.js";
+import { stacksEnvelope } from "../../../commands/stacks.js";
+import type { McpToolResult } from "../../server.js";
+import { argSpec, flag, option, positional } from "../../spec-args.js";
+import { inProcessResult, toolProjectRoot } from "../in-process.js";
 
 /**
  * The stack family: stack topology (`stack_list`), the ingress URLs across stacks (`network_list`) and assigning
@@ -22,6 +25,22 @@ export const stackListArgs = argSpec(
 export function buildStackListArgs(args: Record<string, unknown>): string[] {
   return stackListArgs.build(args);
 }
+
+/**
+ * `stack_list` without a child process: the command's own report runs in the server, so a warm call costs the
+ * project's discovery cache and nothing else (#887).
+ */
+export const stackListRun =
+  () =>
+  async (args: Record<string, unknown>): Promise<McpToolResult> => {
+    // A bad argument throws (an invalid-params error), as it does for every tool; a bad project or a missing one is
+    // the command's error envelope.
+    const services = flag(args.services, "services");
+    const verbose = flag(args.verbose, "verbose");
+    return inProcessResult(() =>
+      stacksEnvelope(toolProjectRoot(args.projectPath), { services, verbose }),
+    );
+  };
 
 /** The `network_list` tool's arguments, bound to the `flisk networks` spec. */
 export const networkListArgs = argSpec(

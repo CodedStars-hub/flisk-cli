@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { generateMasterConfigs } from "../../generator/template-engine.js";
 import type { DiscoveredResource } from "../../types/index.js";
@@ -65,11 +65,28 @@ export async function writeStackAssignments(args: {
   const previousStackByConfigPath = new Map(
     args.resources.map((resource) => [resource.configPath, resource.stack] as const),
   );
-  const assigned: { name: string; configPath: string }[] = [];
-  const changedPaths = new Set<string>();
+  // Read, parse and check every manifest before the first write, so a manifest that cannot be updated fails the
+  // whole command and leaves the others as they were (#801).
+  const loaded = new Map<string, { content: string; config: StackResourceConfig }>();
   for (const configPath of args.selectedPaths) {
     const content = readFileSync(configPath, "utf-8");
     const config = parseStackResourceConfig(content, configPath);
+    try {
+      accessSync(configPath, constants.W_OK);
+    } catch {
+      throw new FliskError(`Cannot write ${configPath}: permission denied.`, [
+        "Make the file writable, then run this again; no resource was changed",
+      ]);
+    }
+    loaded.set(configPath, { content, config });
+  }
+  const assigned: { name: string; configPath: string }[] = [];
+  const changedPaths = new Set<string>();
+  for (const configPath of args.selectedPaths) {
+    const { content, config } = loaded.get(configPath) as {
+      content: string;
+      config: StackResourceConfig;
+    };
     if (args.remove) delete config.stack;
     else config.stack = args.targetStack ?? undefined;
 

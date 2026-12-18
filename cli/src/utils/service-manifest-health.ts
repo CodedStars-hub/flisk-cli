@@ -11,7 +11,7 @@ import { PORT_MAX, PORT_MIN } from "./service-manifest-rules.js";
  * quotes, line breaks, and YAML syntax. Mirrors `health_path_ok` in `runtime/engine/topologies/tilt/manifest/parser.star`.
  */
 export const HEALTH_PATH_PATTERN =
-  /^\/(?:[a-z0-9/-]|\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[a-z0-9/-]*)?\})*$/;
+  /^\/(?:[A-Za-z0-9._~/-]|\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[A-Za-z0-9._~/-]*)?\})*$/;
 
 export interface ParsedHealthCheckConfig {
   enabled: boolean;

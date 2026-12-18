@@ -39,7 +39,7 @@ const FEATURE_ANCHORS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^build\.target /, "cov-build-target"],
   [/^build\.args /, "cov-build-args"],
   [
-    /env interpolation default for |reads bare \$.* from the project \.env/,
+    /env interpolation default for |reads bare \$.* from the project \.env|which flisk import does not resolve from \.env/,
     "cov-env-interpolation",
   ],
   [/build\.cache_from/, "cov-build-cache-from"],
@@ -94,8 +94,8 @@ function categoryOf(text: string): CoverageCategory | null {
 const SERVICE_HEADER = /^ {2}(\S+)\s+\((?:service|job)\b/;
 const NOTE_LINE = /^\s+note:\s+(\S.*)$/;
 const REJECTED_LINE = /^ {2}not written: (.*?): (.*)$/;
-const SKIPPED_HEADER = /^Skipped \/ not fully imported:\s*$/;
-const SCAN_NOTES_HEADER = /^Scan notes:\s*$/;
+const SKIPPED_HEADER = "Skipped / not fully imported:";
+const SCAN_NOTES_HEADER = "Scan notes:";
 // A skip line is "<indent><name> [<tag>]: <text>". The indented head and the tag are matched
 // separately and the tag from the right: a ".*" between overlapping sets is what made the old
 // single expression super-linear (typescript:S8786).
@@ -130,11 +130,11 @@ export function importCoverage(importerStdout: string): ImportCoverage {
       service = header[1];
       continue;
     }
-    if (SKIPPED_HEADER.test(line)) {
+    if (line === SKIPPED_HEADER) {
       inSkips = true;
       continue;
     }
-    if (SCAN_NOTES_HEADER.test(line)) {
+    if (line === SCAN_NOTES_HEADER) {
       inSkips = false;
       continue;
     }
@@ -511,7 +511,7 @@ export function missingComposeIncludeTargets(
   readFile: (path: string) => string | null = (path) =>
     existsSync(path) ? readFileSync(path, "utf-8") : null,
 ): string[] {
-  const candidates = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+  const candidates = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
   const missing: string[] = [];
   for (const file of candidates) {
     const text = readFile(join(dir, file));
@@ -682,7 +682,7 @@ export function missingBuildTargetErrors(
   readFile: (path: string) => string | null = (path) =>
     existsSync(path) ? readFileSync(path, "utf-8") : null,
 ): string[] {
-  const candidates = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+  const candidates = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
   const errors: string[] = [];
   for (const file of candidates) {
     const compose = readFile(join(dir, file));
@@ -742,11 +742,139 @@ export function buildTargetAndArgsFindings(
 
 const ENVIRONMENT_FIELD = /^\s*environment\s*:\s*(.*)$/;
 const ENV_DEFAULT_VAR = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-|-|:\?|\?)[^}]*\}/g;
+const BRACED_VAR = /\$\{[A-Za-z_][A-Za-z0-9_]*[^}]*\}/g;
 const BARE_ENV_VAR = /(^|[^$])\$([A-Za-z_][A-Za-z0-9_]*)/g;
+// Fields whose placeholders Flisk keeps on purpose and resolves when the project runs:
+// `ports` publish strings, volume sources and `extra_hosts` addresses read the project
+// `.env` at runtime, and `build.args` values are interpolated by the build engine. Every
+// other service field keeps the placeholder as written (#589).
+const PRESERVED_PLACEHOLDER_FIELDS = new Set(["ports", "volumes", "extra_hosts"]);
+
+/** A Compose line with `$$` escapes masked, so only real interpolation is matched. */
+function maskEscapedDollars(line: string): string {
+  return line.replace(/\$\$/g, "\0\0");
+}
+
+/** True when a quote at `index` opens a quoted scalar rather than sitting inside a plain one. */
+function isFlowQuoteStart(text: string, index: number): boolean {
+  for (let i = index - 1; i >= 0; i--) {
+    const char = text[i];
+    if (char === " " || char === "\t" || char === "\n") continue;
+    return char === ":" || char === "[" || char === "{" || char === ",";
+  }
+  return true;
+}
+
+/** The entries of a YAML flow mapping body, split on top-level commas outside quotes. */
+function splitFlowEntries(body: string): string[] {
+  const entries: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < body.length; i++) {
+    const char = body[i];
+    if (quote) {
+      if (quote === '"' && char === "\\") i++;
+      else if (char === quote && quote === "'" && body[i + 1] === "'") i++;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if ((char === '"' || char === "'") && isFlowQuoteStart(body, i)) quote = char;
+    else if (char === "{" || char === "[") depth++;
+    else if (char === "}" || char === "]") depth--;
+    else if (char === "," && depth === 0) {
+      entries.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  entries.push(body.slice(start));
+  return entries.map((entry) => entry.trim()).filter(Boolean);
+}
+
+/** The key/value pairs of a YAML flow mapping body (`{image: nginx:$TAG, hostname: web}`). */
+function flowEntries(body: string): { key: string; value: string }[] {
+  const entries: { key: string; value: string }[] = [];
+  for (const entry of splitFlowEntries(body)) {
+    let depth = 0;
+    let quote = "";
+    for (let i = 0; i < entry.length; i++) {
+      const char = entry[i];
+      if (quote) {
+        if (quote === '"' && char === "\\") i++;
+        else if (char === quote && quote === "'" && entry[i + 1] === "'") i++;
+        else if (char === quote) quote = "";
+        continue;
+      }
+      if ((char === '"' || char === "'") && isFlowQuoteStart(entry, i)) quote = char;
+      else if (char === "{" || char === "[") depth++;
+      else if (char === "}" || char === "]") depth--;
+      else if (char === ":" && depth === 0) {
+        // The key separator is followed by a space or a flow indicator; a colon inside a
+        // plain scalar such as `nginx:$TAG` is part of the value.
+        const next = entry[i + 1] ?? "";
+        if (
+          !" \t\n,}]".includes(next) &&
+          next !== "{" &&
+          next !== "[" &&
+          next !== '"' &&
+          next !== "'"
+        ) {
+          continue;
+        }
+        let rawKey = entry.slice(0, i).trim();
+        // "? key" is YAML's explicit key indicator, not part of the key.
+        if (/^\?\s/.test(rawKey)) rawKey = rawKey.slice(1).trimStart();
+        const key = unquoteYamlValue(rawKey);
+        if (key) entries.push({ key, value: entry.slice(i + 1).trim() });
+        break;
+      }
+    }
+  }
+  return entries;
+}
 
 /**
- * Finds `${VAR:-default}` fallbacks (whose default is dropped) and bare `$VAR` references
- * (which the importer's `.env` note omits) inside Compose `environment:` blocks (#640).
+ * The body of a YAML flow mapping value (`{image: nginx:$TAG}`), or null when the value is not
+ * a complete flow mapping on the text given. A leading anchor or tag is allowed.
+ */
+function flowMappingBody(value: string): string | null {
+  const text = value.trim().replace(/^(&[^\s{]+|!!?[A-Za-z]+)\s+(?=\{)/, "");
+  if (!text.startsWith("{")) return null;
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quote) {
+      if (quote === '"' && char === "\\") i++;
+      else if (char === quote && quote === "'" && text[i + 1] === "'") i++;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if ((char === '"' || char === "'") && isFlowQuoteStart(text, i)) quote = char;
+    else if (char === "{") depth++;
+    else if (char === "}") {
+      depth--;
+      if (depth === 0) return text.slice(1, i);
+    }
+  }
+  return null;
+}
+
+/** True when a value opens a flow mapping that a later line closes. */
+function isIncompleteFlowMapping(value: string): boolean {
+  const text = value.trim().replace(/^(&[^\s{]+|!!?[A-Za-z]+)\s+(?=\{)/, "");
+  return text.startsWith("{") && flowMappingBody(text) === null;
+}
+
+/**
+ * Finds Compose interpolation the importer does not resolve. Inside `environment:` a
+ * `${VAR:-default}` fallback is dropped and a bare `$VAR` read is approximated (#640),
+ * while a plain `${VAR}` becomes a `.env` reference. Outside `environment:` (for example
+ * `image: nginx:${TAG:-latest}`) the placeholder is written into the imported project as
+ * written and never read from `.env`, so each one is a dropped finding naming the service
+ * and field (#589). A service or field written as an inline flow mapping
+ * (`web: {image: nginx:$TAG}`) is scanned like the block form. Fields that preserve
+ * placeholders for runtime resolution are skipped.
  */
 export function envInterpolationFindings(
   dir: string,
@@ -762,24 +890,115 @@ export function envInterpolationFindings(
     seen.add(label);
     bucket.push({ label, anchor: "cov-env-interpolation" });
   };
+  const scanEnvironmentLine = (line: string, service: string): void => {
+    const masked = maskEscapedDollars(line);
+    for (const match of masked.matchAll(ENV_DEFAULT_VAR)) {
+      add(
+        dropped,
+        `env interpolation default for ${match[1]} in ${service} is not carried over; ${match[1]} reads from .env without a fallback (optional/with-default)`,
+      );
+    }
+    for (const match of masked.matchAll(BARE_ENV_VAR)) {
+      add(
+        approximated,
+        `env in ${service} reads bare $${match[2]} from the project .env; add ${match[2]} there`,
+      );
+    }
+  };
+  const scanFieldLine = (line: string, service: string, field: string): void => {
+    const masked = maskEscapedDollars(line);
+    const placeholders = [...masked.matchAll(BRACED_VAR)].map((match) => match[0]);
+    // A bare $VAR inside a ${...} default is part of that placeholder, not a second one.
+    const withoutBraced = masked.replace(BRACED_VAR, (match) => " ".repeat(match.length));
+    for (const match of withoutBraced.matchAll(BARE_ENV_VAR)) {
+      placeholders.push(`$${match[2]}`);
+    }
+    for (const placeholder of placeholders) {
+      add(
+        dropped,
+        `${field} in ${service} uses ${placeholder}, which flisk import does not resolve from .env; check service.json and replace the placeholder with a literal value`,
+      );
+    }
+  };
+  const scanFlowMapping = (body: string, service: string, prefix: string): void => {
+    for (const entry of flowEntries(body)) {
+      const field = prefix ? `${prefix}.${entry.key}` : entry.key;
+      if (!prefix && PRESERVED_PLACEHOLDER_FIELDS.has(entry.key)) continue;
+      if (field === "build.args") continue;
+      if (!prefix && entry.key === "environment") {
+        scanEnvironmentLine(entry.value, service);
+        continue;
+      }
+      if (entry.key.includes("$")) scanFieldLine(entry.key, service, field);
+      const nested = flowMappingBody(entry.value);
+      if (nested !== null) scanFlowMapping(nested, service, field);
+      else scanFieldLine(entry.value, service, field);
+    }
+  };
+  const scanServicesFlowMapping = (body: string): void => {
+    for (const entry of flowEntries(body)) {
+      const nested = flowMappingBody(entry.value);
+      if (nested !== null) scanFlowMapping(nested, entry.key, "");
+    }
+  };
+  type FlowKind = "services" | "service" | "field";
   for (const file of files) {
     const text = readFile(join(dir, file));
     if (!text) continue;
+    // Held in an object so the startFlow closure assignment is visible to the line loop.
+    const flowState: {
+      pending: { kind: FlowKind; service: string; prefix: string; text: string } | null;
+    } = { pending: null };
+    const processFlow = (kind: FlowKind, service: string, prefix: string, value: string): void => {
+      // An unterminated mapping at end of file is scanned as written rather than skipped.
+      const open = value.indexOf("{");
+      const body = flowMappingBody(value) ?? (open >= 0 ? value.slice(open + 1) : value);
+      if (kind === "services") scanServicesFlowMapping(body);
+      else scanFlowMapping(body, service, prefix);
+    };
+    const startFlow = (kind: FlowKind, service: string, prefix: string, value: string): boolean => {
+      if (flowMappingBody(value) !== null) {
+        processFlow(kind, service, prefix, value);
+        return true;
+      }
+      if (isIncompleteFlowMapping(value)) {
+        flowState.pending = { kind, service, prefix, text: value };
+        return true;
+      }
+      return false;
+    };
     let inServices = false;
     let serviceIndent = -1;
     let fieldIndent = -1;
     let envIndent = -1;
+    let skipIndent = -1;
     let service = "";
+    let keyStack: { indent: number; key: string }[] = [];
     for (const rawLine of text.split("\n")) {
       const line = stripYamlComment(rawLine).trimEnd();
       if (!line.trim()) continue;
       const indent = line.length - line.trimStart().length;
+      if (flowState.pending) {
+        flowState.pending.text += `\n${line.trim()}`;
+        if (flowMappingBody(flowState.pending.text) !== null) {
+          const pending = flowState.pending;
+          flowState.pending = null;
+          processFlow(pending.kind, pending.service, pending.prefix, pending.text);
+        }
+        continue;
+      }
       if (indent === 0) {
         inServices = SERVICES_KEY.test(line);
         serviceIndent = -1;
         fieldIndent = -1;
         envIndent = -1;
+        skipIndent = -1;
         service = "";
+        keyStack = [];
+        if (inServices) {
+          const value = line.slice(line.indexOf(":") + 1).trim();
+          if (value) startFlow("services", "", "", value);
+        }
         continue;
       }
       if (!inServices) continue;
@@ -789,28 +1008,50 @@ export function envInterpolationFindings(
         service = key ? (key[1] ?? key[2] ?? key[3] ?? "") : "";
         fieldIndent = -1;
         envIndent = -1;
+        skipIndent = -1;
+        keyStack = [];
+        const value = line.slice(line.indexOf(":") + 1).trim();
+        if (service && value) startFlow("service", service, "", value);
         continue;
       }
       if (!service) continue;
       if (fieldIndent === -1) fieldIndent = indent;
-      if (indent === fieldIndent) {
-        envIndent =
-          ENVIRONMENT_FIELD.test(line) && !ENVIRONMENT_FIELD.exec(line)?.[1]?.trim() ? indent : -1;
+      const keyMatch = SERVICE_KEY.exec(line);
+      const key = keyMatch ? (keyMatch[1] ?? keyMatch[2] ?? keyMatch[3] ?? "") : "";
+      while (keyStack.length > 0 && keyStack[keyStack.length - 1].indent >= indent) {
+        keyStack.pop();
+      }
+      if (key) keyStack.push({ indent, key });
+      const field = keyStack.map((entry) => entry.key).join(".");
+      if (envIndent >= 0 && indent > envIndent) {
+        scanEnvironmentLine(line, service);
         continue;
       }
-      if (envIndent < 0 || indent <= envIndent) continue;
-      for (const match of line.matchAll(ENV_DEFAULT_VAR)) {
-        add(
-          dropped,
-          `env interpolation default for ${match[1]} in ${service} is not carried over; ${match[1]} reads from .env without a fallback (optional/with-default)`,
-        );
+      envIndent = -1;
+      if (skipIndent >= 0 && indent > skipIndent) continue;
+      skipIndent = -1;
+      if (indent === fieldIndent && key === "environment") {
+        const inline = ENVIRONMENT_FIELD.exec(line)?.[1]?.trim();
+        if (inline) scanEnvironmentLine(line, service);
+        else envIndent = indent;
+        continue;
       }
-      for (const match of line.matchAll(BARE_ENV_VAR)) {
-        add(
-          approximated,
-          `env in ${service} reads bare $${match[2]} from the project .env; add ${match[2]} there`,
-        );
+      const inlineValue = key ? line.slice(line.indexOf(":") + 1).trim() : "";
+      if (
+        (indent === fieldIndent && PRESERVED_PLACEHOLDER_FIELDS.has(key)) ||
+        field === "build.args"
+      ) {
+        if (!inlineValue) skipIndent = indent;
+        continue;
       }
+      if (key.includes("$")) scanFieldLine(key, service, field || "a field");
+      if (inlineValue && startFlow("field", service, field, inlineValue)) continue;
+      scanFieldLine(line, service, field || "a field");
+    }
+    if (flowState.pending) {
+      const pending = flowState.pending;
+      processFlow(pending.kind, pending.service, pending.prefix, pending.text);
+      flowState.pending = null;
     }
   }
   return { dropped, approximated };

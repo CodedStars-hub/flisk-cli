@@ -7,12 +7,14 @@ import { type InProcessRun, runCommandInProcess } from "../../test-support/run-i
 
 const listMocks = vi.hoisted(() => ({
   listBackendFrameworks: vi.fn(),
+  listBackendFrameworkAliases: vi.fn(),
   listFrontendFrameworks: vi.fn(),
 }));
 
 vi.mock("../../backend-frameworks/registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../backend-frameworks/registry.js")>()),
   listBackendFrameworks: listMocks.listBackendFrameworks,
+  listBackendFrameworkAliases: listMocks.listBackendFrameworkAliases,
 }));
 
 vi.mock("../../frontend-frameworks/registry.js", async (importOriginal) => ({
@@ -31,6 +33,8 @@ async function runFrameworkListing(args: string[]): Promise<InProcessRun> {
 describe("printFrameworkInventory", () => {
   beforeEach(() => {
     listMocks.listBackendFrameworks.mockReset();
+    listMocks.listBackendFrameworkAliases.mockReset();
+    listMocks.listBackendFrameworkAliases.mockReturnValue([]);
     listMocks.listFrontendFrameworks.mockReset();
   });
 
@@ -100,6 +104,8 @@ describe("printFrameworkInventory", () => {
 describe("printFrontendFrameworks", () => {
   beforeEach(() => {
     listMocks.listBackendFrameworks.mockReset();
+    listMocks.listBackendFrameworkAliases.mockReset();
+    listMocks.listBackendFrameworkAliases.mockReturnValue([]);
     listMocks.listFrontendFrameworks.mockReset();
   });
 

@@ -176,6 +176,26 @@ describe("loadTiltEvents", () => {
     );
   });
 
+  it.each([
+    [undefined, "10350"],
+    ["", "10350"],
+    ["12345abc", "10350"],
+    ["10350.5", "10350"],
+    ["0", "10350"],
+    ["-1", "10350"],
+    ["65536", "10350"],
+    ["--host=evil", "10350"],
+  ])("validates TILT_PORT=%s and falls back to %s", async (value, expectedPort) => {
+    vi.stubEnv("TILT_PORT", value);
+    runTiltMock.mockResolvedValue({ exitCode: 0, stdout: '{"items":[]}', stderr: "" });
+    await expect(loadTiltEvents()).resolves.toEqual({ resources: [], events: [] });
+    expect(runTiltMock).toHaveBeenCalledWith(
+      "get",
+      ["uiresources", "-o", "json", "--port", expectedPort],
+      { inheritStdio: false, timeoutMs: 10_000 },
+    );
+  });
+
   it("classifies a missing Tilt executable and connection failure as unavailable", async () => {
     runTiltMock.mockRejectedValue(new Error("Failed to spawn tilt: spawn tilt ENOENT"));
     await expect(loadTiltEvents()).rejects.toMatchObject({ kind: "unavailable" });

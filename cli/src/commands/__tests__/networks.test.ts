@@ -254,6 +254,17 @@ describe("networksCommand and helpers", () => {
       expect(determineDefaultDomain()).toBe("localhost");
     });
 
+    it("ignores containers whose label only ends with traefik.enable=true", () => {
+      setupProject("flisk-project");
+
+      expect(
+        determineDefaultDomain(true, undefined, null, [
+          "not_traefik.enable=true,traefik.http.routers.wrong.rule=Host(`app.wrong.localhost`)",
+          "traefik.enable=true,traefik.http.routers.app.rule=Host(`app.acme.localhost`)",
+        ]),
+      ).toBe("app.acme.localhost");
+    });
+
     it("warns and falls back to localhost when the Docker command fails", () => {
       setupProject("flisk-project");
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -319,14 +330,16 @@ describe("networksCommand and helpers", () => {
       expect(portAssignment.checkPortStatus).not.toHaveBeenCalled();
     });
 
-    it("returns running on 2xx/3xx HTTP status and stopped on 4xx/5xx", async () => {
+    it("returns running for any HTTP reply, including 4xx and 5xx, and stopped only without a reply", async () => {
       const statuses = [
         [200, "running"],
         [302, "running"],
+        [400, "running"],
         [401, "running"],
         [403, "running"],
-        [404, "stopped"],
-        [502, "stopped"],
+        [404, "running"],
+        [500, "running"],
+        [502, "running"],
       ] as const;
       for (const [status, expected] of statuses) {
         vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(null, { status }));
@@ -433,10 +446,11 @@ describe("networksCommand and helpers", () => {
       await networksCommand.parseAsync(["node", "flisk"], { from: "node" });
 
       const output = stripVTControlCharacters(lines.join("\n"));
+      expect(output).toContain("Base URL: https://demo.test:9000");
       expect(output).toMatch(/https:\/\/api\.demo\.test:9000\/api\/vote\/(\s|$)/);
     });
 
-    it("follows FLISK_PUBLIC_HOST like flisk up", async () => {
+    it("follows FLISK_PUBLIC_HOST like flisk up and shows it in the header", async () => {
       setupProject("flisk-project", [{ name: "vote", appType: "bring-your-own", port: 80 }]);
       vi.stubEnv("FLISK_SERVICE_BASE_URL", undefined);
       vi.stubEnv("FLISK_PUBLIC_HOST", "https://public.test:8443");
@@ -446,7 +460,55 @@ describe("networksCommand and helpers", () => {
       await networksCommand.parseAsync(["node", "flisk"], { from: "node" });
 
       const output = stripVTControlCharacters(lines.join("\n"));
+      expect(output).toContain("Base URL: https://public.test:8443");
+      expect(output).not.toContain("Base URL: undefined");
       expect(output).toMatch(/api\.public\.test/);
+    });
+
+    it("shows host-only FLISK_PUBLIC_HOST in the header instead of Base URL: undefined", async () => {
+      setupProject("flisk-project", [{ name: "orders-api", appType: "backend", port: 4000 }]);
+      vi.stubEnv("FLISK_SERVICE_BASE_URL", undefined);
+      vi.stubEnv("FLISK_PUBLIC_HOST", "myproj.localhost");
+      mockDockerDown();
+      const lines = captureLogLines();
+
+      await networksCommand.parseAsync(["node", "flisk"], { from: "node" });
+
+      const output = stripVTControlCharacters(lines.join("\n"));
+      expect(output).toContain("Domain: http://myproj.localhost");
+      expect(output).not.toContain("Base URL: undefined");
+      expect(output).toContain("http://api.myproj.localhost/api/orders");
+    });
+
+    it("includes non-80 ingress port for host-only FLISK_PUBLIC_HOST and keeps explicit ports", async () => {
+      setupProject("flisk-project", [{ name: "orders-api", appType: "backend", port: 4000 }]);
+      vi.mocked(hostPortPlan.createHostPortPlan).mockResolvedValue({
+        ingressHttp: 8080,
+        ingressHttps: 8443,
+        postgres: 5432,
+        requested: { ingressHttp: 8080, ingressHttps: 8443, postgres: 5432 },
+        explicit: { ingressHttp: false, ingressHttps: false, postgres: false },
+        reason: { ingressHttp: "default", ingressHttps: "default", postgres: "default" },
+      });
+      vi.stubEnv("FLISK_SERVICE_BASE_URL", undefined);
+      vi.stubEnv("FLISK_PUBLIC_HOST", "myproj.localhost");
+      mockDockerDown();
+      const lines = captureLogLines();
+
+      await networksCommand.parseAsync(["node", "flisk"], { from: "node" });
+
+      const output = stripVTControlCharacters(lines.join("\n"));
+      expect(output).toContain("Domain: http://myproj.localhost:8080");
+      expect(output).not.toContain("Base URL: undefined");
+
+      vi.stubEnv("FLISK_PUBLIC_HOST", "myproj.localhost:9090");
+      const explicitLines = captureLogLines();
+
+      await networksCommand.parseAsync(["node", "flisk"], { from: "node" });
+
+      const explicitOutput = stripVTControlCharacters(explicitLines.join("\n"));
+      expect(explicitOutput).toContain("Domain: http://myproj.localhost:9090");
+      expect(explicitOutput).not.toContain(":9090:8080");
     });
 
     it("gives a webUi bring-your-own service no IP loopback URL on Windows", async () => {
@@ -840,6 +902,69 @@ describe("networksCommand and helpers", () => {
         expect(output).toContain("TRAEFIK NETWORKS");
         expect(output).toContain("[stopped]");
         expect(output).not.toContain("http://localhost:4000");
+      });
+    });
+
+    describe("Docker probes per run", () => {
+      it("lists running containers with one docker ps for all services, not one per unreachable URL", async () => {
+        setupProject("acme", [
+          { name: "web", appType: "frontend", stack: "shop", port: 5173 },
+          { name: "orders-api", appType: "backend", stack: "shop", port: 4000 },
+          { name: "payments-api", appType: "backend", stack: "shop", port: 4100 },
+          { name: "notes-api", appType: "backend", stack: "shop", port: 4200 },
+        ]);
+        vi.mocked(globalThis.fetch).mockRejectedValue(new Error("connect ECONNREFUSED"));
+        vi.mocked(childProcess.spawn).mockImplementation(() =>
+          createMockChildProcess({
+            stdout: "acme-orders-api-1\tcom.docker.compose.project=acme\nacme-notes-api-1\n",
+          }),
+        );
+        vi.mocked(childProcess.execFileSync).mockImplementation(() => {
+          throw new Error("Cannot connect to the Docker daemon");
+        });
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const lines = captureLogLines();
+
+        await networksCommand.parseAsync(["node", "flisk", "--json"], { from: "node" });
+
+        // One `docker ps` for the whole run, and no second `docker` for the domain scan on the no-checkout path.
+        expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+        expect(childProcess.execFileSync).not.toHaveBeenCalled();
+        const body = JSON.parse(lines.join("\n")) as {
+          data: { services: Array<{ name: string; status: string }> };
+        };
+        // Each service's status comes from its own name in the single listing.
+        expect(body.data.services.find((s) => s.name === "orders-api")?.status).toBe("running");
+        expect(body.data.services.find((s) => s.name === "notes-api")?.status).toBe("running");
+        expect(body.data.services.find((s) => s.name === "payments-api")?.status).toBe("stopped");
+      });
+
+      it("never has more than 8 URL probes in flight", async () => {
+        const services = Array.from({ length: 12 }, (_, i) => ({
+          name: `svc${String(i).padStart(2, "0")}-api`,
+          appType: "backend",
+          stack: "shop",
+          port: 4000 + i,
+        }));
+        setupProject("acme", services);
+        let inFlight = 0;
+        let maxInFlight = 0;
+        vi.mocked(globalThis.fetch).mockImplementation(async () => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          inFlight -= 1;
+          throw new Error("connect ECONNREFUSED");
+        });
+        vi.mocked(childProcess.spawn).mockImplementation(() =>
+          createMockChildProcess({ stdout: "" }),
+        );
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        captureLogLines();
+
+        await networksCommand.parseAsync(["node", "flisk", "--json"], { from: "node" });
+
+        expect(maxInFlight).toBe(8);
       });
     });
 
