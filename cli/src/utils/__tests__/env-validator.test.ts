@@ -151,6 +151,15 @@ describe("parseEnv Compose-compatible parsing", () => {
       expected: [["TOKEN", "one\ntwo"]],
     },
     {
+      name: "tab after the export prefix, and export as part of a name",
+      content: "export\tTABBED=1\nexport  SPACED=2\nexportFOO=3\n",
+      expected: [
+        ["TABBED", "1"],
+        ["SPACED", "2"],
+        ["exportFOO", "3"],
+      ],
+    },
+    {
       name: "equals signs in values",
       content: 'A="x=y=z"\nB=x=y\n',
       expected: [
@@ -404,6 +413,56 @@ describe("completing an existing .env", () => {
     expect(content).toBe(original.replace("DB_PASSWORD=", `DB_PASSWORD=${password}`));
   });
 
+  it("repairs the real empty key, not a key-like line inside a multiline value", () => {
+    const original = [
+      "TILT_ENV=dev",
+      "DB_PASSWORD=",
+      "JWT_SECRET=existing-secret",
+      'NOTE="first line',
+      "DB_PASSWORD=inside-the-note",
+      'last line"',
+      "CUSTOM_VAR=unchanged",
+      "",
+    ].join("\r\n");
+    writeEnv(original);
+
+    const completed = envValidator.completeEnvFile(root);
+    const content = readEnv();
+    const password = envValue(content, "DB_PASSWORD");
+
+    expect(completed).toEqual(["DB_PASSWORD"]);
+    expect(password).toMatch(/^[0-9a-f]{32}$/);
+    // Byte for byte: only the real empty assignment changes, the NOTE value is untouched.
+    expect(content).toBe(original.replace("DB_PASSWORD=\r\n", `DB_PASSWORD=${password}\r\n`));
+    expect(envValidator.parseEnv(content).get("NOTE")).toBe(
+      "first line\nDB_PASSWORD=inside-the-note\nlast line",
+    );
+  });
+
+  it("repairs an empty multiline quoted value as one assignment", () => {
+    const original = [
+      "TILT_ENV=dev",
+      "DB_PASSWORD=keep-this-password",
+      'JWT_SECRET="  ',
+      '  " # keep this comment',
+      "CUSTOM_VAR=unchanged",
+      "",
+    ].join("\n");
+    writeEnv(original);
+
+    const completed = envValidator.completeEnvFile(root);
+    const content = readEnv();
+    const secret = envValidator.parseEnv(content).get("JWT_SECRET") ?? "";
+    expect(completed).toEqual(["JWT_SECRET"]);
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(content).toBe(
+      original.replace(
+        'JWT_SECRET="  \n  " # keep this comment',
+        `JWT_SECRET=${secret} # keep this comment`,
+      ),
+    );
+  });
+
   it("adds a separator when the existing file has no trailing newline", () => {
     writeEnv("TILT_ENV=dev\nDB_PASSWORD=keep-this-password");
     const added = envValidator.completeEnvFile(root);
@@ -629,6 +688,27 @@ describe("scopeCheckoutEnvFile (#4698)", () => {
     expect(readEnv()).toContain("# local");
     // A second pass is idempotent.
     expect(envValidator.scopeCheckoutEnvFile(root)).toBe(false);
+  });
+
+  it("scopes the real DATABASE_URL, not a key-like line inside a multiline value", () => {
+    makeWorktree();
+    const original = [
+      'NOTE="first line',
+      "DATABASE_URL=postgresql://postgres:inside@postgres:5432/app_dev",
+      'last line"',
+      "DATABASE_URL=postgresql://postgres:secret@postgres:5432/app_dev # local",
+      "",
+    ].join("\n");
+    writeEnv(original);
+
+    expect(envValidator.scopeCheckoutEnvFile(root)).toBe(true);
+    // Byte for byte: only the real assignment changes, the NOTE value is untouched.
+    expect(readEnv()).toBe(
+      original.replace(
+        "DATABASE_URL=postgresql://postgres:secret@postgres:5432/app_dev # local",
+        "DATABASE_URL=postgresql://postgres:secret@postgres:5432/app_dev_deadbee5 # local",
+      ),
+    );
   });
 
   it("does not rewrite a custom database URL", () => {
