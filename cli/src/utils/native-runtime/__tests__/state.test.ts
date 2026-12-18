@@ -184,6 +184,43 @@ describe("nativeServiceStates", () => {
     });
   });
 
+  it("reports live services as running unsupervised when the supervisor is dead (#1000)", () => {
+    const root = createTempDir();
+    writeNativeRunState(
+      root,
+      runState({
+        pid: 4_000_000_000,
+        services: {
+          api: { pid: process.pid, ready: true },
+          web: { pid: process.pid, ready: false },
+          db: { pid: 4_000_000_000, ready: true },
+        },
+      }),
+    );
+    const reason = "running unsupervised; run flisk up to re-adopt or flisk down to stop";
+    expect(nativeServiceStates(root, ["api", "web", "db", "gone"])).toEqual({
+      api: { status: "ready", reason },
+      web: { status: "pending", reason },
+      db: { status: "stopped", reason: "not running" },
+      gone: { status: "stopped", reason: "not running" },
+    });
+  });
+
+  it("does not trust a pre-boot run record whose pids may have been reused (#1000)", () => {
+    const root = createTempDir();
+    writeNativeRunState(
+      root,
+      runState({
+        pid: 4_000_000_000,
+        startedAt: new Date(0).toISOString(),
+        services: { api: { pid: process.pid, ready: true } },
+      }),
+    );
+    expect(nativeServiceStates(root, ["api"])).toEqual({
+      api: { status: "stopped", reason: "not running" },
+    });
+  });
+
   it("reports stopped when there is no run state at all", () => {
     const root = createTempDir();
     expect(nativeServiceStates(root, ["api"])).toEqual({
