@@ -2,6 +2,7 @@ import { Command } from "commander";
 export { compareSemver, type ParsedSemver, parseSemver } from "../utils/semver.js";
 export type { MissingBuildContext, PlannedServiceBuildWrite } from "./import/build-contexts.js";
 export { findMissingBuildContexts, missingBuildContextFindings, syncImportedBuildContexts, } from "./import/build-contexts.js";
+export { interpolateComposeVars, isSecretEnvName, loadImportEnv, parseDotEnv, resolveManifestPlaceholders, skippedSecretPlaceholderFindings, syncImportedEnvPlaceholders, unresolvedEnvPlaceholderFindings, } from "./import/env-interpolation.js";
 export { buildForwardedImportArgs, IMPORT_PACKAGE, importInvocation, TILTFILE_IMPORTER, } from "./import/invocation.js";
 export { type ImportPlan, type ImportPlannedService, type ImportPlannedWrite, type ImportPlanSkip, parseImportPlan, } from "./import/plan.js";
 export type { ComposePortRange, PlannedServiceWrite } from "./import/port-ranges.js";

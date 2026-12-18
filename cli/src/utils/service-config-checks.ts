@@ -12,23 +12,18 @@ export {
 
 // Custom dockerfile existence
 export { checkCustomDockerfiles } from "./service-config-checks/dockerfiles.js";
-
 // ${VAR} references in service.json env with no default and no value
 export {
   type UnsetEnvReference,
   unsetEnvReferences,
   unsetEnvWarning,
 } from "./service-config-checks/env-refs.js";
-
 // featuresEnabled entries the CLI does not know
 export { checkUnknownFeatures } from "./service-config-checks/features.js";
-
 // service.json field validation
 export { checkServiceFields } from "./service-config-checks/fields.js";
-
 // The up-front service config gate
 export { enforceServiceConfigGate } from "./service-config-checks/gate.js";
-
 // Docker host capabilities: GPU runtime and Docker Model Runner
 export {
   checkGpuRuntime,
@@ -37,6 +32,8 @@ export {
   type ModelRunnerState,
   warnModelRunner,
 } from "./service-config-checks/model-runner.js";
+// Unresolved ${VAR} placeholders in service manifests
+export { checkUnresolvedPlaceholders } from "./service-config-checks/placeholders.js";
 
 // Declared, published and Dockerfile ports
 export {

@@ -16,6 +16,8 @@ export { checkServiceFields } from "./service-config-checks/fields.js";
 export { enforceServiceConfigGate } from "./service-config-checks/gate.js";
 // Docker host capabilities: GPU runtime and Docker Model Runner
 export { checkGpuRuntime, checkModelRunner, dockerModelRunnerState, warnModelRunner, } from "./service-config-checks/model-runner.js";
+// Unresolved ${VAR} placeholders in service manifests
+export { checkUnresolvedPlaceholders } from "./service-config-checks/placeholders.js";
 // Declared, published and Dockerfile ports
 export { checkDockerfilePorts, checkNetworkPorts, checkServicePorts, liveNetworkAddress, } from "./service-config-checks/ports.js";
 // Postgres image and volume checks

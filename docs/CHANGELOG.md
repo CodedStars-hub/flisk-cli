@@ -5,6 +5,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 ## Unreleased
 
 - `flisk up --wait` reads only newly appended log bytes on each poll and waits for JSON results split across writes (#874).
+- `flisk import` now resolves non-secret `${VAR}` and `${VAR:-default}` placeholders in written `service.json` manifests from `.env` (never `process.env`), keeps secret-looking placeholders as `.env` references, preserves `$$` escapes, reports unresolved and secret-skipped placeholders in text and `--json` output, and `flisk config verify` / the service config gate flag unresolved placeholders in `service.json` (#589).
 - A freshly scaffolded service now passes its own `bun run typecheck`. The generated `tsconfig.test.json` lists `"types": ["node", "bun"]`, so the scaffolded test file's `bun:test` import resolves instead of failing with `Cannot find module 'bun:test'` on untouched code (#1004).
 - `flisk doctor` no longer lists warnings under `Fix first`. Only blocking failures go there; a warning's command (for example the low-disk cleanup) is listed under its own `Warnings` heading. A run whose only findings are warnings now ends with a yellow `⚠ Doctor passed with 1 warning.` instead of a green `✓ Doctor passed.`, so the text no longer contradicts itself. `ready`, the exit code and the JSON `fixFirst` list are unchanged (#126).
 - Bash and PowerShell completion look up the stacks and resources only when the positional or `--stack`/`--only` value needs them, so completing a command or flag name no longer starts `flisk` (#892).
