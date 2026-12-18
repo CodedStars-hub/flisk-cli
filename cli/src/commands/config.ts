@@ -46,6 +46,7 @@ import {
   checkServicePorts,
   checkUnknownDependsOn,
   checkUnknownFeatures,
+  checkUnresolvedPlaceholders,
   postgresVolumeWarnings,
   unsetEnvReferences,
   unsetEnvWarning,
@@ -299,6 +300,7 @@ export const configCommand = addProjectOption(new Command("config"), "config")
             checkDockerfilePorts(projectRoot, resources),
             // A service.json pointing at a Dockerfile that is not there passed verify and failed only at build time (#605).
             checkCustomDockerfiles(projectRoot, resources),
+            checkUnresolvedPlaceholders(projectRoot, resources),
           ]
             .filter((check) => check.didPass === false)
             .map((check) =>

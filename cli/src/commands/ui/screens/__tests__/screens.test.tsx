@@ -235,6 +235,25 @@ describe("screen bodies", () => {
       want: ["Event Timeline", "orders-api", "Runtime ok", "Build completed"],
     },
     {
+      name: "renders status condition events with an INFO badge instead of OK",
+      tab: "events",
+      props: {
+        eventSnapshot: {
+          resources: [],
+          events: [
+            {
+              id: "orders-api:condition:0:Ready",
+              resourceName: "orders-api",
+              kind: "status",
+              title: "Condition Ready: Unknown",
+              occurredAt: "2026-10-07T12:00:00Z",
+            },
+          ],
+        },
+      },
+      want: ["[i] INFO", "Condition Ready: Unknown"],
+    },
+    {
       name: "asks for a service when nothing is selected",
       tab: "config",
       props: { selectedServiceData: null },
