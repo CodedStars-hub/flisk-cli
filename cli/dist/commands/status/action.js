@@ -12,7 +12,7 @@ import { formatBytes, formatCount, showDetail, showStep } from "../../utils/form
 import { getHostPortPlan, resolveRuntimeTiltPort } from "../../utils/host-port-config.js";
 import { inferNodeProject, inferredStateRoot } from "../../utils/inferred-node-project.js";
 import { createMachineEnvelope, writeMachineError } from "../../utils/machine-output.js";
-import { isNativeRunSupervisorAlive, isProcessAlive, nativeRuntimePorts, nativeRuntimeUrls, nativeServiceStates, readNativeRunState, } from "../../utils/native-runtime.js";
+import { isNativeRunSupervisorAlive, isProcessAlive, NATIVE_UNSUPERVISED_REASON, nativeRuntimePorts, nativeRuntimeUrls, nativeServiceStates, readNativeRunState, } from "../../utils/native-runtime.js";
 import { isNativeProject, isNativeService } from "../../utils/native-service.js";
 import { findProjectRoot } from "../../utils/paths.js";
 import { readProjectJson } from "../../utils/project-reader.js";
@@ -96,13 +96,16 @@ export async function statusAction(options, command) {
                 const runState = readNativeRunState(stateRoot);
                 const runIsAlive = await isNativeRunSupervisorAlive(runState);
                 const recorded = runState?.services[service.name];
-                const states = runIsAlive ? nativeServiceStates(stateRoot, [service.name]) : null;
+                const recordedStates = nativeServiceStates(stateRoot, [service.name]);
+                // A dead supervisor whose service still serves is running unsupervised (#1000), not stopped.
+                const isUnsupervised = recordedStates[service.name]?.reason?.includes(NATIVE_UNSUPERVISED_REASON) ?? false;
+                const states = runIsAlive || isUnsupervised ? recordedStates : null;
                 // An inferred dev server is not a one-shot job. Its old ready flag cannot mean it finished successfully.
                 if (states?.[service.name]?.status === "ready" &&
                     (recorded?.pid === undefined || !isProcessAlive(recorded.pid))) {
                     states[service.name] = { status: "pending", reason: "restarting" };
                 }
-                // A run on record whose supervisor is gone means the service is stopped; a live pid whose identity cannot be
+                // A run on record whose supervisor and service are both gone means the service is stopped; a live pid whose identity cannot be
                 // confirmed leaves the check, not the service, undecided (#5131).
                 const inferredStatus = states?.[service.name]?.status ??
                     (runState === null || !isProcessAlive(runState.pid) ? "stopped" : "unknown");
@@ -120,7 +123,7 @@ export async function statusAction(options, command) {
                 if (!options.json) {
                     showStep("Flisk Status\n");
                     console.log(chalk.bold("Runtime:"), "local processes (no Docker, no Tilt)");
-                    console.log(`  ${inferredStatus === "ready" ? "✓" : "…"} ${service.name} ${inferredStatus}\n`);
+                    console.log(`  ${inferredStatus === "ready" ? "✓" : "…"} ${service.name} ${inferredStatus}${states?.[service.name]?.reason ? ` (${states[service.name]?.reason})` : ""}\n`);
                     if (options.usage && process.platform === "win32") {
                         showDetail("Usage is not available on Windows; every service reports usage: null.");
                     }
@@ -147,6 +150,9 @@ export async function statusAction(options, command) {
                                 // The one address a local process answers on; null when no port is on record (#5131).
                                 url: inferredUrl,
                                 status: inferredStatus,
+                                ...(states?.[service.name]?.reason
+                                    ? { statusReason: states[service.name]?.reason }
+                                    : {}),
                                 ...(options.usage
                                     ? {
                                         usage: inferredUsage?.[inferredProject.service.name] ?? null,
