@@ -44,6 +44,7 @@ declare const native: {
     isNativeRunSupervisorAlive: typeof runtime.isNativeRunSupervisorAlive;
     NATIVE_DIR: string;
     NATIVE_STARTING_REASON: "starting";
+    NATIVE_UNSUPERVISED_REASON: "running unsupervised; run flisk up to re-adopt or flisk down to stop";
     nativeControlDir: typeof runtime.nativeControlDir;
     nativeLogPath: typeof runtime.nativeLogPath;
     nativeRunIdsByService: typeof runtime.nativeRunIdsByService;
