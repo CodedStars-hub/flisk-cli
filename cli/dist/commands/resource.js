@@ -1142,7 +1142,8 @@ export const resourceCommand = addProjectOption(addResourceListHint(addYesOption
     .option("--runtime <id>", "Agent runtime (for agent only): custom (default)")
     .option("--durability <kind>", "Where agent sessions are checkpointed (for agent only): files (default, named volume) or postgres")
     .option("--ignore-version", "Continue even if the CLI does not match the project's version requirements", false)
-    .option("--local", "Scaffold to run on your computer as a plain process: no Dockerfile, a plain Vite config and a `command` in service.json, so it needs no Docker or Tilt (frontend, backend, worker, mcp and agent)", false)
+    .option("--local", "Scaffold to run on your computer as a plain process: no Dockerfile, a plain Vite config and a `command` in service.json, so it needs no Docker or Tilt (frontend, backend, worker, mcp and agent; the default in a local-process project)", false)
+    .option("--docker", "Scaffold for Docker and Tilt with a Dockerfile (frontend, backend, worker, mcp and agent; the default outside a local-process project, refused inside one)", false)
     .option("--force", "Rename or overwrite an existing resource at the target path", false)
     .option("--dry-run", "Preview the resource and files without writing or reserving a port", false)
     .option("--json", "Print one JSON envelope on stdout; implies --yes", false)
@@ -1316,10 +1317,18 @@ export const resourceCommand = addProjectOption(addResourceListHint(addYesOption
         const isDatabase = resourceType === DATABASE_RESOURCE_TYPE;
         // A local worker is a supervised process with nothing for a port or HTTP probe to wait on (a worker
         // container gets a port for the engine's own bookkeeping; a host process does not).
-        const isLocalWorker = options.local && resourceType === "worker";
+        let isLocalWorker = options.local && resourceType === "worker";
         // Before any early return below (databases, queues, bring-your-own), or --local would be accepted and ignored.
         if (options.local && !isLocalScaffoldType(resourceType)) {
             throw new FliskError(`--local applies to ${LOCAL_SCAFFOLD_TYPE_LIST} resources, not ${resourceType}.`, ["Leave --local out to scaffold it for Docker and Tilt."]);
+        }
+        if (options.docker && !isLocalScaffoldType(resourceType)) {
+            throw new FliskError(`--docker applies to ${LOCAL_SCAFFOLD_TYPE_LIST} resources, not ${resourceType}.`, ["Leave --docker out; this type already runs in Docker."]);
+        }
+        if (options.local && options.docker) {
+            throw new FliskError("--local and --docker cannot be combined.", [
+                "Pass --local for a plain process, or --docker for a Dockerfile scaffold",
+            ]);
         }
         // A local worker declares no port (nothing listens on it), so setting one can only confuse.
         if (options.local && resourceType === "worker" && options.port !== undefined) {
@@ -1587,6 +1596,37 @@ export const resourceCommand = addProjectOption(addResourceListHint(addYesOption
             ]);
         }
         const isRenamingExisting = hasNameConflict && Boolean(options.force);
+        // The scaffold follows the project runtime (#995): in a local-process project a fresh
+        // frontend/backend/worker/mcp/agent defaults to --local, so the documented next command
+        // cannot write a Dockerfile service that makes `flisk up` refuse the whole project.
+        // Registering an existing manifest keeps whatever runtime it already declares.
+        const nativeProject = isNativeProject(allResources);
+        let localByDefault = false;
+        if (!shouldRegisterExisting && isLocalScaffoldType(resourceType) && nativeProject) {
+            if (options.docker) {
+                throw new FliskError(`--docker cannot scaffold ${resourceName} in this local-process project: a Dockerfile service cannot join \`flisk up\` with the services that run locally. Nothing was written.`, [
+                    "Leave --docker out to scaffold it as a local process",
+                    "Or add it to a Docker project instead",
+                ]);
+            }
+            if (!options.local && resourceType === "backend" && requestedFeatures.includes("prisma")) {
+                throw new FliskError("--feature prisma cannot be added in this local-process project: the Prisma migrator is a container, so `flisk up` would refuse to mix it with the services that run locally. Nothing was written.", [
+                    "Leave --feature prisma out to scaffold a local backend",
+                    "Or add the Prisma backend to a Docker project instead",
+                ]);
+            }
+            if (!options.local) {
+                options.local = true;
+                localByDefault = true;
+                isLocalWorker = resourceType === "worker";
+                if (isLocalWorker && options.port !== undefined) {
+                    throw new FliskError("--port cannot be used with --type worker in a local-process project.", [
+                        "A local worker serves no route, so its service.json declares no port",
+                        "Drop --port, or add port and healthCheckPath to service.json when src/index.ts listens",
+                    ]);
+                }
+            }
+        }
         // The route this frontend takes on the shared router must be its own (#272). It is read from the manifest that will be
         // written: a frontend with a `command` runs as a local process and takes none, and one without an explicit basePath
         // serves `/<name>`. The same function decides it again from the fresh manifest after the confirmation prompt.
@@ -1932,6 +1972,11 @@ export const resourceCommand = addProjectOption(addResourceListHint(addYesOption
             isDeepStrictEqual(existingRegistrationConfig, updatedServiceJson);
         const report = (action) => {
             const warnings = [
+                ...(localByDefault
+                    ? [
+                        `This project runs as local processes, so scaffolding ${resourceName} as a local process (no Dockerfile); pass --docker in a Docker project for a container scaffold`,
+                    ]
+                    : []),
                 ...(stackNote ? [stackNote] : []),
                 ...(isRenamingExisting && existingManifestName
                     ? [
@@ -1975,6 +2020,9 @@ export const resourceCommand = addProjectOption(addResourceListHint(addYesOption
         console.log(chalk.gray(`  Path:  ${finalResourcePath}`));
         if (resource.basePath)
             console.log(chalk.gray(`  Route: ${resource.basePath}`));
+        if (localByDefault) {
+            console.log(chalk.gray(`\nThis project runs as local processes, so scaffolding ${resourceName} as a local process (no Dockerfile).`));
+        }
         if (stackNote)
             console.log(chalk.yellow(`\n⚠️  ${stackNote}`));
         if (options.port !== undefined &&
@@ -2602,12 +2650,13 @@ This file contains the resource configuration for Flisk.
         }
         // A Dockerfile service cannot join a project where every service runs as a local process: `flisk up` refuses
         // the mix, so pointing at `flisk up` here sends the user into a refusal. --local is the scaffold that fits.
+        // Fresh local-scaffold types now default to --local above, so this only guards a path that
+        // still wrote a container into a local project (for example a registered manifest).
         const needsLocalScaffold = !options.local &&
             (resourceType === "frontend" || resourceType === "backend" || resourceType === "agent") &&
             isNativeProject(allResources);
         if (needsLocalScaffold) {
-            console.log(chalk.yellow(`\n⚠️  This project runs as local processes, but ${resourceName} ${isViteFrontend ? "uses a container" : "has a Dockerfile"} and cannot join \`flisk up\`.\n` +
-                `   Delete it and run again with --local:  flisk resource ${resourceName}${resourceType === "backend" ? "" : ` --type ${resourceType}`} --local --yes`));
+            console.log(chalk.yellow(`\n⚠️  This project runs as local processes, but ${resourceName} ${isViteFrontend ? "uses a container" : "has a Dockerfile"} and cannot join \`flisk up\`.`));
         }
         console.log(chalk.gray(`\nNext steps:`));
         console.log(chalk.gray(`  cd ${quoteNextStepsPath(finalResourcePath)}`));
