@@ -30,7 +30,7 @@ Keep the agent on the default session storage (a named volume). In Flisk 1.4.2 a
 ## App code
 
 - `notes-api`: a `notes` table (`src/schema.ts`) and `GET /notes`, `POST /notes`. Keep `/health` and `/health/db`.
-- `tools-mcp`: tools such as list_notes and add_note that call `notes-api`.
+- `tools-mcp`: tools such as `list_notes` and `add_note` that call `notes-api`.
 - `assistant`: the agent contract is already in place: `/health`, `/ready`, `POST /turn` and `GET /session` with an `x-session-id` header. Put the agent's logic in the turn handler. If the user gives a model API key, list its name under `secrets.required` in `service.json` and put the value in the project `.env`.
 
 ## Done when
