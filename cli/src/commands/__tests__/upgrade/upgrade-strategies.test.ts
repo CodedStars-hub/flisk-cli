@@ -39,10 +39,6 @@ describe("package-manager upgrade failures", () => {
   it("does not switch to the GitHub default branch when npm install fails", async () => {
     m.execSyncMock.mockReset();
     const npmStderr = "npm error code EACCES: permission denied\n";
-    // The legacy-package removal runs first and fails silently; the install fails and is reported.
-    m.execSyncMock.mockImplementationOnce(() => {
-      throw new Error(`Command failed: npm uninstall -g ${LEGACY_PACKAGE}`);
-    });
     m.execSyncMock.mockImplementationOnce(() => {
       const error = new Error("Command failed: npm install -g @flisk-sh/flisk@latest");
       Object.assign(error, { stderr: Buffer.from(npmStderr) });
@@ -54,12 +50,12 @@ describe("package-manager upgrade failures", () => {
     try {
       const ok = await upgrade.upgradeViaNpm();
       expect(ok).toBe(false);
-      // The legacy package owns the old `flisk` command and blocks the install, so it goes first.
-      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`npm uninstall -g ${LEGACY_PACKAGE}`);
-      expect(String(m.execSyncMock.mock.calls[1]?.[0])).toBe(
+      // No legacy package under the global prefix, so no uninstall spawn (#883).
+      expect(m.execSyncMock).toHaveBeenCalledTimes(1);
+      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(
         "npm install -g @flisk-sh/flisk@latest",
       );
-      expect(m.execSyncMock.mock.calls[1]?.[1]).toMatchObject({
+      expect(m.execSyncMock.mock.calls[0]?.[1]).toMatchObject({
         stdio: ["inherit", "inherit", "pipe"],
       });
       expect(stderr).toHaveBeenCalledWith(npmStderr);
@@ -85,8 +81,8 @@ describe("package-manager upgrade failures", () => {
     try {
       const ok = await upgrade.upgradeViaBun();
       expect(ok).toBe(false);
-      // The legacy package owns the old `flisk` command and blocks the install, so it goes first.
-      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`bun remove -g ${LEGACY_PACKAGE}`);
+      // No legacy package under the Bun global root, so no remove spawn (#883).
+      expect(m.execSyncMock).not.toHaveBeenCalled();
       expect(m.execFileSyncMock).toHaveBeenCalledTimes(1);
       expect(m.execFileSyncMock.mock.calls[0]?.[1]).toEqual([
         "install",
@@ -99,6 +95,54 @@ describe("package-manager upgrade failures", () => {
       expect(output).not.toContain("Upgraded successfully");
     } finally {
       log.mockRestore();
+    }
+  });
+  it("removes the legacy package first when it is installed under the npm prefix (#883)", async () => {
+    const prefix = mkdtempSync(join(tmpdir(), "flisk-npm-prefix-"));
+    mkdirSync(join(prefix, "lib", "node_modules", ...LEGACY_PACKAGE.split("/")), {
+      recursive: true,
+    });
+    const previous = process.env.npm_config_prefix;
+    process.env.npm_config_prefix = prefix;
+    m.execSyncMock.mockReset();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await upgrade.upgradeViaNpm()).toBe(true);
+      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`npm uninstall -g ${LEGACY_PACKAGE}`);
+      expect(String(m.execSyncMock.mock.calls[1]?.[0])).toBe(
+        "npm install -g @flisk-sh/flisk@latest",
+      );
+    } finally {
+      log.mockRestore();
+      if (previous === undefined) delete process.env.npm_config_prefix;
+      else process.env.npm_config_prefix = previous;
+      rmSync(prefix, { recursive: true, force: true });
+    }
+  });
+
+  it("removes the legacy package first when it is installed under the Bun root (#883)", async () => {
+    const bunInstall = mkdtempSync(join(tmpdir(), "flisk-bun-root-"));
+    mkdirSync(join(bunInstall, "install", "global", "node_modules", ...LEGACY_PACKAGE.split("/")), {
+      recursive: true,
+    });
+    const previous = process.env.BUN_INSTALL;
+    process.env.BUN_INSTALL = bunInstall;
+    m.execSyncMock.mockReset();
+    m.execFileSyncMock.mockReset();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await upgrade.upgradeViaBun()).toBe(true);
+      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`bun remove -g ${LEGACY_PACKAGE}`);
+      expect(m.execFileSyncMock.mock.calls[0]?.[1]).toEqual([
+        "install",
+        "-g",
+        "@flisk-sh/flisk@latest",
+      ]);
+    } finally {
+      log.mockRestore();
+      if (previous === undefined) delete process.env.BUN_INSTALL;
+      else process.env.BUN_INSTALL = previous;
+      rmSync(bunInstall, { recursive: true, force: true });
     }
   });
 });

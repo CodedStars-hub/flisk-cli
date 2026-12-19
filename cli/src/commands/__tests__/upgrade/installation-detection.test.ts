@@ -151,19 +151,33 @@ describe("getLatestVersion", () => {
     expect(m.npmViewMock).not.toHaveBeenCalled();
   });
 
-  it("asks the user's own npm for the version off Windows, with a timeout", async () => {
+  it("fetches the version off Windows instead of spawning npm view (#883)", async () => {
     m.platformMock.isWindows.mockReturnValue(false);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ version: "1.4.6" })));
+
+    expect(await upgrade.getLatestVersion({ quiet: true })).toBe("1.4.6");
+    expect(m.npmViewMock).not.toHaveBeenCalled();
+  });
+
+  it("asks the user's own npm when a custom registry is configured (#883)", async () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const previous = process.env.npm_config_registry;
+    process.env.npm_config_registry = "https://npm.example.invalid/";
     m.npmViewMock.mockReturnValueOnce("1.4.6\n");
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-
-    expect(await upgrade.getLatestVersion({ quiet: true })).toBe("1.4.6");
-    expect(m.npmViewMock).toHaveBeenCalledWith(["view", "@flisk-sh/flisk", "version"], {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 10_000,
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
+    try {
+      expect(await upgrade.getLatestVersion({ quiet: true })).toBe("1.4.6");
+      expect(m.npmViewMock).toHaveBeenCalledWith(["view", "@flisk-sh/flisk", "version"], {
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 10_000,
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.npm_config_registry;
+      else process.env.npm_config_registry = previous;
+    }
   });
 
   it.each([
