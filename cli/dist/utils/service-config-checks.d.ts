@@ -5,6 +5,7 @@ export { checkUnknownFeatures } from "./service-config-checks/features.js";
 export { checkServiceFields } from "./service-config-checks/fields.js";
 export { enforceServiceConfigGate } from "./service-config-checks/gate.js";
 export { checkGpuRuntime, checkModelRunner, dockerModelRunnerState, type ModelRunnerState, warnModelRunner, } from "./service-config-checks/model-runner.js";
+export { checkUnresolvedPlaceholders } from "./service-config-checks/placeholders.js";
 export { checkDockerfilePorts, checkNetworkPorts, checkServicePorts, liveNetworkAddress, } from "./service-config-checks/ports.js";
 export { checkPostgresVolumes, postgresImageMajor, postgresVolumeWarnings, } from "./service-config-checks/postgres.js";
 export { checkSchemaVersions, warnSchemaVersions } from "./service-config-checks/schema.js";

@@ -21,7 +21,7 @@ app="${4:?app example}"
 envvar="${5:?env var holding the dependency URL}"
 app_health="${6:-/health}"
 root="$(cd "$(dirname "$0")/../../../.." && pwd)"
-for e in "$dep" "$app"; do [ -d "$root/examples/byo/$e" ] || { echo "no such example: $e" >&2; exit 2; }; done
+for e in "$dep" "$app"; do [[ -d "$root/examples/byo/$e" ]] || { echo "no such example: $e" >&2; exit 2; }; done
 
 # Truncate the name, not the PID: a long example name would otherwise cut the PID off, so runs would share names and volumes.
 pid="$$"
@@ -55,7 +55,7 @@ add_resource() { # <example> <name> <health> [port]
   cp -R "$root/examples/byo/$ex/." "services/app/$nm/"
   rm -f "services/app/$nm/README.md"
   # macOS ships bash 3.2, where expanding an empty array under `set -u` fails, so branch instead of using an array.
-  if [ -n "$port" ]; then
+  if [[ -n "$port" ]]; then
     (cd "services/app/$nm" && flisk resource "$nm" --type bring-your-own --stack app --register-existing \
       --dockerfile ./Dockerfile --health-path "$hp" --port "$port" --yes >/dev/null)
   else
@@ -77,13 +77,13 @@ url="http://127.0.0.1:$http_port/api/$app_name$app_health"
 status=000
 for _ in $(seq 1 "${VERIFY_WAIT_SECONDS:-600}"); do
   status="$(curl -s -o /dev/null -m 3 -w '%{http_code}' -H "Host: api.$proj.localhost" "$url" || true)"
-  [ "$status" = "200" ] && break
+  [[ "$status" = "200" ]] && break
   sleep 1
 done
 
-if [ "$status" = "200" ]; then
+if [[ "$status" = "200" ]]; then
   # The cold start for stacklytics: `flisk up` started -> first 200 through Traefik (run.sh reads the file, #4025).
-  [ -z "${BYO_COLD_START_FILE:-}" ] || echo $(( $(node -p 'Date.now()') - up_t0 )) >"$BYO_COLD_START_FILE"
+  [[ -z "${BYO_COLD_START_FILE:-}" ]] || echo $(( $(node -p 'Date.now()') - up_t0 )) >"$BYO_COLD_START_FILE"
   echo "PASS $app + $dep: through flisk up and Traefik, GET /api/$app_name$app_health -> 200 ($(curl -s -m 3 -H "Host: api.$proj.localhost" "$url" | head -c 120))"
 else
   echo "FAIL $app + $dep: GET /api/$app_name$app_health -> $status" >&2
