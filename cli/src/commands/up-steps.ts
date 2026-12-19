@@ -661,10 +661,7 @@ export function selectNativeRun(
   const runnable = selection.selected.filter((service) => !isSdkResource(service));
   // `--only <sdk>` alone has nothing to start: say so, instead of blaming the SDK as a Docker service in a mixed run.
   if (runnable.length === 0 && selection.selected.length > 0) {
-    fail(
-      "NOTHING_TO_START",
-      `${selection.selected.map((service) => service.name).join(", ")} ${selection.selected.length === 1 ? "is an SDK" : "are SDKs"}: a library has no process, image or port, so flisk up has nothing to start. Name a service with --only.`,
-    );
+    fail("NOTHING_TO_START", sdkOnlyMessage(selection.selected));
   }
   const { mode, mixed } = resolveRuntimeMode(runnable, committed);
   if (mode === "container") {
@@ -714,12 +711,13 @@ export function selectNativeRun(
     fail("INVALID_SERVICE_CONFIG", error instanceof Error ? error.message : String(error));
   }
   const overriddenSelection = resolveOnlySelection(names, all);
+  const sdkNames = new Set(committed.filter(isSdkResource).map((service) => service.name));
   return {
     projectRoot,
     isNewProject: !foundRoot,
     all,
     selected: overriddenSelection.selected.filter((service) => !isSdkResource(service)),
-    dependencies: only ? overriddenSelection.dependencies : [],
+    dependencies: only ? overriddenSelection.dependencies.filter((name) => !sdkNames.has(name)) : [],
     overrides,
   };
 }
@@ -1375,6 +1373,11 @@ export function createUpRun(stackName: string | undefined, options: UpOptions): 
       }
     : undefined;
   return run;
+}
+
+/** The `NOTHING_TO_START` message for a `--only` selection that holds only registered SDKs (#1010). */
+function sdkOnlyMessage(sdks: DiscoveredResource[]): string {
+  return `${sdks.map((service) => service.name).join(", ")} ${sdks.length === 1 ? "is an SDK" : "are SDKs"}: a library has no process, image or port, so flisk up has nothing to start. Name a service with --only.`;
 }
 
 /** The `flisk up` refusal for an empty project, shared by the selection check and the start step (#4966). */
@@ -2151,18 +2154,23 @@ export function containerServiceSelection(run: UpRun): void {
   let servicesToStart: Awaited<ReturnType<typeof discoverResources>>;
   let stackDescription: string;
   let focusServiceNames: string[] = [];
+  // An SDK is a library with no process, image or port: it is never started, counted or focused. Every branch below
+  // filters it before its counts are written, so the stack description matches what starts.
+  const startable = (services: typeof run.resources) => services.filter((s) => !isSdkResource(s));
+  const sdkNames = new Set(run.resources.filter(isSdkResource).map((s) => s.name));
 
   if (run.stackName) {
-    servicesToStart = getResourcesForStack(run.stackName, run.resources);
-    if (servicesToStart.length === 0) {
+    const stackServices = getResourcesForStack(run.stackName, run.resources);
+    if (stackServices.length === 0) {
       const error = errorFactories.stackNotFound(run.stackName, run.stackNames);
       run.failError(error);
     }
 
+    servicesToStart = startable(stackServices);
     focusServiceNames = servicesToStart.map((s) => s.name);
     stackDescription = `stack "${run.stackName}"`;
   } else {
-    servicesToStart = run.resources;
+    servicesToStart = startable(run.resources);
     const allStacks = run.stacks ?? discoverStacks(run.resources);
     stackDescription = `all stacks (${formatCount(allStacks.length, "stack")}, ${formatCount(servicesToStart.length, "service")})`;
   }
@@ -2171,10 +2179,15 @@ export function containerServiceSelection(run: UpRun): void {
   if (run.options.only) {
     // Dependencies come from the whole project, not just the named stack: dependsOn may cross stacks.
     const selection = resolveOnlySelection(run.options.only, run.resources);
-    servicesToStart = selection.selected;
-    dependencyNames = selection.dependencies;
+    servicesToStart = startable(selection.selected);
+    // `--only <sdk>` alone has nothing to start in a Docker project (a local-process project refuses it in selectNativeRun).
+    if (servicesToStart.length === 0 && selection.selected.length > 0) {
+      run.fail("NOTHING_TO_START", sdkOnlyMessage(selection.selected));
+    }
+    dependencyNames = selection.dependencies.filter((name) => !sdkNames.has(name));
     focusServiceNames = servicesToStart.map((s) => s.name);
-    stackDescription = `${formatCount(run.options.only.length, "requested service")}${dependencyNames.length > 0 ? ` plus ${dependencyNames.join(", ")}` : ""}`;
+    const requestedCount = run.options.only.filter((name) => !sdkNames.has(name)).length;
+    stackDescription = `${formatCount(requestedCount, "requested service")}${dependencyNames.length > 0 ? ` plus ${dependencyNames.join(", ")}` : ""}`;
   } else {
     const enabledServices = servicesToStart.filter((s) => s.config?.enabled !== false);
     if (enabledServices.length < servicesToStart.length) {
@@ -2201,12 +2214,6 @@ export function containerServiceSelection(run: UpRun): void {
     focusServiceNames = servicesToStart.map((s) => s.name);
     if (!run.options.quiet) console.log(chalk.gray(skippedProfilesNote(profileSelection.skipped)));
   }
-
-  // An SDK is a library with no process, image or port: it is never started, so it is not counted or focused either.
-  servicesToStart = servicesToStart.filter((s) => !isSdkResource(s));
-  focusServiceNames = focusServiceNames.filter((name) =>
-    servicesToStart.some((s) => s.name === name),
-  );
 
   if (run.options.verbose && !run.options.quiet) {
     console.log(

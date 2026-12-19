@@ -280,6 +280,23 @@ describe("choosing the native runtime for flisk up", () => {
     });
   });
 
+  it("does not list a registered SDK among the dependencies of an --only native run", () => {
+    const root = createTempProject({
+      files: {
+        "api/service.json": JSON.stringify(native("api", { dependsOn: ["shared"] })),
+        "shared/service.json": JSON.stringify({
+          appName: "shared",
+          appType: "sdk",
+          schemaVersion: 1,
+        }),
+      },
+    });
+    expect(selectNativeRun(undefined, ["api"], fail, root)).toMatchObject({
+      selected: [expect.objectContaining({ name: "api" })],
+      dependencies: [],
+    });
+  });
+
   it("refuses an --only selection of only an SDK as nothing to start, not as a mixed run", () => {
     const root = createTempProject({
       files: {
