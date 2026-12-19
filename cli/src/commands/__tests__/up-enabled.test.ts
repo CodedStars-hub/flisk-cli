@@ -93,8 +93,6 @@ describe("container service selection with enabled: false (#363)", () => {
       throw new Error(`${code}: ${message}`);
     };
 
-    expect(() => containerServiceSelection(run)).toThrow(
-      /^NOTHING_TO_START: shared is an SDK/,
-    );
+    expect(() => containerServiceSelection(run)).toThrow(/^NOTHING_TO_START: shared is an SDK/);
   });
 });
