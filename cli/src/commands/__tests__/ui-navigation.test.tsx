@@ -1027,3 +1027,77 @@ it("steps back out of drilled-in config before clearing search and hides search 
     vi.restoreAllMocks();
   }
 });
+
+it("does not switch services with navigation keys on the config detail view", async () => {
+  const services = [
+    {
+      name: "api",
+      path: "/tmp/test/core/api",
+      configPath: "/tmp/test/core/api/service.json",
+      stack: "core",
+      type: "backend" as const,
+      config: { name: "api", appType: "backend" as const, port: 8080, enabled: true },
+    },
+    {
+      name: "worker",
+      path: "/tmp/test/core/worker",
+      configPath: "/tmp/test/core/worker/service.json",
+      stack: "core",
+      type: "worker" as const,
+      config: { name: "worker", appType: "worker" as const, enabled: true },
+    },
+  ];
+  discoverResourcesMock.mockReset().mockReturnValue(services);
+
+  const io = streams();
+  io.stdout.columns = 120;
+  io.stdout.rows = 30;
+  const app = render(<TUIApp animated={false} />, {
+    stdin: io.stdin,
+    stdout: io.stdout,
+    stderr: io.stderr,
+    interactive: true,
+    exitOnCtrlC: false,
+    patchConsole: false,
+  });
+  const cleanOutput = () => io.output().replace(ANSI_SGR, "");
+  const sendAndCapture = async (key: string) => {
+    const start = cleanOutput().length;
+    io.stdin.write(key);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await app.waitUntilRenderFlush();
+    return cleanOutput().slice(start);
+  };
+
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await app.waitUntilRenderFlush();
+
+    // Switch to CONFIG via Shift+Tab so no stack is selected on OVERVIEW.
+    await sendAndCapture("\x1b[Z");
+    const afterOpen = await sendAndCapture("\r");
+    expect(afterOpen).toContain("/tmp/test/core/api/service.json");
+
+    // j + Enter and j + Space must not silently switch to worker.
+    await sendAndCapture("j");
+    const afterEnter = await sendAndCapture("\r");
+    expect(afterEnter).not.toContain("Viewing config for: worker");
+    expect(afterEnter).not.toContain("/tmp/test/core/worker/service.json");
+
+    await sendAndCapture("j");
+    const afterSpace = await sendAndCapture(" ");
+    expect(afterSpace).not.toContain("Viewing config for: worker");
+    expect(afterSpace).not.toContain("/tmp/test/core/worker/service.json");
+
+    // Esc still returns to the picker, where worker can be chosen.
+    const afterEsc = await sendAndCapture("\x1b");
+    expect(afterEsc).toContain("Select a service to view configuration");
+    expect(afterEsc).toContain("core/worker [core]");
+  } finally {
+    app.unmount();
+    io.stdin.destroy();
+    io.stdout.destroy();
+    io.stderr.destroy();
+    vi.restoreAllMocks();
+  }
+});

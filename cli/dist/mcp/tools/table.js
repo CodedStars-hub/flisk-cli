@@ -58,6 +58,7 @@ export const MCP_CLI_EQUIVALENTS = {
 export const TOOL_TABLE = [
     {
         name: "doctor",
+        title: "Check Machine Compatibility",
         description: "Check whether this machine can run the Flisk stack (Docker, Tilt, ports). Read-only. Pass problemsOnly: true for concise diagnostics (drops passing checks, adds summary counts); recommended for agents. Optionally set projectPath to include checks for a specific Flisk project; for local-process services that also reports missing node_modules/.venv with the exact install command, and hints at a .env in another git worktree with the copy command (it never copies). Returns data.ready and data.host.canUp (sets isError: true when data.ready is false or the command exits non-zero); run it before `up`. For the state of a running stack use `status`; for whether generated files are consistent use `config_verify`. The repair flags (`flisk doctor --fix`, `--dry-run`) and `--strict`, `--agents`, `--no-gateway`, `--no-database`, `--no-docker-probe` are CLI-only and not exposed here.",
         inputSchema: doctorArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
@@ -65,6 +66,7 @@ export const TOOL_TABLE = [
     },
     {
         name: "up",
+        title: "Start Stack",
         description: "Start the stack (or part of it) detached from the optional projectPath. The result carries `state`: `ready` (every local-process service passed its readiness check), `starting` (launched, readiness not confirmed: the default after a short wait; poll `status`, or pass waitForReady), `failed` (a service exited or gave up; the error carries its own output) or `timeout` (waitForReady was set and readiness was not reached in waitSeconds; it keeps starting). Each `data.failures` entry carries `exitCode`, a machine-readable `code` (PROGRAM_NOT_FOUND, PORT_IN_USE, HEALTHCHECK_FAILED, CRASH_LOOP, DEPENDENCY_FAILED or UNKNOWN) and `suggestions`, the same fields `flisk up --json` reports. `started: true` never means ready. Fails fast on an unknown service, an unsupported host, or a Tilt already running. `--no-database`, `--ignore-drift`, `--ignore-version` and `--verbose` are CLI-only and not exposed here.",
         inputSchema: upArgs.inputSchema({ projectPath: true }),
         annotations: WRITES_LOCALLY,
@@ -72,6 +74,7 @@ export const TOOL_TABLE = [
     },
     {
         name: "down",
+        title: "Stop Running Stack",
         description: "Stop the running stack, optionally selecting its project with projectPath. It stops the running services and does not edit the project's files. Use `status` first to see whether a stack is running, set dryRun to preview, and start it again with `up`.",
         inputSchema: downArgs.inputSchema({ projectPath: true }),
         annotations: { ...WRITES_LOCALLY, destructiveHint: true, idempotentHint: true },
@@ -79,6 +82,7 @@ export const TOOL_TABLE = [
     },
     {
         name: "status",
+        title: "Show Stack Status",
         description: "Show the live state of the stack: its stacks, resources, their ingress URLs and container ports, the stack-level ports, and Tilt readiness (data.tilt.readiness: ready, pending, failures, enabled; null when no Tilt answers). A project of local-process (`command`) services reports no tilt block: readiness is data.readiness and each service's url is its localhost address. Read-only. Poll it after `up`; after a failed `up` call it first with unhealthy: true to see only the broken services (data.resources and each stack's resources then hold only those; data.unhealthy names them and data.filteredTo says it was trimmed). For the services a project defines whether or not they run use `resource_list`; for URLs only use `network_list`; for host checks use `doctor`. Optionally select the project with projectPath.",
         inputSchema: statusArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
@@ -86,6 +90,7 @@ export const TOOL_TABLE = [
     },
     {
         name: "wait",
+        title: "Wait for Services",
         description: "Block until the named services (or every service when services is omitted) are healthy, using the same readiness rule as `up --wait` and `status`. Read-only: it changes no files and starts nothing. Returns one envelope with each service's state; a failure names the service and carries its last log lines. Optionally select the project with projectPath.",
         inputSchema: waitArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
@@ -93,6 +98,7 @@ export const TOOL_TABLE = [
     },
     {
         name: "logs",
+        title: "Retrieve Recent Logs",
         description: "A bounded snapshot of recent logs from the running stack (default the last 200 lines, at most 10000), returned as text. Read-only: reading with a cursor writes nothing. Not a stream: every JSON line has a `seq`, the response carries `data.nextCursor`, and passing that value back as `after` returns only newer lines (an unchanged log gives no lines and the same cursor; a cursor older than the retained log returns the oldest available lines with `data.truncated: true`). Optionally select the project with projectPath. After a failed `up`, call it first with unhealthy: true to read only the failing or still-starting services. Otherwise use `status` first to find which service is failing, then pass services to narrow the output and source `runtime` to skip image build output and read why it failed. For local-process services, pass run: current, previous or a run id to read one run apart from older ones.",
         inputSchema: logsArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
@@ -100,6 +106,7 @@ export const TOOL_TABLE = [
     },
     {
         name: "resource_list",
+        title: "List Project Resources",
         description: "List the selected project's services (resources) with their stack, type, port and project-relative folder path, whether or not they are running. Read-only. Use `status` for live state, `stack_list` to group them by stack and `agent_list` for agents only. Set projectPath when the MCP server is not running from the project root.",
         inputSchema: resourceListArgs.inputSchema({ projectPath: true }),
         annotations: READ_ONLY,
