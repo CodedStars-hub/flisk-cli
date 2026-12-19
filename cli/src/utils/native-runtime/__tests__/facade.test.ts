@@ -54,6 +54,7 @@ const EXPECTED_VALUE_EXPORTS = [
   "signalGroup",
   "stopNativeRun",
   "terminateSupervisorProcess",
+  "verifyUnsupervisedServices",
   "waitForServiceReady",
 ];
 

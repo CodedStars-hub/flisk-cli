@@ -29,6 +29,7 @@ import {
   nativeRuntimePorts,
   nativeRuntimeUrls,
   nativeServiceStates,
+  verifyUnsupervisedServices,
   readNativeRunState,
 } from "../../utils/native-runtime.js";
 import { isNativeProject, isNativeService } from "../../utils/native-service.js";
@@ -157,7 +158,9 @@ export async function statusAction(options: StatusActionOptions, command: Comman
         const runState = readNativeRunState(stateRoot);
         const runIsAlive = await isNativeRunSupervisorAlive(runState);
         const recorded = runState?.services[service.name];
-        const recordedStates = nativeServiceStates(stateRoot, [service.name]);
+        const recordedStates = nativeServiceStates(stateRoot, [service.name], {
+          verifiedUnsupervised: await verifyUnsupervisedServices(stateRoot, [service.name]),
+        });
         // A dead supervisor whose service still serves is running unsupervised (#1000), not stopped.
         const isUnsupervised =
           recordedStates[service.name]?.reason?.includes(NATIVE_UNSUPERVISED_REASON) ?? false;
@@ -317,12 +320,12 @@ export async function statusAction(options: StatusActionOptions, command: Comman
     const reportedResources = nativeProject
       ? (stackOverrides?.resources ?? discovery.resources)
       : discovery.resources;
+    const launchNames = launchResources.map((resource) => resource.name);
     const nativeStates =
       projectRoot && nativeProject
-        ? nativeServiceStates(
-            projectRoot,
-            launchResources.map((resource) => resource.name),
-          )
+        ? nativeServiceStates(projectRoot, launchNames, {
+            verifiedUnsupervised: await verifyUnsupervisedServices(projectRoot, launchNames),
+          })
         : null;
     // Both native and container `flisk up` skip `enabled: false` services, so they have no runtime state.
     // Counting them would make `status --strict` fail and `unhealthy` lie about a service that was never started.

@@ -180,7 +180,30 @@ export const NATIVE_STARTING_REASON = "starting";
 
 /** The reason of a service still serving after its supervisor died, naming the commands that fix it (#1000). */
 export const NATIVE_UNSUPERVISED_REASON =
-  "running unsupervised; run flisk up to re-adopt or flisk down to stop";
+  "running unsupervised; run flisk up to restart or flisk down to stop";
+
+/**
+ * The services of a run whose supervisor died but whose recorded process is still the one that was started: the pid is alive
+ * and its start time matches the one on record. A pid reused by an unrelated process in the same boot fails this check, so it
+ * is never reported as a healthy service running unsupervised (#1000).
+ */
+export async function verifyUnsupervisedServices(
+  projectRoot: string,
+  services: readonly string[],
+  startTimeOf: (pid: number) => Promise<string | undefined> = processStartTime,
+): Promise<Set<string>> {
+  const state = readNativeRunState(projectRoot);
+  const verified = new Set<string>();
+  if (!state) return verified;
+  await Promise.all(
+    services.map(async (name) => {
+      const service = state.services[name];
+      if (!service?.pid || service.startTime === undefined || !isProcessAlive(service.pid)) return;
+      if ((await startTimeOf(service.pid)) === service.startTime) verified.add(name);
+    }),
+  );
+  return verified;
+}
 
 /**
  * Each service's state from the run on record, in the shape `flisk status` reports Tilt's: ready once it passed its readiness
@@ -191,6 +214,7 @@ export const NATIVE_UNSUPERVISED_REASON =
 export function nativeServiceStates(
   projectRoot: string,
   services: readonly string[],
+  options: { verifiedUnsupervised?: ReadonlySet<string> } = {},
 ): Record<string, ServiceRuntimeState> {
   const state = readNativeRunState(projectRoot);
   const isUp = state !== null && isProcessAlive(state.pid);
@@ -210,6 +234,7 @@ export function nativeServiceStates(
         if (
           !isUp &&
           recordedThisBoot &&
+          options.verifiedUnsupervised?.has(name) &&
           service &&
           !service.failed &&
           !service.container &&

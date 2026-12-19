@@ -65,6 +65,7 @@ export {
   readNativeLogLines,
   readNativeRunState,
   recordedNativeServiceNames,
+  verifyUnsupervisedServices,
 } from "./native-runtime/state.js";
 // Stopping and steering a run: process-group signals, down, the restart request channel
 export {
