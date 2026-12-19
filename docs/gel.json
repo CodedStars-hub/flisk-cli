@@ -62,7 +62,8 @@
     "agent-surface": "report",
     "mcp-server": "report",
     "os-command-path": "report",
-    "js-regex-backtracking": "report"
+    "js-regex-backtracking": "report",
+    "directory-policy": "report"
   },
   "report_reasons": {
     "frozen-install": "4 CI installs (npm install on windows and in flisk-import, bun add for Stryker) and 7 template/example package.json files have no lockfile; each needs a CI change that only a green run can prove",
