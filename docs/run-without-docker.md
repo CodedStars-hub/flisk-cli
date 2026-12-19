@@ -100,7 +100,7 @@ A service has exactly one runtime source: a `command`, or a container (`image`, 
 
 `dev.command` is a different field: it is the development command inside a container Flisk generates for languages such as Python. It does not make a service run without Docker.
 
-`flisk resource <name> --type frontend|backend|worker|mcp|agent --local` writes a starter that follows this contract for you: the code, a `service.json` with a `command`, and no Dockerfile. A worker serves nothing, so it declares no `port` and no `healthCheckPath` — `flisk up` counts it ready while its process runs. An `mcp` or `agent` service keeps `port` and `healthCheckPath` (an agent also answers `/ready`). Install the dependencies the CLI prints under Next steps, then `flisk up`.
+In a local-process project, `flisk resource <name> --type frontend|backend|worker|mcp|agent` writes a starter that follows this contract for you by default, and says so; `--local` asks for the same thing explicitly, and `--docker` is refused there before anything is written because `flisk up` cannot mix the two runtimes. Outside a local-process project the same command scaffolds for Docker by default, and `--local` opts into a host process. The local scaffold is the code, a `service.json` with a `command`, and no Dockerfile. A worker serves nothing, so it declares no `port` and no `healthCheckPath` — `flisk up` counts it ready while its process runs. An `mcp` or `agent` service keeps `port` and `healthCheckPath` (an agent also answers `/ready`). Install the dependencies the CLI prints under Next steps, then `flisk up`.
 
 ### Where `${VAR}` in `env` comes from
 
