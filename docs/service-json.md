@@ -141,7 +141,7 @@ For a local process, `port`, `healthCheckPath`, `dependsOn` and `restart: "no"` 
 | --- | --- | --- | --- |
 | `port` | integer; type-specific | backend, frontend, `mcp`, `bring-your-own` | External development port. Backends use `4000`–`4999`; MCP and BYO resources use `4000`–`5999`; frontends use `3000`–`3999`. The internal container port remains `3000`. |
 | `runtime` | `"bun"` or `"node"`; defaults to `"bun"` | generated services | Runtime used for the resource. |
-| `language` | provider id; omitted means Bun for legacy backends | backend | Backend language provider, such as `bun`, `python`, `go`, `rust`, or `node`. The CLI provider registry, not this document or the schema examples, defines the current ids. |
+| `language` | provider id; omitted means Bun for legacy backends | backend | Backend language provider, such as `bun`, `python`, `go`, `rust`, `node`, or `rattle`. The CLI provider registry, not this document or the schema examples, defines the current ids. |
 | `framework` | provider id; omitted means React for frontends and Hono for Bun backends | frontend and backend | Selects the registered framework provider. Unknown ids fail before a resource is written. |
 | `featuresEnabled` | string array; generator-selected when omitted | generated resources | Platform and generator features, such as `nats`, `prisma`, `redis`, `infisical`, `vitest`, `traefik`, `websocket`, `graphql`, `grpc`, `api-client`, `env-config`, `vite`, `tsconfig`, `dockerfile`, `nginx`, `playwright`, `agents-md`, `ddd`, and `sablier`. See the complete [resource features guide](resource-features.md). |
 | `replicas` | integer; defaults to `1` | runnable services | Number of containers to run. The supported range is `1`–`10`; Traefik load-balances across replicas. |

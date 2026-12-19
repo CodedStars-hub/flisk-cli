@@ -1,0 +1,97 @@
+name: 🐍 RATTLE | Toolchain | One bootstrap stage
+
+# Runs one stage of anthropics/rattle's bootstrap (scripts/rattle/bootstrap-stage.sh) on a fresh runner. The stage
+# starts from the build the previous stage uploaded (the files git does not track, plus Cargo's downloads) and uploads
+# its own for the next. Only rattle-toolchain.yml calls it; the whole bootstrap is longer than one job may run.
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: The anthropics/rattle commit to build
+        required: true
+        type: string
+      stage:
+        description: The stage, 0 to 5
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    name: Stage ${{ inputs.stage }}
+    # A bigger runner (RATTLE_RUNNER, a repository variable) shortens every stage; the free one is the default.
+    runs-on: ${{ vars.RATTLE_RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 355
+    env:
+      STAGE: ${{ inputs.stage }}
+    steps:
+      - name: Make room and memory for the bootstrap
+        # Rattle asks for 32 GiB of memory and about 10 GB of disk. A free runner has 16 GiB, so swap makes up the rest.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a || true
+          sudo fallocate -l 24G /mnt/rattle.swap
+          sudo chmod 600 /mnt/rattle.swap
+          sudo mkswap /mnt/rattle.swap
+          sudo swapon /mnt/rattle.swap
+          grep -q avx2 /proc/cpuinfo || { echo "::error::Rattle needs a processor with AVX2"; exit 1; }
+          free -g
+          df -h /
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: flisk
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: anthropics/rattle
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+          path: rattle-src
+
+      - name: Add the musl target to AnTT's Rust toolchain
+        working-directory: rattle-src/antt
+        run: rustup target add x86_64-unknown-linux-musl
+
+      - name: Name the previous stage
+        id: previous
+        if: inputs.stage > 0
+        run: echo "stage=$((STAGE - 1))" >> "$GITHUB_OUTPUT"
+
+      - name: Download the previous stage's build
+        if: inputs.stage > 0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: rattle-build-${{ steps.previous.outputs.stage }}
+          path: ${{ runner.temp }}/previous
+
+      - name: Unpack the previous stage's build
+        if: inputs.stage > 0
+        run: |
+          zstd -d --stdout "$RUNNER_TEMP/previous/build.tar.zst" | tar -x -C rattle-src
+          zstd -d --stdout "$RUNNER_TEMP/previous/cargo.tar.zst" | tar -x -C "$HOME"
+          rm -rf "$RUNNER_TEMP/previous"
+
+      - name: Run stage ${{ inputs.stage }}
+        run: bash flisk/scripts/rattle/bootstrap-stage.sh rattle-src "$STAGE"
+
+      - name: Pack the build for the next stage
+        run: |
+          mkdir -p "$RUNNER_TEMP/next"
+          # Everything git does not track is the build: rattle/build, generated sources, caches.
+          git -C rattle-src ls-files --others -z | tar --null -T - -C rattle-src -cf - | zstd -T0 -3 -o "$RUNNER_TEMP/next/build.tar.zst"
+          cargo_dirs=()
+          for dir in .cargo/registry .cargo/git; do [ -d "$HOME/$dir" ] && cargo_dirs+=("$dir"); done
+          tar -C "$HOME" -cf - "${cargo_dirs[@]}" | zstd -T0 -3 -o "$RUNNER_TEMP/next/cargo.tar.zst"
+          ls -lh "$RUNNER_TEMP/next"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rattle-build-${{ inputs.stage }}
+          path: ${{ runner.temp }}/next
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error

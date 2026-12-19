@@ -1,0 +1,283 @@
+name: 🐍 RATTLE | Toolchain | Bootstrap and publish
+
+# `flisk resource <name> --type backend --language rattle` images need a Rattle compiler, and anthropics/rattle publishes
+# none: its bootstrap builds one from source and takes hours. This workflow does that without anyone's help, and spends
+# those hours only when the compiler would actually differ (docs/design/adr-rattle-toolchain-ci.md):
+#   1. resolve:  picks the upstream commit (scripts/rattle/rattle-commit; upstream's newest on the monthly run), names what
+#                would be built (scripts/rattle/toolchain-key.mjs) and picks one of three paths:
+#                  none:  the release exists. Only check it against the backend Flisk scaffolds (minutes).
+#                  reuse: a compiler artifact for this key exists. Pack it again (minutes).
+#                  full:  bootstrap, stages 0 to 5 (hours).
+#   2. stage-0 … stage-5: the bootstrap, one stage a job (rattle-toolchain-stage.yml), so each fits a hosted runner.
+#   3. package:  packs the toolchain (scripts/rattle/package.sh) and checks it by building and calling the backend that
+#                Flisk scaffolds (scripts/rattle/smoke.sh).
+#   4. publish:  uploads the archive as a release, never marked latest, and opens a pull request that pins it.
+# A pull request builds and checks only.
+on:
+  schedule:
+    - cron: "23 2 3 * *" # monthly: upstream is a research preview, and an unchanged commit costs one short run
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/rattle-toolchain.yml
+      - .github/workflows/rattle-toolchain-stage.yml
+      - scripts/rattle/**
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: anthropics/rattle commit to build (empty for scripts/rattle/rattle-commit)
+        required: false
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/rattle-toolchain.yml
+      - .github/workflows/rattle-toolchain-stage.yml
+      - scripts/rattle/**
+      - cli/src/backend-languages/rattle.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rattle-toolchain-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  # A newer push waits instead of cancelling: a cancelled bootstrap throws away hours, and the next run reuses its compiler.
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Pick what to build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # find a compiler artifact from an earlier run
+    outputs:
+      commit: ${{ steps.pick.outputs.commit }}
+      compiler: ${{ steps.pick.outputs.compiler }}
+      tag: ${{ steps.pick.outputs.tag }}
+      build: ${{ steps.pick.outputs.build }}
+      run: ${{ steps.pick.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.commit }}
+          EVENT: ${{ github.event_name }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          commit=${REQUESTED:-}
+          if [ -z "$commit" ] && [ "$EVENT" = schedule ]; then commit=$(gh api repos/anthropics/rattle/commits/main --jq .sha); fi
+          commit=$(gh api "repos/anthropics/rattle/commits/${commit:-$(cat scripts/rattle/rattle-commit)}" --jq .sha)
+          keys=$(node scripts/rattle/toolchain-key.mjs "$commit")
+          compiler=$(sed -n 's/^compiler=//p' <<< "$keys")
+          tag=$(sed -n 's/^tag=//p' <<< "$keys")
+          run=
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            build=none
+          else
+            # Only an artifact of this repository's own branches counts: a fork's run can upload one under any name.
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$compiler&per_page=100" \
+              --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $REPO_ID)][0].workflow_run.id // empty")
+            build=$([ -n "$run" ] && echo reuse || echo full)
+          fi
+          { echo "commit=$commit"; echo "compiler=$compiler"; echo "tag=$tag"; echo "build=$build"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
+          echo "Rattle $commit → $tag (build: $build)" >> "$GITHUB_STEP_SUMMARY"
+
+  stage-0:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'full'
+    uses: ./.github/workflows/rattle-toolchain-stage.yml # zizmor: ignore[self-repository] reusable workflow resolves from this commit
+    with: { commit: "${{ needs.resolve.outputs.commit }}", stage: 0 }
+  stage-1:
+    needs: [resolve, stage-0]
+    uses: ./.github/workflows/rattle-toolchain-stage.yml # zizmor: ignore[self-repository] reusable workflow resolves from this commit
+    with: { commit: "${{ needs.resolve.outputs.commit }}", stage: 1 }
+  stage-2:
+    needs: [resolve, stage-1]
+    uses: ./.github/workflows/rattle-toolchain-stage.yml # zizmor: ignore[self-repository] reusable workflow resolves from this commit
+    with: { commit: "${{ needs.resolve.outputs.commit }}", stage: 2 }
+  stage-3:
+    needs: [resolve, stage-2]
+    uses: ./.github/workflows/rattle-toolchain-stage.yml # zizmor: ignore[self-repository] reusable workflow resolves from this commit
+    with: { commit: "${{ needs.resolve.outputs.commit }}", stage: 3 }
+  stage-4:
+    needs: [resolve, stage-3]
+    uses: ./.github/workflows/rattle-toolchain-stage.yml # zizmor: ignore[self-repository] reusable workflow resolves from this commit
+    with: { commit: "${{ needs.resolve.outputs.commit }}", stage: 4 }
+  stage-5:
+    needs: [resolve, stage-4]
+    uses: ./.github/workflows/rattle-toolchain-stage.yml # zizmor: ignore[self-repository] reusable workflow resolves from this commit
+    with: { commit: "${{ needs.resolve.outputs.commit }}", stage: 5 }
+
+  package:
+    name: Pack and check the toolchain
+    needs: [resolve, stage-5]
+    # The stages are skipped unless a full build is needed, so this runs after a skipped or a successful stage 5.
+    if: always() && needs.resolve.result == 'success' && (needs.resolve.outputs.build != 'full' || needs.stage-5.result == 'success')
+    runs-on: ${{ vars.RATTLE_RUNNER || 'ubuntu-26.04' }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # download the compiler from an earlier run
+    env:
+      COMMIT: ${{ needs.resolve.outputs.commit }}
+      BUILD: ${{ needs.resolve.outputs.build }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
+      - name: Download the published toolchain
+        if: env.BUILD == 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --dir "$RUNNER_TEMP/dist"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.BUILD != 'none'
+        with:
+          repository: anthropics/rattle
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+          path: rattle-src
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: env.BUILD == 'full'
+        with:
+          name: rattle-build-5
+          path: ${{ runner.temp }}/previous
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: env.BUILD == 'reuse'
+        with:
+          name: ${{ needs.resolve.outputs.compiler }}
+          path: ${{ runner.temp }}/previous
+          run-id: ${{ needs.resolve.outputs.run }}
+          github-token: ${{ github.token }}
+      # Kept before anything else can fail, so a broken package or smoke test never costs a second bootstrap.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: env.BUILD == 'full'
+        with:
+          name: ${{ needs.resolve.outputs.compiler }}
+          path: ${{ runner.temp }}/previous/build.tar.zst
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+      - name: Build the standard library and pack the toolchain
+        if: env.BUILD != 'none'
+        run: |
+          zstd -d --stdout "$RUNNER_TEMP/previous/build.tar.zst" | tar -x -C rattle-src
+          rm -rf "$RUNNER_TEMP/previous"
+          bash scripts/rattle/package.sh rattle-src "$COMMIT" "$RUNNER_TEMP/dist"
+      - name: Build and call the backend Flisk scaffolds
+        run: bash scripts/rattle/smoke.sh "$RUNNER_TEMP"/dist/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: env.BUILD != 'none'
+        with:
+          name: rattle-toolchain
+          path: ${{ runner.temp }}/dist
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Publish and pin the toolchain
+    needs: [resolve, package]
+    # An already published toolchain still reaches here, so a pin that failed to land is retried on the next run.
+    if: always() && github.event_name != 'pull_request' && needs.package.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the release and push the pin branch
+      pull-requests: write # open the pin pull request
+    env:
+      COMMIT: ${{ needs.resolve.outputs.commit }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.resolve.outputs.build != 'none'
+        with:
+          name: rattle-toolchain
+          path: ${{ runner.temp }}/dist
+      - name: Publish the release
+        if: needs.resolve.outputs.build != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          The Rattle compiler and standard library of [anthropics/rattle@${COMMIT:0:12}](https://github.com/anthropics/rattle/commit/$COMMIT), bootstrapped from source by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) for \`flisk resource --language rattle\`. Not a Flisk CLI release.
+
+          Rattle is a research preview and is not security audited: read its README and threat model first. Apache-2.0, see LICENSE and NOTICE in the archive.
+          NOTES
+          gh release create "$TAG" "$RUNNER_TEMP"/dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Rattle toolchain ${COMMIT:0:12}" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
+      - name: Open the pin pull request
+        env:
+          # A pull request opened with github.token never starts pull_request workflows, so its required checks would
+          # never report. RELEASE_PAT pushes the branch and opens it instead, as release-binaries.yml does.
+          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+        run: |
+          set -euo pipefail
+          asset=rattle-toolchain-${COMMIT:0:12}-linux-x86_64.tar.gz
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset.sha256" --dir "$RUNNER_TEMP/pin" --clobber
+          sha=$(cut -d' ' -f1 "$RUNNER_TEMP/pin/$asset.sha256")
+          url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$asset
+          if [ "$(node scripts/rattle/pin-toolchain.mjs "$COMMIT" "$url" "$sha")" = unchanged ]; then
+            echo "main already pins $TAG"
+            exit 0
+          fi
+          title="chore(rattle): pin $TAG"
+          if gh pr list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number' | grep -q .; then
+            echo "the pin pull request for $TAG is already open"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A new branch for each run, so a branch left by an earlier run is never overwritten.
+          branch=bot/$TAG-$GITHUB_RUN_ID
+          git switch -c "$branch"
+          git commit -s -am "$title" \
+            -m "Bootstrapped and checked by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          # The checkout keeps no credentials, so push with the token explicitly.
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${branch}"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "$title" \
+            --body "Pins [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG) (anthropics/rattle@$COMMIT, sha256 \`$sha\`) in \`rattle_toolchain.star\`, so \`--language rattle\` images build with it. The package job built the backend Flisk scaffolds with it and called its routes. Opened by rattle-toolchain.yml."
+
+  report:
+    name: Report the toolchain build's outcome
+    # Outside pull requests (which show their own checks), a failure opens one issue labelled rattle-toolchain, or comments on
+    # the open one; the next green run closes it. The scheduled fixer on the maintainer's machine works from that issue.
+    needs: [resolve, stage-0, stage-1, stage-2, stage-3, stage-4, stage-5, package, publish]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          title="Rattle toolchain build failed"
+          run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label rattle-toolchain --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$FAILED" = true ]; then
+            gh label create rattle-toolchain --repo "$GITHUB_REPOSITORY" --color 5319e7 \
+              --description "The Rattle toolchain build (rattle-toolchain.yml)" --force >/dev/null
+            body="[This run]($run_url) of rattle-toolchain.yml failed for anthropics/rattle@${COMMIT:-unknown}. The failing job's log says which bootstrap stage or check broke."
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label rattle-toolchain --body "$body"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "[This run]($run_url) built, checked and published the toolchain."
+          fi

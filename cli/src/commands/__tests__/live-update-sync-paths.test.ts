@@ -62,11 +62,11 @@ it("passes the project root and language to the live-update rules by keyword", (
 
 it("gives Rust, and Go without dev.liveReload, no live-update rules, so Tilt rebuilds the image on change", () => {
   expect(liveUpdate).toContain(
-    "if language == 'rust' or (language == 'go' and not go_live_reload):\n        return []",
+    "if language in ['rust', 'rattle'] or (language == 'go' and not go_live_reload):\n        return []",
   );
   // The early return must come before any sync() step is built: Tilt rejects sync steps that are created but unused.
   expect(
-    liveUpdate.indexOf("if language == 'rust' or (language == 'go' and not go_live_reload):"),
+    liveUpdate.indexOf("if language in ['rust', 'rattle'] or (language == 'go' and not go_live_reload):"),
   ).toBeLessThan(liveUpdate.indexOf("live_update_rules.append(sync(full_sync_path, dest))"));
 });
 

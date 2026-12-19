@@ -1,6 +1,6 @@
 # Contributing a backend language provider
 
-`flisk resource --type backend` scaffolds Bun + Hono. That is the historical default and it does not change: omit `--language` and the output is byte-identical to before providers existed. Python, Go, Rust and Node are explicit, opt-in providers. Add one language per pull request, using a lowercase id. Start by copying the Python provider and its tests.
+`flisk resource --type backend` scaffolds Bun + Hono. That is the historical default and it does not change: omit `--language` and the output is byte-identical to before providers existed. Python, Go, Rust, Node and Rattle are explicit, opt-in providers. Add one language per pull request, using a lowercase id. Start by copying the Python provider and its tests.
 
 Frontend frameworks follow a [similar recipe](frontend-framework-providers.md). The difference is deliberate: frontend providers all produce Vite apps that share one Docker and nginx path, while a Python process needs its own base image and reload command. Backend providers therefore own their Dockerfile and reload behavior; everything else stays shared.
 
@@ -212,6 +212,25 @@ whatever the resource is called. The engine generates the image like Go's: a `ru
 running `cargo test`, and a small `debian:bookworm-slim` `production` stage with a health check. The build uses BuildKit cache
 mounts for the cargo registry and the `target` directory, so a rebuild after a source change recompiles only the crate. Like Go
 it has no live update: Tilt rebuilds the image when a watched file changes.
+
+## Rattle
+
+`flisk resource api --type backend --language rattle --stack shop` scaffolds `src/main.rt`: an HTTP server on Rattle's
+standard library (`std::net::TcpListener`, no package manager), with `GET /` and `GET /health`, a `PORT` read that falls back
+to 3000, a `0.0.0.0` bind and the local frontend CORS rule checked byte by byte (the standard library has no regular
+expressions). [Rattle](https://github.com/anthropics/rattle) is Anthropic's research-preview, dependently typed Rust dialect.
+Flisk builds it without proofs (`rattle build --unproved`); proving a program stays with Rattle's own Bazel rules.
+
+Rattle only targets x86-64 Linux and publishes no compiler: its bootstrap builds one from source and takes hours.
+`.github/workflows/rattle-toolchain.yml` does it, publishes the toolchain as a release and pins its URL and sha256 in
+`runtime/engine/topologies/platform/docker/dockerfile/rattle_toolchain.star` by pull request. When it builds, what it reuses
+and why is in [the toolchain CI ADR](design/adr-rattle-toolchain-ci.md).
+
+The engine's image is `linux/amd64` in every stage (Docker Desktop on Apple silicon runs it under emulation): a `toolchain`
+stage downloads the pinned archive and checks its sha256, `build` runs `rattle-build src/main.rt /out/app`, `test` starts the
+binary and checks `GET /health`, and a `debian:bookworm-slim` `production` stage carries the binary and `curl`. Like Rust it
+has no live update: Tilt rebuilds the image when a `.rt` file changes. Until a toolchain is pinned, the `toolchain` stage
+fails with that reason and the rest of the stack still starts.
 
 ## Node.js
 

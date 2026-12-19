@@ -80,7 +80,7 @@ def build_live_update_rules(res_path, full_res_path, syncs, project_root='', lan
     # Go and Rust are compiled into the image and have no reload process, so syncing sources would leave the
     # old binary running. Return before any sync() step is built (Tilt rejects sync steps that are created
     # but never used): no live-update rules means Tilt rebuilds the image when a watched file changes.
-    if language == 'rust' or (language == 'go' and not go_live_reload):
+    if language in ['rust', 'rattle'] or (language == 'go' and not go_live_reload):
         return []
 
     if go_live_reload:
