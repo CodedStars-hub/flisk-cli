@@ -15,18 +15,6 @@ BASE_PORT_BACKEND = 4000
 # App types whose Bun image can run the `dev` script under a watcher (service.json `dev.liveReload` applies to these).
 BUN_LIVE_RELOAD_APP_TYPES = ["backend", "worker", "agent", "mcp"]
 
-# Languages whose runtime files are owned by the provider (no Vite/tsconfig/Bun config).
-PROVIDER_OWNED_LANGUAGES = ["python", "go", "rust", "node", "rattle"]
-
-# Files a provider-owned language must scaffold; checked before generating anything.
-LANGUAGE_REQUIRED_FILES = {
-    "python": ["pyproject.toml", "src/main.py"],
-    "go": ["go.mod", "main.go"],
-    "rust": ["Cargo.toml", "src/main.rs"],
-    "node": ["package.json", "src/index.js"],
-    "rattle": ["src/main.rt"],
-}
-
 _CURL = """RUN apt-get update && apt-get install -y --no-install-recommends curl \\
   && rm -rf /var/lib/apt/lists/*
 """
@@ -285,22 +273,98 @@ EXPOSE {port}
 CMD ["flisk-go-watch"]
 """
 
+def _go_template_args(res_path, port, dev):
+    """Go's opt-in `development` target; empty unless it was asked for."""
+    development = ""
+    if dev:
+        development = _GO_DEVELOPMENT.format(res_path = res_path, port = port, watch_script = _GO_DEV_WATCH.rstrip("\n"))
+    return {"go_development": development}
+
+
+def _rattle_template_args(res_path, port, dev):
+    """The step that installs the pinned Rattle toolchain."""
+    return {"rattle_fetch": rattle_fetch_step()}
+
+
+# Everything the engine knows about a provider-owned backend language, one entry each. These languages own their runtime
+# files (no Vite/tsconfig/Bun config). Bun is not listed: it uses the golden-image generator.
+#   template:       the Dockerfile text.
+#   template_args:  values only this language's template needs, or None.
+#   required_files: what the service must have; checked before generating anything.
+#   package_json:   whether the service has a package.json for the health check to read.
+#   live_update:    "sync" copies edits into the running container, where the process reloads itself. "rebuild" rebuilds
+#                   the image, because the program is compiled into it. "opt_in" rebuilds unless `dev.liveReload` is set.
+LANGUAGES = {
+    "python": {
+        "template": _PYTHON,
+        "template_args": None,
+        "required_files": ["pyproject.toml", "src/main.py"],
+        "package_json": False,
+        "live_update": "sync",
+    },
+    "go": {
+        "template": _GO,
+        "template_args": _go_template_args,
+        "required_files": ["go.mod", "main.go"],
+        "package_json": False,
+        "live_update": "opt_in",
+    },
+    "rust": {
+        "template": _RUST,
+        "template_args": None,
+        "required_files": ["Cargo.toml", "src/main.rs"],
+        "package_json": False,
+        "live_update": "rebuild",
+    },
+    "node": {
+        "template": _NODE,
+        "template_args": None,
+        "required_files": ["package.json", "src/index.js"],
+        "package_json": True,
+        "live_update": "sync",
+    },
+    "rattle": {
+        "template": _RATTLE,
+        "template_args": _rattle_template_args,
+        "required_files": ["src/main.rt"],
+        "package_json": False,
+        "live_update": "rebuild",
+    },
+}
+
+PROVIDER_OWNED_LANGUAGES = LANGUAGES.keys()
+
+LANGUAGE_REQUIRED_FILES = {name: spec["required_files"] for name, spec in LANGUAGES.items()}
+
+
+def language_has_package_json(language):
+    """False for a provider-owned language whose services have no package.json."""
+    spec = LANGUAGES.get(language)
+    return spec == None or spec["package_json"]
+
+
+def language_rebuilds_on_change(language, live_reload = False):
+    """True when an edit has to rebuild the image: the program is compiled into it and nothing reloads it."""
+    spec = LANGUAGES.get(language)
+    if spec == None:
+        return False
+    return spec["live_update"] == "rebuild" or (spec["live_update"] == "opt_in" and not live_reload)
+
+
 def generate_language_dockerfile(res_path, language, port = BASE_PORT_BACKEND, dev = False):
     """Dockerfile text for a provider-owned backend language, or fail for an unknown one."""
-    template = {"python": _PYTHON, "go": _GO, "rust": _RUST, "node": _NODE, "rattle": _RATTLE}.get(language)
-    if template == None:
+    spec = LANGUAGES.get(language)
+    if spec == None:
         fail("No Dockerfile generator for backend language '{}'".format(language))
-    go_development = ""
-    if dev and language == "go":
-        go_development = _GO_DEVELOPMENT.format(res_path = res_path, port = port, watch_script = _GO_DEV_WATCH.rstrip("\n"))
-    return template.format(
-        res_path = res_path,
-        port = port,
-        go_development = go_development,
-        rattle_fetch = rattle_fetch_step() if language == "rattle" else "",
-        curl = _CURL,
-        healthcheck = _HEALTHCHECK.format(port = port),
-    )
+    args = {
+        "res_path": res_path,
+        "port": port,
+        "curl": _CURL,
+        "healthcheck": _HEALTHCHECK.format(port = port),
+    }
+    if spec["template_args"]:
+        args.update(spec["template_args"](res_path, port, dev))
+    return spec["template"].format(**args)
 
 
 def is_next_frontend(manifest):

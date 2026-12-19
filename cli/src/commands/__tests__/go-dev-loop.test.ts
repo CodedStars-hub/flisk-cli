@@ -190,13 +190,9 @@ describe("Go development wiring", () => {
     expect(liveUpdate).toContain("'go.mod'");
     expect(liveUpdate).toContain("'go.sum'");
     // Without the switch Go still has no live-update rules.
-    expect(liveUpdate).toContain(
-      "if language in ['rust', 'rattle'] or (language == 'go' and not go_live_reload):",
-    );
+    expect(liveUpdate).toContain("if language_rebuilds_on_change(language, go_live_reload):");
     expect(
-      liveUpdate.indexOf(
-        "if language in ['rust', 'rattle'] or (language == 'go' and not go_live_reload):",
-      ),
+      liveUpdate.indexOf("if language_rebuilds_on_change(language, go_live_reload):"),
     ).toBeLessThan(liveUpdate.indexOf("live_update_rules.append(sync(full_sync_path, dest))"));
   });
 });
