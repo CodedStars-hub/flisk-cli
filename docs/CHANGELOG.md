@@ -4,6 +4,8 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- `flisk import` now reports a Compose `network_mode` it does not translate in its coverage summary, in text and `--json`. A service with `network_mode: "service:api"`, `host`, or `none` is named with what to change (for `service:api`, call `api` by its service name instead of `localhost`, since the imported service gets its own network namespace), instead of the behavioural difference passing silently (#595).
+
 - `flisk import` now resolves non-secret `${VAR}` and `${VAR:-default}` placeholders in written `service.json` manifests from `.env` (never `process.env`), keeps secret-looking placeholders as `.env` references, preserves `$$` escapes, reports unresolved and secret-skipped placeholders in text and `--json` output, and `flisk config verify` / the service config gate flag unresolved placeholders in `service.json` (#589).
 - A freshly scaffolded service now passes its own `bun run typecheck`. The generated `tsconfig.test.json` lists `"types": ["node", "bun"]`, so the scaffolded test file's `bun:test` import resolves instead of failing with `Cannot find module 'bun:test'` on untouched code (#1004).
 - `flisk doctor` no longer lists warnings under `Fix first`. Only blocking failures go there; a warning's command (for example the low-disk cleanup) is listed under its own `Warnings` heading. A run whose only findings are warnings now ends with a yellow `⚠ Doctor passed with 1 warning.` instead of a green `✓ Doctor passed.`, so the text no longer contradicts itself. `ready`, the exit code and the JSON `fixFirst` list are unchanged (#126).
