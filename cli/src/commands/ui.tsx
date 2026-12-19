@@ -396,6 +396,9 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
     }
 
     if (activeTab === "config") {
+      if (selectedServiceData) {
+        return [];
+      }
       return filteredServices.map((s: DiscoveredResource) => {
         const stackPrefix = s.stack && s.stack !== "unknown" ? `${s.stack}/` : "";
         const stackLabel = s.stack ? ` [${s.stack}]` : "";
@@ -467,6 +470,9 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
           statusMessage.show(`Selected service: ${item.value}`, 2000);
         }
       } else if (activeTab === "config") {
+        if (hasSelectedService) {
+          return;
+        }
         setSelectedService(item.value);
         statusMessage.show(`Viewing config for: ${item.value}`, 2000);
       }
