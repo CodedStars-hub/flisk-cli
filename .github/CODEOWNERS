@@ -1,2 +1,6 @@
+# Every pull request asks the reviewers team for a review.
+# Later lines win for the paths they match, so keep the team on them too.
+* @flisk-sh/reviewers
+
 # Suggested reviewers for the browser UI enhancements.
-runtime/ext/ui-enhancements/ui/ @sb123sb123
+runtime/ext/ui-enhancements/ui/ @flisk-sh/reviewers @sb123sb123
