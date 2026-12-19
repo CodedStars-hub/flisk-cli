@@ -167,7 +167,6 @@
       "tests/e2e/resource-types/bring-your-own/verify-byo-mixed.sh": 6,
       "tests/e2e/resource-types/bring-your-own/verify-byo-ports.sh": 10,
       "tests/e2e/resource-types/bring-your-own/verify-byo-providers.sh": 10,
-      "tests/e2e/resource-types/combined/run.sh": 5,
       "tests/e2e/resource-types/common.sh": 10,
       "tests/e2e/resource-types/migrator/run.sh": 15,
       "tests/e2e/resource-types/worker/run.sh": 8,
