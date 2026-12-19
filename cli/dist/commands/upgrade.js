@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 import { execFileSync, execSync, } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, constants, createWriteStream, existsSync, mkdirSync, realpathSync, renameSync, rmSync, } from "node:fs";
+import { accessSync, chmodSync, constants, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve, win32 } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -585,6 +586,33 @@ export function getCurrentVersion() {
         return "unknown";
     }
 }
+/**
+ * The registry npm would use, when it is not the public one. A custom (private or mirrored)
+ * registry can serve a different latest version, or be the only reachable one, so those users
+ * keep the `npm view` lookup that carries their npm configuration. Everyone else fetches the
+ * public registry directly and no npm process is started (#883). Only the environment and the
+ * user .npmrc are read; project .npmrc files do not apply to a global install lookup.
+ */
+function customNpmRegistry(env = process.env) {
+    const fromEnv = env.npm_config_registry?.trim();
+    if (fromEnv)
+        return isPublicRegistry(fromEnv) ? null : fromEnv;
+    try {
+        const npmrc = readFileSync(join(homedir(), ".npmrc"), "utf-8");
+        for (const line of npmrc.split(/\r?\n/)) {
+            const match = /^\s*(?:@flisk-sh:)?registry\s*=\s*(\S+)\s*$/.exec(line);
+            if (match?.[1])
+                return isPublicRegistry(match[1]) ? null : match[1];
+        }
+    }
+    catch {
+        // No user .npmrc, so npm would use the public registry.
+    }
+    return null;
+}
+function isPublicRegistry(registry) {
+    return /^https?:\/\/registry\.npmjs\.org\/?$/.test(registry.trim());
+}
 function getNpmRegistryVersion() {
     try {
         // The user's own npm, found on PATH, is the point here: it carries their registry configuration.
@@ -611,8 +639,9 @@ export async function getLatestVersion(options = {}) {
     const quiet = options.quiet === true;
     const spinner = quiet ? null : startSpinner("Checking for latest version...");
     try {
-        // Keep npm's configured registry on Unix. Windows already uses the HTTP path.
-        const result = (isWindows() ? null : getNpmRegistryVersion()) ??
+        // Fetch the public registry everywhere; only a custom configured registry needs npm itself
+        // to answer, and only off Windows, where npm is a plain executable (#883).
+        const result = (!isWindows() && customNpmRegistry() ? getNpmRegistryVersion() : null) ??
             (await fetchRegistryVersion(AbortSignal.timeout(10_000))).trim();
         spinner?.succeed(`Latest version: ${chalk.green(result)}`);
         return result;
@@ -633,7 +662,59 @@ export async function getLatestVersion(options = {}) {
  * so npm and bun refuse to install @flisk-sh/flisk next to it (EEXIST) and the upgrade dies
  * before it starts. The removal is best effort: the package is often not installed at all.
  */
+/**
+ * Whether the legacy package sits under a global root this manager would uninstall from,
+ * checked on disk so an absent package costs no npm/bun process start (#883). Roots covered:
+ * the configured prefix (environment, then user .npmrc for npm; BUN_INSTALL for bun), the
+ * prefix implied by the running node, the node_modules the running CLI was loaded from, and
+ * the usual per-user and system prefixes. A legacy install under some other custom prefix is
+ * not seen; the install then fails with EEXIST as it would have if the removal had failed,
+ * and the manual uninstall command in the error path still applies.
+ */
+function legacyPackageInstalled(manager) {
+    const roots = new Set();
+    const addModules = (modulesDir) => {
+        if (modulesDir)
+            roots.add(join(modulesDir, ...LEGACY_PACKAGE.split("/")));
+    };
+    if (manager === "bun") {
+        const bunInstall = process.env.BUN_INSTALL?.trim() || join(homedir(), ".bun");
+        addModules(join(bunInstall, "install", "global", "node_modules"));
+    }
+    else {
+        const prefixes = new Set();
+        if (process.env.npm_config_prefix?.trim())
+            prefixes.add(process.env.npm_config_prefix.trim());
+        try {
+            const npmrc = readFileSync(join(homedir(), ".npmrc"), "utf-8");
+            const match = /^\s*prefix\s*=\s*(.+?)\s*$/m.exec(npmrc);
+            if (match?.[1])
+                prefixes.add(match[1].replace(/^~(?=$|[\\/])/, homedir()));
+        }
+        catch {
+            // No user .npmrc, so no configured prefix to add.
+        }
+        // node lives in <prefix>/bin on Unix and in <prefix> itself on Windows.
+        prefixes.add(isWindows() ? dirname(process.execPath) : dirname(dirname(process.execPath)));
+        prefixes.add(join(homedir(), ".npm-global"));
+        if (isWindows() && process.env.APPDATA)
+            prefixes.add(join(process.env.APPDATA, "npm"));
+        for (const prefix of prefixes) {
+            addModules(join(prefix, "lib", "node_modules"));
+            addModules(join(prefix, "node_modules"));
+        }
+    }
+    // The node_modules the running CLI came from, when it was loaded from a global install.
+    const script = process.argv[1] ?? "";
+    const marker = `${join("node_modules", "@flisk-sh")}`;
+    const index = script.indexOf(marker);
+    if (index > 0)
+        addModules(script.slice(0, index + "node_modules".length));
+    return [...roots].some((root) => existsSync(root));
+}
 function removeLegacyInstallation(manager) {
+    if (!legacyPackageInstalled(manager))
+        return;
     const command = manager === "npm" ? `npm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
     try {
         execSync(command, { stdio: ["ignore", "ignore", "ignore"], timeout: 60000 });
