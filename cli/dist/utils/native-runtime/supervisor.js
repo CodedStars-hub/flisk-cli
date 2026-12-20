@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { clearMigratorOutputs } from "../migrator-output.js";
 import { removeNativeContainers } from "../native-container.js";
-import { appendNativeRunExit, appendNativeRunStart, latestNativeRunId, maxNativeLogSeq, } from "../native-log.js";
+import { latestNativeRunId, maxNativeLogSeq, NativeLogWriter } from "../native-log.js";
 import { processStartTime } from "../process-identity.js";
 import { createEnvRedactor, OUTPUT_WITHHELD, secretValuesFromEnv } from "../secret-redaction.js";
 import { classifyDockerStartupError, DOCKER_RUN_FAILED_EXIT, dockerPortHolder, dockerStartupFailureReason, } from "./docker-startup-error.js";
@@ -46,8 +46,8 @@ export class NativeSupervisor {
     events;
     options;
     services = new Map();
-    /** Known size of each service log, shared by its stdout and stderr writers, for rotation (#3720). */
-    logSizes = new Map();
+    /** One held-open log stream per service, shared by its stdout, stderr and run markers (#867). */
+    logWriters = new Map();
     /** Last run id handed out per service; seeded from the log files so a new `up` continues the sequence (#4693). */
     runIds = new Map();
     migratorOutputs = new Map();
@@ -298,6 +298,9 @@ export class NativeSupervisor {
         if ([...this.services.values()].some((service) => service.plan.container)) {
             removeNativeContainers(this.projectRoot);
         }
+        // Flush and close every service log stream now the processes are down (#867). A run exit marker that
+        // arrives after this reopens its log and still lands after the lines it closes.
+        await Promise.all([...this.logWriters.values()].map((writer) => writer.close()));
         rmSync(nativeRunStatePath(this.projectRoot), { force: true });
         clearMigratorOutputs(this.projectRoot);
     }
@@ -348,18 +351,30 @@ export class NativeSupervisor {
         this.runIds.set(name, next);
         return String(next);
     }
+    /** The service's log writer, created on its first spawn and held open across restarts (#867). */
+    logWriterFor(name, path) {
+        let writer = this.logWriters.get(name);
+        if (!writer) {
+            writer = new NativeLogWriter(path);
+            this.logWriters.set(name, writer);
+        }
+        return writer;
+    }
     /** A full disk must not turn a run marker into a reason for the service to stop. */
-    writeRunStart(path, runId, pid) {
+    writeRunStart(writer, runId, pid) {
         try {
-            appendNativeRunStart(path, runId, pid, this.logSizes);
+            writer.writeRunStart(runId, pid);
         }
         catch {
             // The terminal note and the service still work without the marker.
         }
     }
-    writeRunExit(path, runId, code) {
+    writeRunExit(writer, runId, code) {
         try {
-            appendNativeRunExit(path, runId, code, this.logSizes);
+            writer.writeRunExit(runId, code);
+            // The run is over: flush its lines and exit marker to the file now, crash or clean exit alike.
+            // The stream itself stays open for the next run and is closed by stop().
+            void writer.flush();
         }
         catch {
             // The terminal note and the service still work without the marker.
@@ -399,14 +414,15 @@ export class NativeSupervisor {
         service.identityReady = undefined;
         const pid = child.pid;
         const runId = this.nextRunId(plan.name, logPath);
-        this.writeRunStart(logPath, runId, pid);
+        const logWriter = this.logWriterFor(plan.name, logPath);
+        this.writeRunStart(logWriter, runId, pid);
         let exitRecorded = false;
         // Both a normal exit and a spawn error close the run; recording once avoids two markers when Node emits both.
         const recordExit = (code) => {
             if (exitRecorded)
                 return;
             exitRecorded = true;
-            this.writeRunExit(logPath, runId, code);
+            this.writeRunExit(logWriter, runId, code);
         };
         if (pid !== undefined) {
             service.identityReady = this.readStartTime(pid).then((startTime) => {
@@ -439,10 +455,9 @@ export class NativeSupervisor {
         }
         this.events.onNote?.(plan.name, startedNote);
         pipeServiceStreams(plan.name, child, {
-            logPath,
             seq: this.seq,
             isCurrentRun: () => service.child === child,
-            logSizes: this.logSizes,
+            logWriter,
             redactLine: this.redactLine,
             onLine: (name, line, stream) => {
                 service.lastOutputAt = Date.now();

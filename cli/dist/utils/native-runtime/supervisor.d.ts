@@ -13,8 +13,8 @@ export declare class NativeSupervisor {
     private readonly events;
     private readonly options;
     private readonly services;
-    /** Known size of each service log, shared by its stdout and stderr writers, for rotation (#3720). */
-    private readonly logSizes;
+    /** One held-open log stream per service, shared by its stdout, stderr and run markers (#867). */
+    private readonly logWriters;
     /** Last run id handed out per service; seeded from the log files so a new `up` continues the sequence (#4693). */
     private readonly runIds;
     private readonly migratorOutputs;
@@ -103,6 +103,8 @@ export declare class NativeSupervisor {
     private resolveServiceEnv;
     /** The next short, per-service run id, surviving a supervisor restart through the markers in the log files. */
     private nextRunId;
+    /** The service's log writer, created on its first spawn and held open across restarts (#867). */
+    private logWriterFor;
     /** A full disk must not turn a run marker into a reason for the service to stop. */
     private writeRunStart;
     private writeRunExit;
