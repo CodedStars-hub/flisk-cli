@@ -171,6 +171,14 @@
 		},
 		{
 			"workflow": "ci.yml",
+			"job": "example-images",
+			"tier": "test",
+			"required": false,
+			"reason": "Builds the Dockerfiles of changed examples on PRs and in the merge queue (#1119)",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "ci.yml",
 			"job": "npm-registry-audit",
 			"tier": "test",
 			"required": false,

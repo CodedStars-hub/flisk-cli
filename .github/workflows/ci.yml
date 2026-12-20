@@ -762,9 +762,10 @@ jobs:
     name: 📋 Summary
     runs-on: ubuntu-26.04
     # Waits for the e2e gates for the event: a pull request waits for the light 3-service examples gate only, the merge queue for
-    # all three (tens of minutes). The wait is bounded by the script's 25-minute deadline; workflow-pr-speed caps pull request
-    # jobs at 30 minutes.
-    timeout-minutes: 30
+    # all three (tens of minutes). The wait is bounded by the script's 25-minute deadline, plus 2 minutes for checkout and render.
+    # Kept under 30 so changes -> example-images -> summary (2 + 30 + 27) stays within the merge queue's 60-minute
+    # check_response_timeout_minutes.
+    timeout-minutes: 27
     if: always()
     needs: [changes, lint, quick-checks, repo-scripts, test, package, package-smoke, dependency-review, workflow-audit, example-images]
     permissions:

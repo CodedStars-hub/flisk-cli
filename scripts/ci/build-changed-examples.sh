@@ -15,7 +15,7 @@ folders="$(printf '%s\n' "$changed" | awk -F/ 'NF > 3 { print $1 "/" $2 "/" $3 }
 failed=()
 for dir in $folders; do
   [[ -f "$dir/Dockerfile" ]] || continue # deleted, or an example with no image
-  if [[ "${2:-}" = "--list" ]]; then echo "$dir"; continue; fi
+  if [[ "${2:-}" == "--list" ]]; then echo "$dir"; continue; fi
   echo "::group::docker build $dir"
   docker build --progress=plain "$dir" || failed+=("$dir")
   echo "::endgroup::"
