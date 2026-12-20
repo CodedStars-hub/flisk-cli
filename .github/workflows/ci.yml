@@ -293,7 +293,7 @@ jobs:
     needs: changes
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.examples == 'true' }}
     # A hang guard: one scaffolded example takes 1 to 3 minutes, and a fleet-wide change builds more than a dozen.
-    timeout-minutes: 30
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
