@@ -109,7 +109,7 @@ jobs:
       - name: Deploy
         # The same command as the folder's deploy script, pinned so a new wrangler major cannot change what ships.
         # Checks the live site and rolls back a deploy that broke it (flisk-sh/.github ADR-0001). Added by flisk-sh/gel.
-        uses: flisk-sh/.github/actions/safe-deploy@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0, merged after the v1.5.0 tag (flisk-sh/.github#66)
+        uses: flisk-sh/.github/actions/safe-deploy@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0 (+72b0d87)
         with:
           url: https://build.flisk.si
           working-directory: workers/app-builder-mcp
