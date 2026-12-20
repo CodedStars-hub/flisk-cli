@@ -280,6 +280,12 @@ export declare function createUpRun(stackName: string | undefined, options: UpOp
  */
 export declare function containerServiceSelection(run: UpRun): void;
 /**
+ * Returns the requested `--profile` names whose services in `servicesToStart` are missing or Disabled in the running
+ * Tilt UIResources snapshot (`tilt get uiresources -o json`). Returns an empty list when every profiled service is
+ * already active.
+ */
+export declare function findMissingProfilesOnRunningTilt(servicesToStart: readonly DiscoveredResource[], requestedProfiles: readonly string[], uiResourcesJson: string | null): string[];
+/**
  * The `flisk up` pipeline in order: the gates every run passes before a runtime is chosen, the runtime branches that
  * end the run early (git clone, --wait, fast no-op, inferred Node project, native run), and the container path.
  * The order is data, so "which steps ran" is assertable without executing side effects.

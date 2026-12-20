@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+import { makeResource } from "../../../test-support/index.js";
 import {
   alreadyRunningReport,
   describe,
@@ -7,6 +8,7 @@ import {
   it,
   secondUpAction,
 } from "../../test-support/up.js";
+import { findMissingProfilesOnRunningTilt } from "../../up-steps.js";
 
 describe("second flisk up", () => {
   it("reports the environment already running instead of starting another Tilt", () => {
@@ -62,6 +64,71 @@ describe("second flisk up", () => {
     });
     expect(secondUpAction({ runningPorts: [10350], force: true, only: false })).toEqual({
       action: "start",
+    });
+  });
+
+  describe("findMissingProfilesOnRunningTilt (#994)", () => {
+    const billing = makeResource("billing", "backend", { profiles: ["admin"] });
+    const metrics = makeResource("metrics", "backend", { profiles: ["observability"] });
+    const orders = makeResource("orders", "backend");
+
+    it("detects a profile whose service is Disabled in the running Tilt", () => {
+      const uiResources = JSON.stringify({
+        items: [
+          { metadata: { name: "orders" }, status: { disableStatus: { state: "Enabled" } } },
+          { metadata: { name: "billing" }, status: { disableStatus: { state: "Disabled" } } },
+        ],
+      });
+      expect(findMissingProfilesOnRunningTilt([orders, billing], ["admin"], uiResources)).toEqual([
+        "admin",
+      ]);
+    });
+
+    it("detects a profile whose service is absent from the running Tilt", () => {
+      const uiResources = JSON.stringify({
+        items: [{ metadata: { name: "orders" }, status: { disableStatus: { state: "Enabled" } } }],
+      });
+      expect(findMissingProfilesOnRunningTilt([orders, billing], ["admin"], uiResources)).toEqual([
+        "admin",
+      ]);
+    });
+
+    it("allows attaching when the requested profile is already Enabled in the running Tilt", () => {
+      const uiResources = JSON.stringify({
+        items: [
+          { metadata: { name: "orders" }, status: { disableStatus: { state: "Enabled" } } },
+          { metadata: { name: "billing" }, status: { disableStatus: { state: "Enabled" } } },
+        ],
+      });
+      expect(findMissingProfilesOnRunningTilt([orders, billing], ["admin"], uiResources)).toEqual(
+        [],
+      );
+    });
+
+    it("reports only the missing profiles when multiple profiles are requested", () => {
+      const uiResources = JSON.stringify({
+        items: [
+          { metadata: { name: "billing" }, status: { disableStatus: { state: "Enabled" } } },
+          { metadata: { name: "metrics" }, status: { disableStatus: { state: "Disabled" } } },
+        ],
+      });
+      expect(
+        findMissingProfilesOnRunningTilt(
+          [orders, billing, metrics],
+          ["admin", "observability"],
+          uiResources,
+        ),
+      ).toEqual(["observability"]);
+    });
+
+    it("returns requested profiles when Tilt UIResources cannot be fetched", () => {
+      expect(findMissingProfilesOnRunningTilt([orders, billing], ["admin"], null)).toEqual([
+        "admin",
+      ]);
+    });
+
+    it("returns empty when no --profile is requested", () => {
+      expect(findMissingProfilesOnRunningTilt([orders], [], null)).toEqual([]);
     });
   });
 });

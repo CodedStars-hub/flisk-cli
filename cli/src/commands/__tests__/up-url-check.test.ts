@@ -66,6 +66,39 @@ describe("checkStackUrls (#3211)", () => {
     expect(uiResourcesMock).toHaveBeenCalledWith(10351);
     expect(logsMock).toHaveBeenCalledWith(10351, "api");
   });
+
+  it("diagnoses a Disabled Tilt resource via isDisabled without blaming Traefik (#994)", async () => {
+    uiResourcesMock.mockResolvedValue(
+      JSON.stringify({
+        items: [
+          {
+            metadata: { name: "billing" },
+            status: { disableStatus: { state: "Disabled" }, runtimeStatus: "none" },
+          },
+        ],
+      }),
+    );
+    const check = (async (targets, options) => {
+      const disabled = await options?.diagnosis?.isDisabled?.("billing");
+      return [
+        {
+          service: "billing",
+          url: targets[0]?.url ?? "",
+          didAnswer: false,
+          cause: disabled ? ("resource-disabled" as const) : ("route-not-found" as const),
+        },
+      ];
+    }) as typeof checkPrintedUrls;
+
+    const checks = await checkStackUrls(
+      10351,
+      [makeResource("billing", "backend", { port: 4001 })],
+      80,
+      new Set(),
+      { check },
+    );
+    expect(checks[0]?.cause).toBe("resource-disabled");
+  });
 });
 
 describe("formatUpSuccess health URLs", () => {
