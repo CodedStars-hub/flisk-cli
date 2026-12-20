@@ -91,6 +91,7 @@
       "📝 PR test summary",
       "📦 Pack CLI and published package smoke test",
       "📦 Package Smoke Test",
+      "🐳 Changed example images build",
       "🔎 Published npm Package Audit",
       "🔒 Dependency Audit",
       "🛠️ Workflow Audit",
@@ -244,6 +245,21 @@
       "cli/src/utils/json-command.ts": 1,
       "cli/src/utils/machine-output.ts": 1,
       "scripts/benchmark/cli-startup.mjs": 1
+    }
+  },
+  "docker_hardening": {
+    "baseline": {
+      "examples/byo/angular-cli/Dockerfile": 1,
+      "examples/byo/create-astro/Dockerfile": 1,
+      "examples/byo/create-better-t-stack/Dockerfile": 1,
+      "examples/byo/create-mastra/Dockerfile": 1,
+      "examples/byo/create-nuxt/Dockerfile": 1,
+      "examples/byo/create-react-router/Dockerfile": 1,
+      "examples/byo/docusaurus/Dockerfile": 1,
+      "examples/byo/ember/Dockerfile": 1,
+      "examples/byo/rsbuild/Dockerfile": 1,
+      "examples/byo/solid-start/Dockerfile": 1,
+      "examples/byo/sveltekit/Dockerfile": 1
     }
   }
 }

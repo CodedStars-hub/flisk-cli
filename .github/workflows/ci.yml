@@ -31,6 +31,7 @@ jobs:
       # report 'true', so they run every job.
       docs_only: ${{ steps.docs.outputs.code == 'false' }}
       lockfile: ${{ steps.filter.outputs.lockfile }}
+      examples: ${{ steps.filter.outputs.examples }}
       workflows: ${{ steps.filter.outputs.workflows }}
       # 'true' when the adopter table changed, so quick-checks can validate its rows only then.
       adopters: ${{ steps.filter.outputs.adopters }}
@@ -74,6 +75,10 @@ jobs:
               - '.github/workflows/**'
             adopters:
               - 'docs/project/ADOPTERS.md'
+            examples:
+              - 'examples/byo/**'
+              - 'examples/byo-jobs/**'
+              - 'scripts/ci/build-changed-examples.sh'
 
       - name: Read the matrix axes from the registries
         id: axes
@@ -279,6 +284,25 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Shell, static and Node script checks
         run: make test-shell
+
+  # No other check builds the example Dockerfiles, so a broken one used to reach main unnoticed. Only the changed
+  # folders are built.
+  example-images:
+    name: 🐳 Changed example images build
+    runs-on: ubuntu-26.04
+    needs: changes
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.examples == 'true' }}
+    # A hang guard: one scaffolded example takes 1 to 3 minutes, and a fleet-wide change builds more than a dozen.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the diff needs the base commit
+      - name: docker build the changed examples
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: scripts/ci/build-changed-examples.sh "$BASE"
 
   test:
     name: 🧪 Test
@@ -742,7 +766,7 @@ jobs:
     # jobs at 30 minutes.
     timeout-minutes: 30
     if: always()
-    needs: [changes, lint, quick-checks, repo-scripts, test, package, package-smoke, dependency-review, workflow-audit]
+    needs: [changes, lint, quick-checks, repo-scripts, test, package, package-smoke, dependency-review, workflow-audit, example-images]
     permissions:
       contents: read
       checks: read # reads the e2e gates' check runs on the head commit
