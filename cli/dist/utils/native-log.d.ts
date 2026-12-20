@@ -67,6 +67,8 @@ export declare class NativeLogWriter {
     /** True until the current stream has opened, so `flush()` does not resolve before the file exists. */
     private isOpening;
     private waiters;
+    /** True while the held-open stream exists, so callers and tests can prove a crash closed it (#867). */
+    get isOpen(): boolean;
     constructor(path: string, maxBytes?: number);
     /**
      * Queues one already formatted line. Returns false when the stream buffer is full (or a rotation is running),

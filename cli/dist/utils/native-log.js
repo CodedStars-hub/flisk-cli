@@ -262,6 +262,10 @@ export class NativeLogWriter {
     /** True until the current stream has opened, so `flush()` does not resolve before the file exists. */
     isOpening = false;
     waiters = [];
+    /** True while the held-open stream exists, so callers and tests can prove a crash closed it (#867). */
+    get isOpen() {
+        return this.stream !== null;
+    }
     constructor(path, maxBytes = NATIVE_LOG_MAX_BYTES) {
         this.path = path;
         this.maxBytes = maxBytes;
