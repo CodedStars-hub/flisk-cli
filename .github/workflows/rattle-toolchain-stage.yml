@@ -70,6 +70,7 @@ jobs:
 
       - name: Unpack the previous stage's build
         if: inputs.stage > 0
+        shell: bash
         run: |
           zstd -d --stdout "$RUNNER_TEMP/previous/build.tar.zst" | tar -x -C rattle-src
           zstd -d --stdout "$RUNNER_TEMP/previous/cargo.tar.zst" | tar -x -C "$HOME"
@@ -79,10 +80,10 @@ jobs:
         run: bash flisk/scripts/rattle/bootstrap-stage.sh rattle-src "$STAGE"
 
       - name: Pack the build for the next stage
+        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/next"
-          # Everything git does not track is the build: rattle/build, generated sources, caches.
-          git -C rattle-src ls-files --others -z | tar --null -T - -C rattle-src -cf - | zstd -T0 -3 -o "$RUNNER_TEMP/next/build.tar.zst"
+          bash flisk/scripts/rattle/carry-build.sh pack rattle-src "$RUNNER_TEMP/next/build.tar.zst"
           cargo_dirs=()
           for dir in .cargo/registry .cargo/git; do [ -d "$HOME/$dir" ] && cargo_dirs+=("$dir"); done
           tar -C "$HOME" -cf - "${cargo_dirs[@]}" | zstd -T0 -3 -o "$RUNNER_TEMP/next/cargo.tar.zst"

@@ -16,10 +16,10 @@ Nobody should have to build or upload the toolchain by hand.
 1. CI builds the toolchain from upstream source, one bootstrap stage per job, and publishes it as a release asset. The engine pins its URL and sha256 by pull request, which GitHub merges itself once the required checks pass.
 2. A build has a name made of the upstream commit and a hash of the files that decide its content (`scripts/rattle/toolchain-key.mjs`). The same name is never built twice:
    - the release exists: only check it against the scaffolded backend (minutes);
-   - the compiler artifact exists (kept 90 days, saved before packaging can fail): pack it again (minutes);
+   - the compiler artifact exists (kept 30 days, saved before packaging can fail): pack it again (minutes);
    - otherwise: bootstrap (hours).
 3. The upstream commit is checked in (`scripts/rattle/rattle-commit`). It moves only on the monthly run or a manual one, and the pin pull request records it.
-4. A pull request bootstraps only when it changes the compiler recipe or the upstream commit.
+4. Pull requests do not run the build. Its scripts are unit-tested there, and `main` builds after the merge; a failure opens an issue.
 5. A newer push waits for a running bootstrap instead of cancelling it.
 6. Compiler artifacts are reused only from runs of this repository's own branches, never from a fork's.
 

@@ -15,7 +15,11 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
-export const COMPILER_RECIPE = ["scripts/rattle/bootstrap-stage.sh", ".github/workflows/rattle-toolchain-stage.yml"];
+export const COMPILER_RECIPE = [
+  "scripts/rattle/bootstrap-stage.sh",
+  "scripts/rattle/carry-build.sh",
+  ".github/workflows/rattle-toolchain-stage.yml",
+];
 export const ARCHIVE_RECIPE = [...COMPILER_RECIPE, "scripts/rattle/package.sh", "scripts/rattle/rattle-build"];
 
 export function toolchainKey(commit, read = (file) => readFileSync(join(root, file))) {
