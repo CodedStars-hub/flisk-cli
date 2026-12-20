@@ -23,6 +23,7 @@ The files currently live in `.github/workflows/` are:
 - `example-images.yml` — Builds changed example images on a push to main, in case a PR merged before its build finished.
 - `fork-ci-notice.yml` — Fork PR CI approval notice comment (never checks out fork code; #467).
 - `gel.yml` — GEL.
+- `main-autofix.yml` — Rebuilds a stale `cli/dist` after a push to main and opens a pull request with the result.
 - `pr-readiness.yml` — One comment per PR saying whether it is ready to merge (#464).
 - `pr-area-labels.yml` — PR area labels from changed paths. It also requests a
   review from `sb123sb123` for JavaScript/TypeScript PRs; that is pre-existing
