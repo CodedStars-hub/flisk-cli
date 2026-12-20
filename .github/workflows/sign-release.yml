@@ -25,12 +25,13 @@ jobs:
     name: Sign checksums and attach them to both releases
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    environment: release # holds the flisk-gel App key; only the default branch can use it
     permissions:
       contents: write
       id-token: write # keyless Sigstore signing (GitHub OIDC)
     env:
       VERSION: ${{ inputs.version }}
-      GH_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN || secrets.RELEASE_PAT }}
+      HAS_GEL_APP: ${{ secrets.GEL_APP_ID != '' && secrets.GEL_APP_PRIVATE_KEY != '' }}
     steps:
       - name: Validate version
         run: |
@@ -40,10 +41,26 @@ jobs:
             exit 1
           fi
 
+      - name: Token of the flisk-gel App
+        id: app
+        if: env.HAS_GEL_APP == 'true'
+        continue-on-error: true # until the key is in the release environment; the next pull request removes the fallback
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GEL_APP_ID }}
+          private-key: ${{ secrets.GEL_APP_PRIVATE_KEY }}
+          owner: flisk-sh
+          repositories: |
+            releases
+          permission-contents: write
+          permission-metadata: read
+
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Download the published binaries and checksums
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT }}
         run: |
           set -euo pipefail
           mkdir -p release
@@ -58,6 +75,8 @@ jobs:
           cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
 
       - name: Attach the signature next to the binaries
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT }}
         run: |
           set -euo pipefail
           gh release upload "v${VERSION}" --repo flisk-sh/releases --clobber checksums.txt.sigstore.json

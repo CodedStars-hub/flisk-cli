@@ -266,6 +266,9 @@ jobs:
     runs-on: ubuntu-26.04
     # Up to 45 minutes of that is the wait for a candidate that is still running on this commit (--wait below).
     timeout-minutes: 60
+    environment: release # holds the flisk-gel App key; only main and release/* (maintainers only) can use it
+    env:
+      HAS_GEL_APP: ${{ secrets.GEL_APP_ID != '' && secrets.GEL_APP_PRIVATE_KEY != '' }}
     permissions:
       actions: read
       attestations: write
@@ -394,10 +397,26 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Token of the flisk-gel App
+        id: app
+        if: env.HAS_GEL_APP == 'true'
+        continue-on-error: true # until the key is in the release environment; the next pull request removes the fallback
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GEL_APP_ID }}
+          private-key: ${{ secrets.GEL_APP_PRIVATE_KEY }}
+          owner: flisk-sh
+          repositories: |
+            flisk-cli
+            releases
+          permission-contents: write
+          permission-pull-requests: write
+          permission-metadata: read
+
       - name: Publish verified binary release
         run: scripts/release-binaries.sh --publish-only
         env:
-          GH_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN || secrets.RELEASE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
 
       # Tell each fixed issue which release carries it. Best effort: a failure here must
@@ -485,7 +504,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN || secrets.RELEASE_PAT }}
+          RELEASE_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT }}
           VERSION: ${{ needs.build.outputs.version }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
@@ -520,7 +539,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TOKEN: ${{ secrets.BINARY_RELEASE_TOKEN || secrets.RELEASE_PAT }}
+          RELEASE_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
@@ -543,8 +562,8 @@ jobs:
         if: needs.build.outputs.bumped == 'true'
         env:
           # A PR opened with github.token never starts pull_request workflows, so the required checks would
-          # never report. RELEASE_PAT (a fine-grained PAT or GitHub App token) fixes that.
-          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+          # never report. A token of the flisk-gel App fixes that.
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT || github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
@@ -605,7 +624,7 @@ jobs:
       - name: Tag the released commit and publish the GitHub release
         if: needs.build.outputs.bumped == 'false'
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT || github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
@@ -769,11 +788,25 @@ jobs:
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '(automatic version bump)')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    environment: release # holds the flisk-gel App key; only the default branch can use it
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+      HAS_GEL_APP: ${{ secrets.GEL_APP_ID != '' && secrets.GEL_APP_PRIVATE_KEY != '' }}
     steps:
+      - name: Token of the flisk-gel App
+        id: app
+        if: env.HAS_GEL_APP == 'true'
+        continue-on-error: true # until the key is in the release environment; the next pull request removes the fallback
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GEL_APP_ID }}
+          private-key: ${{ secrets.GEL_APP_PRIVATE_KEY }}
+          owner: flisk-sh
+          repositories: |
+            flisk-cli
+          permission-contents: write
+          permission-metadata: read
       - name: Check out the merged version bump
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -786,6 +819,8 @@ jobs:
       # PR body names the published commit; tag that content plus the version files, not the bump commit, whenever
       # the two differ. With no recorded commit (a bump opened by hand) the bump commit is tagged as before.
       - name: Tag the published content and publish the GitHub release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT || github.token }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")

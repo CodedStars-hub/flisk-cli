@@ -4,7 +4,7 @@
 # anyone running the build. Runs only on main's own commits, never on pull request code.
 # Same pattern as the lint job's autofix in ci.yml: a push made with github.token starts no workflows, so the step dispatches
 # ci.yml on the branch, which reports the required 📋 Summary check on the fix commit. The pull request is opened with
-# RELEASE_PAT when it is set (as rattle-toolchain.yml and release-binaries.yml do), so its pull_request CI runs as well.
+# a token of the flisk-gel App (as rattle-toolchain.yml and release-binaries.yml do), so its pull_request CI runs as well.
 name: 🤖 BOT | Automation | Rebuild stale cli/dist on main
 
 on:
@@ -24,6 +24,9 @@ jobs:
     name: Rebuild cli/dist when main left it stale
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    environment: release # holds the flisk-gel App key; only the default branch can use it
+    env:
+      HAS_GEL_APP: ${{ secrets.GEL_APP_ID != '' && secrets.GEL_APP_PRIVATE_KEY != '' }}
     permissions:
       contents: write # pushes the bot/rebuild-cli-dist branch
       pull-requests: write # opens the pull request and turns on auto-merge
@@ -37,6 +40,21 @@ jobs:
         with:
           node-version: 24.22.3
 
+      - name: Token of the flisk-gel App
+        id: app
+        if: env.HAS_GEL_APP == 'true'
+        continue-on-error: true # until the key is in the release environment; the next pull request removes the fallback
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GEL_APP_ID }}
+          private-key: ${{ secrets.GEL_APP_PRIVATE_KEY }}
+          owner: flisk-sh
+          repositories: |
+            flisk-cli
+          permission-contents: write
+          permission-pull-requests: write
+          permission-metadata: read
+
       - name: Build
         run: |
           bun install --frozen-lockfile --ignore-scripts
@@ -45,7 +63,7 @@ jobs:
       - name: Open or update the rebuild pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+          PR_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT || github.token }}
           REPO: ${{ github.repository }}
           MAIN_SHA: ${{ github.sha }}
         run: |
