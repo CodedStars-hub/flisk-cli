@@ -13,13 +13,14 @@ concurrency:
   group: pr-area-labels-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.action == 'labeled' && 'manual-label' || 'auto-label' }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   label:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     name: Apply labels from changed paths
     if: github.event.action != 'labeled' || github.event.sender.login != 'github-actions[bot]'
     runs-on: ubuntu-26.04
