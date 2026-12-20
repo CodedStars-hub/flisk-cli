@@ -1,21 +1,42 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTempDir } from "../../test-support/index.js";
 import {
-  appendNativeLogLine,
-  appendNativeRunExit,
-  appendNativeRunStart,
   latestNativeRunId,
   maxNativeLogSeq,
   NATIVE_LOG_KEEP_RUNS,
   NATIVE_LOG_MAX_BYTES,
+  NativeLogWriter,
   readLogTail,
   readNativeRunLog,
 } from "../native-log.js";
+
 import { nativeLogPath, readNativeLogLines } from "../native-runtime.js";
+
+/** Counts the file calls the log writer makes, so a test can prove lines no longer open or chmod per line (#867). */
+const fsCalls = vi.hoisted(() => ({ appendFileSync: 0, chmodSync: 0, createWriteStream: 0 }));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    appendFileSync: ((...args: Parameters<typeof actual.appendFileSync>) => {
+      fsCalls.appendFileSync += 1;
+      return actual.appendFileSync(...args);
+    }) as typeof actual.appendFileSync,
+    chmodSync: ((...args: Parameters<typeof actual.chmodSync>) => {
+      fsCalls.chmodSync += 1;
+      return actual.chmodSync(...args);
+    }) as typeof actual.chmodSync,
+    createWriteStream: ((...args: Parameters<typeof actual.createWriteStream>) => {
+      fsCalls.createWriteStream += 1;
+      return actual.createWriteStream(...args);
+    }) as typeof actual.createWriteStream,
+  };
+});
 
 const stamp = (index: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, 0, index)).toISOString();
 
@@ -128,50 +149,56 @@ describe("maxNativeLogSeq", () => {
   });
 });
 
-describe("appendNativeLogLine (#3720)", () => {
+describe("NativeLogWriter rotation (#3720)", () => {
   it("defaults the cap to 10 MB per service", () => {
     expect(NATIVE_LOG_MAX_BYTES).toBe(10 * 1024 * 1024);
   });
 
-  it("rotates to <service>.log.1 once the log reaches the cap, keeping one old file", () => {
+  it("rotates to <service>.log.1 once the log reaches the cap, keeping one old file", async () => {
     const path = join(createTempDir("flisk-log-"), "api.log");
-    const sizes = new Map<string, number>();
-    for (let i = 0; i < 10; i += 1) appendNativeLogLine(path, `line ${i}\n`, sizes, 30);
+    const writer = new NativeLogWriter(path, 30);
+    for (let i = 0; i < 10; i += 1) writer.write(`line ${i}\n`);
+    await writer.flush();
 
     // Each line is 7 bytes, so every 5 lines (35 bytes) pass the 30-byte cap and rotate. The second rotation replaces
     // the first .1, so only the newest old file is kept.
     expect(readFileSync(`${path}.1`, "utf-8")).toBe("line 5\nline 6\nline 7\nline 8\nline 9\n");
     expect(existsSync(`${path}.2`)).toBe(false);
-    // The current log starts again with the next line.
-    expect(existsSync(path)).toBe(false);
-    appendNativeLogLine(path, "next\n", sizes, 30);
+    // The fresh log is already open again, empty until the next line.
+    expect(readFileSync(path, "utf-8")).toBe("");
+    writer.write("next\n");
+    await writer.close();
     expect(readFileSync(path, "utf-8")).toBe("next\n");
   });
 
-  it("does not rotate below the cap", () => {
+  it("does not rotate below the cap", async () => {
     const path = join(createTempDir("flisk-log-"), "api.log");
-    const sizes = new Map<string, number>();
-    for (let i = 0; i < 3; i += 1) appendNativeLogLine(path, `line ${i}\n`, sizes, 1000);
+    const writer = new NativeLogWriter(path, 1000);
+    for (let i = 0; i < 3; i += 1) writer.write(`line ${i}\n`);
+    await writer.close();
     expect(readFileSync(path, "utf-8")).toBe("line 0\nline 1\nline 2\n");
     expect(existsSync(`${path}.1`)).toBe(false);
   });
 
-  it("rotates a log a previous run left above the cap before the first new line", () => {
+  it("rotates a log a previous run left above the cap before the first new line", async () => {
     const path = join(createTempDir("flisk-log-"), "api.log");
     writeFileSync(path, "x".repeat(100));
-    appendNativeLogLine(path, "fresh\n", new Map(), 50);
+    const writer = new NativeLogWriter(path, 50);
+    writer.write("fresh\n");
+    await writer.close();
     expect(readFileSync(path, "utf-8")).toBe("fresh\n");
     expect(readFileSync(`${path}.1`, "utf-8")).toBe("x".repeat(100));
   });
 });
 
 describe("native run markers (#4693)", () => {
-  it("writes a start and exit marker for a spawn and hides both from log entries", () => {
+  it("writes a start and exit marker for a spawn and hides both from log entries", async () => {
     const path = join(createTempDir("flisk-run-"), "api.log");
-    const sizes = new Map<string, number>();
-    appendNativeRunStart(path, "7", 4321, sizes);
-    appendNativeLogLine(path, `${stamp(1)} listening\n`, sizes);
-    appendNativeRunExit(path, "7", 1, sizes);
+    const writer = new NativeLogWriter(path);
+    writer.writeRunStart("7", 4321);
+    writer.write(`${stamp(1)} listening\n`);
+    writer.writeRunExit("7", 1);
+    await writer.close();
 
     const raw = readFileSync(path, "utf-8");
     expect(raw).toContain(" [flisk] run 7 started (pid 4321)\n");
@@ -182,14 +209,14 @@ describe("native run markers (#4693)", () => {
     ]);
   });
 
-  it("keeps the current run's start marker with its lines when rotation happens mid-run", () => {
+  it("keeps the current run's start marker with its lines when rotation happens mid-run", async () => {
     const path = join(createTempDir("flisk-run-"), "api.log");
-    const sizes = new Map<string, number>();
-    const cap = 120;
-    appendNativeRunStart(path, "1", 10, sizes, cap);
+    const writer = new NativeLogWriter(path, 120);
+    writer.writeRunStart("1", 10);
     for (let i = 0; i < 8; i += 1) {
-      appendNativeLogLine(path, `${stamp(i)} line ${i}\n`, sizes, cap);
+      writer.write(`${stamp(i)} line ${i}\n`);
     }
+    await writer.close();
 
     expect(existsSync(`${path}.1`)).toBe(true);
     // Several rotations may have happened; each fresh file still opens with the current run's marker.
@@ -199,14 +226,15 @@ describe("native run markers (#4693)", () => {
     expect(entries.every((entry) => entry.run === "1")).toBe(true);
   });
 
-  it(`keeps the start markers of the last ${NATIVE_LOG_KEEP_RUNS} runs across rotations`, () => {
+  it(`keeps the start markers of the last ${NATIVE_LOG_KEEP_RUNS} runs across rotations`, async () => {
     const path = join(createTempDir("flisk-run-"), "api.log");
-    const sizes = new Map<string, number>();
+    const writer = new NativeLogWriter(path, 100);
     for (let run = 1; run <= 7; run += 1) {
-      appendNativeRunStart(path, String(run), run, sizes, 100);
-      appendNativeLogLine(path, `${stamp(run)} output ${run}\n`, sizes, 100);
-      appendNativeRunExit(path, String(run), 0, sizes, 100);
+      writer.writeRunStart(String(run), run);
+      writer.write(`${stamp(run)} output ${run}\n`);
+      writer.writeRunExit(String(run), 0);
     }
+    await writer.close();
 
     const current = readFileSync(path, "utf-8");
     for (const run of [3, 4, 5, 6, 7]) {
@@ -214,5 +242,62 @@ describe("native run markers (#4693)", () => {
     }
     expect(current).not.toContain("[flisk] run 1 started");
     expect(latestNativeRunId(path)).toBe("7");
+  });
+});
+
+describe("NativeLogWriter held-open stream (#867)", () => {
+  it("writes 1000 lines through one stream, with no per-line append or chmod", async () => {
+    const path = join(createTempDir("flisk-log-"), "api.log");
+    writeFileSync(path, "earlier run\n");
+    chmodSync(path, 0o644);
+    fsCalls.appendFileSync = 0;
+    fsCalls.chmodSync = 0;
+    fsCalls.createWriteStream = 0;
+
+    const writer = new NativeLogWriter(path);
+    for (let i = 0; i < 1000; i += 1) writer.write(`line ${i}\n`);
+    await writer.close();
+
+    expect(fsCalls.createWriteStream).toBe(1);
+    expect(fsCalls.appendFileSync).toBe(0);
+    // The mode is set once, when the stream opens, even for a file an earlier run left readable.
+    expect(fsCalls.chmodSync).toBe(1);
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+    const lines = readFileSync(path, "utf-8").split("\n");
+    expect(lines[0]).toBe("earlier run");
+    expect(lines[1]).toBe("line 0");
+    expect(lines[1000]).toBe("line 999");
+  });
+
+  it("flushes queued lines in order, and a write after close reopens the log", async () => {
+    const path = join(createTempDir("flisk-log-"), "api.log");
+    const writer = new NativeLogWriter(path);
+    writer.writeRunStart("3", 4242);
+    for (let i = 0; i < 100; i += 1) writer.write(`${stamp(i)} line ${i}\n`);
+    await writer.flush();
+    expect(readNativeRunLog(path).map((entry) => entry.text)).toEqual(
+      Array.from({ length: 100 }, (_, i) => `line ${i}`),
+    );
+
+    await writer.close();
+    // A late exit marker after stop() still lands, after the lines it closes.
+    writer.writeRunExit("3", 0);
+    await writer.close();
+    const raw = readFileSync(path, "utf-8");
+    expect(raw.indexOf("line 99")).toBeLessThan(raw.indexOf("[flisk] run 3 exited (code 0)"));
+  });
+
+  it("rotates through the stream, keeping the current run marker and later lines", async () => {
+    const path = join(createTempDir("flisk-log-"), "api.log");
+    const writer = new NativeLogWriter(path, 120);
+    writer.writeRunStart("1", 10);
+    for (let i = 0; i < 8; i += 1) writer.write(`${stamp(i)} line ${i}\n`);
+    await writer.close();
+
+    expect(existsSync(`${path}.1`)).toBe(true);
+    expect(readFileSync(path, "utf-8")).toContain("[flisk] run 1 started (pid 10)");
+    const entries = readNativeRunLog(path);
+    expect(entries.map((entry) => entry.text)).toEqual(["line 6", "line 7"]);
+    expect(entries.every((entry) => entry.run === "1")).toBe(true);
   });
 });
