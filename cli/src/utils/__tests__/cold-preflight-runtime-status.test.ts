@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 // #861: the machine preflight already runs `docker ps`; it reports that result so `up` does not ask Docker again.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -101,8 +101,11 @@ describe("withTiltCheck with the preflight's Docker status", () => {
 });
 
 // Runs `flisk up` as a subprocess with logging docker and tilt shims first on PATH, so the probe counts are observable.
+// The shims are extensionless /bin/sh scripts. Windows finds programs by .exe/.cmd and would not run them, so this
+// case is skipped there; the in-process cases above cover the Windows path.
 describe("flisk up probe counts through the entry point", () => {
-  it("runs the docker ps and tilt version probes once each", () => {
+  const itWithShims = process.platform === "win32" ? it.skip : it;
+  itWithShims("runs the docker ps and tilt version probes once each", () => {
     const root = createTempProject({
       resources: {
         "app/api": { appType: "backend", stack: "app", schemaVersion: 1, port: 3000 },
@@ -138,6 +141,8 @@ exit 0
       const calls = existsSync(log) ? readFileSync(log, "utf-8").split("\n").filter(Boolean) : [];
       const count = (prefix: string): number =>
         calls.filter((call) => call.startsWith(prefix)).length;
+      // Both shims must have been picked up from PATH; otherwise the counts below would be zero.
+      expect(calls.length).toBeGreaterThan(0);
       // The preflight's own `docker ps` answers for the Tilt check, and `tilt version` runs once.
       expect(count("docker ps ")).toBe(1);
       expect(count("tilt version")).toBe(1);
