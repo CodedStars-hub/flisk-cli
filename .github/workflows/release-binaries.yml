@@ -18,6 +18,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release-gate:
+    name: release-gate
+    needs: [build, windows-binary]
+    if: github.event_name != 'pull_request'
+    uses: flisk-sh/.github/.github/workflows/release-gate.yml@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0 (+72b0d87)
+    permissions:
+      contents: read
+      checks: read
+
+  release-gate-tag:
+    name: release-gate-tag
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '(automatic version bump)')
+    uses: flisk-sh/.github/.github/workflows/release-gate.yml@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0 (+72b0d87)
+    permissions:
+      contents: read
+      checks: read
+
   changes:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -245,7 +262,7 @@ jobs:
 
   publish:
     if: github.event_name != 'pull_request'
-    needs: [build, windows-binary]
+    needs: [release-gate, build, windows-binary]
     runs-on: ubuntu-26.04
     # Up to 45 minutes of that is the wait for a candidate that is still running on this commit (--wait below).
     timeout-minutes: 60
@@ -748,6 +765,7 @@ jobs:
   # once that commit exists. The sign step above leaves the GitHub release as a draft; this job tags the merged bump
   # commit and publishes the draft, so the tag and the package.json on it always carry the same version.
   tag-bumped-release:
+    needs: release-gate-tag
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '(automatic version bump)')
     runs-on: ubuntu-26.04
     timeout-minutes: 10

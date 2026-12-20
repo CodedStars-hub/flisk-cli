@@ -40,6 +40,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release-gate:
+    name: release-gate-toolchain
+    needs: [resolve, package]
+    if: always() && needs.package.result == 'success'
+    uses: flisk-sh/.github/.github/workflows/release-gate.yml@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0 (+72b0d87)
+    permissions:
+      contents: read
+      checks: read
+
   resolve:
     name: Pick what to build
     runs-on: ubuntu-26.04
@@ -179,9 +188,9 @@ jobs:
 
   publish:
     name: Publish and pin the toolchain
-    needs: [resolve, package]
+    needs: [release-gate, resolve, package]
     # An already published toolchain still reaches here, so a pin that failed to land is retried on the next run.
-    if: always() && needs.package.result == 'success'
+    if: always() && needs.package.result == 'success' && needs.release-gate.result == 'success'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:

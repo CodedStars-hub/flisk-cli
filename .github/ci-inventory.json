@@ -1236,6 +1236,30 @@
 			"required": false,
 			"reason": "Opens or closes the rattle-toolchain issue after a scheduled or manual toolchain build",
 			"owner": "maintainers"
-		}
-	]
+		},
+    {
+    	"workflow": "rattle-toolchain.yml",
+    	"job": "release-gate",
+    	"tier": "release",
+    	"required": false,
+    	"reason": "Publishes a toolchain only when every check on the commit is green",
+    	"owner": "maintainers"
+    },
+    {
+    	"workflow": "release-binaries.yml",
+    	"job": "release-gate",
+    	"tier": "release",
+    	"required": false,
+    	"reason": "Publishes a release only when every check on the commit is green",
+    	"owner": "maintainers"
+    },
+    {
+    	"workflow": "release-binaries.yml",
+    	"job": "release-gate-tag",
+    	"tier": "release",
+    	"required": false,
+    	"reason": "Tags a version bump only when every check on the commit is green",
+    	"owner": "maintainers"
+    }
+  ]
 }
