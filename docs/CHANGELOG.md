@@ -4,6 +4,8 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- `flisk down` now removes the project's Docker networks with one batched `docker network rm` instead of one blocking call per network, so network pruning starts Docker twice (list, then remove) however many of the seven project networks exist. Networks Docker refuses to remove are still reported by name with the reason, and the removed/kept lists in the output are unchanged (#872).
+
 - `flisk resource <name> --type backend --language rattle` scaffolds a backend in [Rattle](https://github.com/anthropics/rattle), the verified Rust-like language: `src/main.rt`, a standard-library (`std::net`) HTTP server with `GET /health`, `PORT` and the local frontend CORS rule. Its image builds on linux/amd64 with a Rattle toolchain that `.github/workflows/rattle-toolchain.yml` bootstraps from source (only when the compiler would differ), publishes as a `rattle-toolchain-<commit>-<recipe>` release asset and pins in `rattle_toolchain.star` by pull request, so nobody has to build the compiler by hand. Until the first toolchain is pinned, a Rattle image fails its build with that reason.
 
 - `flisk ui` on the CONFIG tab no longer switches to another service when you press `j`/`k`, the arrow keys, Enter or Space while viewing one service's `service.json`. No list is shown in that detail view, so those keys now do nothing there; Esc still returns to the service picker (#1059).
