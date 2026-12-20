@@ -39,15 +39,54 @@ export declare function readNativeLogEntries(path: string): NativeLogEntry[];
 export declare function nativeRunIds(path: string): string[];
 /** The highest run id already in a service's logs, or null when it has never been supervised. */
 export declare function latestNativeRunId(path: string): string | null;
-/** Records the start of one spawn or respawn of a local service. */
-export declare function appendNativeRunStart(path: string, runId: string, pid: number | undefined, sizes: Map<string, number>, maxBytes?: number): void;
-/** Records the exit of one spawn or respawn of a local service. */
-export declare function appendNativeRunExit(path: string, runId: string, code: number | null, sizes: Map<string, number>, maxBytes?: number): void;
 /**
- * Appends one already formatted line to a local process's log. `sizes` holds the known size of each log (shared by the
- * stdout and stderr writers of one service); when the log reaches `maxBytes`, it is renamed to `<path>.1`, replacing an
- * older one, and the next line starts a fresh file. A log left above the cap by an earlier run is rotated before the
- * first new line. The start markers of the last `NATIVE_LOG_KEEP_RUNS` runs, including the current one, are copied to
- * the fresh file so a rotation can never orphan the run being read (#4693).
+ * One local-process service's log writer: a single write stream held open for the service (#867), shared by its
+ * stdout, stderr and run markers so lines stay in the order they were emitted. A line is a memory append to the
+ * stream, not a synchronous open, append, close and chmod per line; the file mode is set once, when the stream
+ * opens. When the log reaches `maxBytes` it is rotated to `<path>.1` (one old file kept, so a noisy dev server
+ * cannot fill the disk, #3720): the stream is flushed and closed first, the start markers of the last
+ * `NATIVE_LOG_KEEP_RUNS` runs are copied into the fresh file, and lines written during the rotation queue behind
+ * it in order. A log a previous run left above the cap is rotated before the first new line.
+ *
+ * Writes are handed to the stream at once, never held on a timer, so `flisk logs` sees a line as soon as the
+ * operating system takes it; only writes still in flight can be lost if the supervisor is killed outright.
+ * `flush()` waits for every queued line to reach the file, `close()` flushes and closes the stream. A write
+ * after `close()` reopens the log, so a late exit marker still lands after the lines it closes.
  */
-export declare function appendNativeLogLine(path: string, text: string, sizes: Map<string, number>, maxBytes?: number): void;
+export declare class NativeLogWriter {
+    private readonly path;
+    private readonly maxBytes;
+    private stream;
+    /** Known size of the current log, queued lines included; null until the first open stats the file. */
+    private size;
+    /** True while a rotation or close is finishing: writes queue in `pending` instead of touching the old stream. */
+    private isBusy;
+    private readonly pending;
+    /** Stream writes whose callback has not fired yet, so `flush()` knows when the file is complete. */
+    private inFlight;
+    /** True until the current stream has opened, so `flush()` does not resolve before the file exists. */
+    private isOpening;
+    private waiters;
+    constructor(path: string, maxBytes?: number);
+    /**
+     * Queues one already formatted line. Returns false when the stream buffer is full (or a rotation is running),
+     * so the caller can pause the service output until `flush()` resolves instead of buffering without bound.
+     */
+    write(text: string): boolean;
+    /** Records the start of one spawn or respawn of the service. */
+    writeRunStart(runId: string, pid: number | undefined): void;
+    /** Records the exit of one spawn or respawn of the service. */
+    writeRunExit(runId: string, code: number | null): void;
+    /** Resolves once every line queued so far has reached the file, rotations included. */
+    flush(): Promise<void>;
+    /** Flushes and closes the stream. Safe to call when nothing was ever written, and more than once. */
+    close(): Promise<void>;
+    private writeNow;
+    /** Hands one line to the open stream and counts it, without the rotation check (preserved markers use this). */
+    private writeRaw;
+    private ensureOpen;
+    private openStream;
+    private startRotation;
+    private drainPending;
+    private notify;
+}
