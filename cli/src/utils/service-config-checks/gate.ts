@@ -11,6 +11,7 @@ import {
 } from "./dependencies.js";
 import { checkCustomDockerfiles } from "./dockerfiles.js";
 import { checkServiceFields } from "./fields.js";
+import { checkUnresolvedPlaceholders } from "./placeholders.js";
 import { checkServicePorts } from "./ports.js";
 import { checkRequiredSecrets } from "./secrets.js";
 import { checkSidecars } from "./sidecars.js";
@@ -34,6 +35,7 @@ export function enforceServiceConfigGate(
     checkDuplicateResourceNames(projectRoot, resources),
     checkServiceFields(projectRoot, resources),
     checkCustomDockerfiles(projectRoot, resources),
+    checkUnresolvedPlaceholders(projectRoot, resources),
     checkRequiredSecrets(projectRoot, resources),
     checkDependsOnShape(projectRoot, resources),
     checkCircularDependencies(projectRoot, resources),

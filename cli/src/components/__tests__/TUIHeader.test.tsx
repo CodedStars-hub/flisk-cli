@@ -3,6 +3,7 @@
 import { renderToString } from "ink";
 import { describe, expect, it } from "vitest";
 import { TUIHeader } from "../TUIHeader.js";
+import { createTUITheme, TUIThemeContext } from "../ui-theme.js";
 
 const ANSI_SGR = new RegExp([String.fromCharCode(0x1b), "\\[[0-?]*[ -/]*[@-~]"].join(""), "g");
 const projectRoot = "C:\\work\\projects\\a-very-long-project-directory";
@@ -131,4 +132,30 @@ describe("TUIHeader", () => {
 
     expect(output).not.toContain("Tilt:");
   });
+
+  it.each([100, 40, 10])(
+    "truncates long header fields with printable ASCII in ASCII mode at %i columns",
+    (terminalWidth) => {
+      const asciiTheme = createTUITheme(false, { NO_COLOR: "1" });
+      const output = renderToString(
+        <TUIThemeContext.Provider value={asciiTheme}>
+          <TUIHeader
+            projectRoot="/Users/developer/workspace/company/flisk-microservices-monorepo"
+            resourceCount={12}
+            terminalWidth={terminalWidth}
+            version="1.4.85"
+            tiltStatus="running"
+          />
+        </TUIThemeContext.Provider>,
+        { columns: terminalWidth },
+      ).replace(ANSI_SGR, "");
+
+      expect(output).not.toContain("…");
+      expect([...output].every((ch) => ch === "\n" || (ch >= " " && ch <= "~"))).toBe(true);
+      expectLinesToFit(output, terminalWidth);
+      if (terminalWidth >= 40) {
+        expect(output).toContain("...");
+      }
+    },
+  );
 });

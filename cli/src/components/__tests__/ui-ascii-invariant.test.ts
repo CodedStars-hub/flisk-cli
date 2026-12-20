@@ -23,6 +23,7 @@ import { BaseTooltip } from "../BaseTooltip.js";
 import { DetailPanel, treeBranch } from "../DetailPanel.js";
 import { expandMarker, FileTree } from "../FileTree.js";
 import { HelpPanel } from "../HelpPanel.js";
+import { ResourceSelectInput } from "../ResourceSelectInput.js";
 import { ResourceTable } from "../ResourceTable.js";
 import { ServiceIssues } from "../ServiceIssues.js";
 import { TabBar } from "../TabBar.js";
@@ -33,9 +34,9 @@ import { createTUITheme, TUIThemeContext } from "../ui-theme.js";
 // breaks the whole frame. This keeps every character of every covered frame in the printable ASCII range.
 const asciiTheme = createTUITheme(false, { NO_COLOR: "1" });
 
-const inAsciiMode = (element: ReactElement): string =>
+const inAsciiMode = (element: ReactElement, columns = 100): string =>
   renderToString(createElement(TUIThemeContext.Provider, { value: asciiTheme }, element), {
-    columns: 100,
+    columns,
   });
 
 const nonAscii = (text: string): string[] =>
@@ -119,6 +120,39 @@ describe("ASCII mode only draws printable ASCII", () => {
         }),
       ),
     );
+    for (const terminalWidth of [100, 40, 10]) {
+      expectAscii(
+        inAsciiMode(
+          createElement(TUIHeader, {
+            projectRoot: "/Users/developer/workspace/company/flisk-microservices-monorepo",
+            resourceCount: 12,
+            terminalWidth,
+            version: "1.4.85",
+            tiltStatus: "running",
+          }),
+          terminalWidth,
+        ),
+      );
+    }
+  });
+
+  it("covers truncated resource select rows without leaking Unicode ellipsis", () => {
+    for (const width of [20, 6]) {
+      expectAscii(
+        inAsciiMode(
+          createElement(ResourceSelectInput, {
+            items: [
+              { value: "first", label: "customer-notifications-webhook-worker" },
+              { value: "second", label: "customer-engagement-platform-services" },
+            ],
+            onSelect: () => {},
+            highlightedIndex: 0,
+            width,
+          }),
+          width,
+        ),
+      );
+    }
   });
 
   it.each(TABS.map((tab) => tab.id))("covers the tab bar with %s active", (activeTab) => {

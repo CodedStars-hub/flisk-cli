@@ -1,0 +1,18 @@
+#!/bin/sh
+# Copyright (c) 2026 Flisk Landscape contributors
+# SPDX-License-Identifier: MIT
+#
+# rattle-build SOURCE OUTPUT
+#
+# Builds the Rattle program whose root module is SOURCE (such as src/main.rt) into the executable OUTPUT, against the
+# standard library in this toolchain, without proofs: the command of rattle/README.md "Building without proofs".
+# Rattle makes no guarantees for a build without proofs. Prove a program with Rattle's Bazel rules instead.
+set -eu
+[ $# -eq 2 ] || { echo "usage: rattle-build SOURCE OUTPUT" >&2; exit 2; }
+root=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
+lib=$root/lib
+exec "$root/bin/rattle" build --unproved --crate-name app --output "$2" \
+  --library-crates core,os,access,heap,global,alloc,std \
+  "core=$lib/core.rti" "os=$lib/os.rti" "access=$lib/access.rti" "heap=$lib/heap.rti" \
+  "global=$lib/global.rti" "alloc=$lib/alloc.rti" "std=$lib/std.rti" \
+  "app=$1,core,std"

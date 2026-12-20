@@ -264,7 +264,7 @@ export const TabBar: React.FC<TabBarProps> = ({ activeTab, compact = false, term
             color={theme.selectedForeground}
             bold
             backgroundColor={theme.selectedBackground}
-            wrap="truncate-end"
+            wrap={theme.ascii ? undefined : "truncate-end"}
           >
             {formatMinimalActiveTab(activeEntry, layout.availableWidth, theme.ascii)}
           </Text>

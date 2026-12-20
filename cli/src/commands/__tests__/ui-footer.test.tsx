@@ -187,4 +187,20 @@ describe("TUIApp status footer layout", () => {
       );
     },
   );
+
+  it.each([30, 24])(
+    "truncates narrow ASCII footer rows with printable ASCII only at %i columns",
+    async (columns) => {
+      const frame = await renderTuiFrame(columns, 24, true);
+      const lines = frame.split(/\r?\n/).filter((line) => line.length > 0);
+      const footerLines = lines.slice(-2);
+
+      expect(footerLines).toHaveLength(2);
+      expect(footerLines.join("\n")).not.toContain("…");
+      expect(footerLines.every((line) => Array.from(line).length <= columns)).toBe(true);
+      expect(footerLines.every((line) => [...line].every((ch) => ch >= " " && ch <= "~"))).toBe(
+        true,
+      );
+    },
+  );
 });

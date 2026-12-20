@@ -29,6 +29,8 @@ The files currently live in `.github/workflows/` are:
 - `deploy-app-builder-mcp.yml` — Deploy the Build Me an App worker (build.flisk.si, mcp.flisk.sh) when a merge touches `workers/app-builder-mcp/`.
 - `publish-cli-image.yml` — Publish CLI image.
 - `publish-mcp-registry.yml` — MCP Registry listing.
+- `rattle-toolchain.yml` — Bootstrap, publish and pin the Rattle toolchain that `--language rattle` images download.
+- `rattle-toolchain-stage.yml` — One stage of that bootstrap, called by `rattle-toolchain.yml`.
 - `release-binaries.yml` — Binaries and npm package.
 - `release-candidate.yml` — Release candidate validation.
 - `release-parity.yml` — Binary release tag parity check.

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: tests assert literal ${VAR} placeholder strings
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -506,6 +507,86 @@ describe("executeImport --json envelope", () => {
     await withRangedPlan(tmp, async () => {
       await executeImport(["."], { json: true, dryRun: true });
       expect(fs.existsSync(path.join(tmp, ".env"))).toBe(false);
+    });
+  });
+
+  it("resolves non-secret .env placeholders, keeps secrets in .env, preserves $$, and reports coverage in --json (#589)", async () => {
+    const tmp = createTempDir();
+    fs.writeFileSync(
+      path.join(tmp, "docker-compose.yml"),
+      [
+        "services:",
+        "  api:",
+        "    image: nginx:${TAG:-latest}",
+        "    environment:",
+        "      DB: ${DB_HOST}",
+        "      POSTGRES_PASSWORD: ${DB_PASSWORD}",
+        '    command: ["sh", "-c", "echo $${HOME} ${MISSING_VAR} --token ${API_TOKEN}"]',
+      ].join("\n"),
+    );
+    fs.writeFileSync(
+      path.join(tmp, ".env"),
+      "TAG=1.27\nDB_HOST=db\nDB_PASSWORD=super-secret-db\nAPI_TOKEN=super-secret-tok\n",
+      { mode: 0o600 },
+    );
+    const serviceDir = path.join(tmp, "services", "stack", "api");
+    fs.mkdirSync(serviceDir, { recursive: true });
+    const manifestPath = path.join(serviceDir, "service.json");
+    fs.writeFileSync(
+      manifestPath,
+      JSON.stringify(
+        {
+          $schema: "https://flisk.sh/schema.service.json",
+          schemaVersion: 1,
+          appName: "api",
+          appType: "bring-your-own",
+          stack: "stack",
+          port: 80,
+          image: "nginx:${TAG:-latest}",
+          env: { DB: "${DB_HOST}", POSTGRES_PASSWORD: "${DB_PASSWORD}" },
+          container: {
+            command: ["sh", "-c", "echo $${HOME} ${MISSING_VAR} --token ${API_TOKEN}"],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+    const plan = [
+      "Read only: docker-compose.yml. Lines below are what flisk-import would write:",
+      "",
+      "  api  (service)",
+      "    image:     nginx:${TAG:-latest}",
+      "    write:     services/stack/api/service.json  [create]",
+      "",
+      "  wrote services/stack/api/service.json",
+    ].join("\n");
+    await withFakePlan(tmp, plan, async (stdout) => {
+      await executeImport(["."], { json: true });
+      const writtenRaw = fs.readFileSync(manifestPath, "utf-8");
+      expect(writtenRaw).not.toContain("super-secret-db");
+      expect(writtenRaw).not.toContain("super-secret-tok");
+      expect(JSON.parse(writtenRaw)).toMatchObject({
+        image: "nginx:1.27",
+        env: { DB: "db", POSTGRES_PASSWORD: "${DB_PASSWORD}" },
+        container: {
+          command: ["sh", "-c", "echo $${HOME} ${MISSING_VAR} --token ${API_TOKEN}"],
+        },
+      });
+      const envelope = JSON.parse(stdout()) as {
+        data: {
+          coverage?: {
+            dropped: { label: string; anchor: string }[];
+            byDesign: { label: string; anchor: string }[];
+          };
+        };
+      };
+      expect(envelope.data.coverage?.dropped.map((f) => f.label)).toContain(
+        "api: unresolved placeholder(s) ${MISSING_VAR} (not set in .env)",
+      );
+      expect(envelope.data.coverage?.byDesign.map((f) => f.label)).toContain(
+        "api: secret placeholder(s) ${DB_PASSWORD}, ${API_TOKEN} kept as .env reference(s) (not written to service.json)",
+      );
     });
   });
 

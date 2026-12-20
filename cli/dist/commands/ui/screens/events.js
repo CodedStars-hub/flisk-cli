@@ -61,16 +61,22 @@ const EventsScreen = ({ eventLoadState, eventLoadError, eventSnapshot, width, })
                                         ? theme.ascii
                                             ? "[>] RUN  "
                                             : "▶ RUN  "
-                                        : theme.ascii
-                                            ? "[+] OK   "
-                                            : "✓ OK   ";
+                                        : event.kind === "status"
+                                            ? theme.ascii
+                                                ? "[i] INFO "
+                                                : "ℹ INFO "
+                                            : theme.ascii
+                                                ? "[+] OK   "
+                                                : "✓ OK   ";
                             return (_jsxs(Box, { flexDirection: "column", marginBottom: 1, children: [_jsxs(Text, { color: event.kind === "failed"
                                             ? theme.error
                                             : event.kind === "warning"
                                                 ? theme.warning
                                                 : event.kind === "running"
                                                     ? theme.info
-                                                    : theme.success, children: [eventBadge, formatEventTime(event.occurredAt), " ", event.resourceName, " ", event.title] }), event.details && (_jsx(Text, { color: theme.muted, children: formatEventDetails(event.details, width) }))] }, event.id));
+                                                    : event.kind === "status"
+                                                        ? theme.muted
+                                                        : theme.success, children: [eventBadge, formatEventTime(event.occurredAt), " ", event.resourceName, " ", event.title] }), event.details && (_jsx(Text, { color: theme.muted, children: formatEventDetails(event.details, width) }))] }, event.id));
                         }) })) : (_jsx(Text, { color: theme.muted, children: "No recent build events are available from Tilt yet." }))] }))] }));
 };
 export const eventsScreen = {

@@ -1028,7 +1028,7 @@ export const COMMAND_SPECS = [
             },
             {
                 flags: "--language <id>",
-                description: "Backend language: bun (default), python, go, rust, node",
+                description: "Backend language: bun (default), python, go, rust, node, rattle",
             },
             {
                 flags: "-s, --stack <stack>",
