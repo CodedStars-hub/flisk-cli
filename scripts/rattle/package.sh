@@ -18,7 +18,8 @@ crates=(core os access heap global alloc std)
 cd "$checkout/rattle"
 [ -x build/rattle ] || { echo "error: build/rattle is missing; run the bootstrap stages first" >&2; exit 1; }
 
-# The library's code output group: one .rti per crate, which `rattle build` links a program against (rattle/README.md).
+# The library's code output group: per crate an .rti (its interface) and an .rtc (its compiled code), which
+# `rattle build` reads side by side when it links a program against the crate (rattle/README.md).
 targets=()
 for crate in "${crates[@]}"; do targets+=("//library/$crate"); done
 bazel build --output_groups=code "${targets[@]}"
@@ -29,7 +30,10 @@ mkdir -p "$stage/bin" "$stage/lib"
 install -m 755 build/rattle "$stage/bin/rattle"
 install -m 755 "$here/rattle-build" "$stage/bin/rattle-build"
 for crate in "${crates[@]}"; do
-  install -m 644 "bazel-bin/library/$crate/$crate.rti" "$stage/lib/$crate.rti"
+  for ext in rti rtc; do
+    [ -f "bazel-bin/library/$crate/$crate.$ext" ] || { echo "error: bazel did not produce library/$crate/$crate.$ext" >&2; exit 1; }
+    install -m 644 "bazel-bin/library/$crate/$crate.$ext" "$stage/lib/$crate.$ext"
+  done
 done
 cp "$checkout/LICENSE" "$checkout/NOTICE" "$stage/"
 cat > "$stage/README.md" <<README
