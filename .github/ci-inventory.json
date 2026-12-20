@@ -1158,6 +1158,14 @@
 			"owner": "maintainers"
 		},
 		{
+			"workflow": "main-autofix.yml",
+			"job": "rebuild-dist",
+			"tier": "bot",
+			"required": false,
+			"reason": "After each push to main, rebuilds the CLI and opens or updates one auto-merge pull request when cli/dist is stale; runs main's own code only",
+			"owner": "maintainers"
+		},
+		{
 			"workflow": "pr-readiness.yml",
 			"job": "readiness",
 			"tier": "bot",

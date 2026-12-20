@@ -1,0 +1,84 @@
+# Repairs main when a merged change left the committed cli/dist stale (cli/src changed without a rebuild, as #1120 did and
+# #1128 repaired by hand). After every push to main it rebuilds the CLI; when the build changes cli/dist it opens, or updates, one
+# pull request from the bot/rebuild-cli-dist branch with the rebuilt files and turns on auto-merge, so main goes green without
+# anyone running the build. Runs only on main's own commits, never on pull request code.
+# Same pattern as the lint job's autofix in ci.yml: a push made with github.token starts no workflows, so the step dispatches
+# ci.yml on the branch, which reports the required 📋 Summary check on the fix commit. The pull request is opened with
+# RELEASE_PAT when it is set (as rattle-toolchain.yml and release-binaries.yml do), so its pull_request CI runs as well.
+name: 🤖 BOT | Automation | Rebuild stale cli/dist on main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-autofix-${{ github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  rebuild-dist:
+    name: Rebuild cli/dist when main left it stale
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # pushes the bot/rebuild-cli-dist branch
+      pull-requests: write # opens the pull request and turns on auto-merge
+      actions: write # starts CI on the pushed fix commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+
+      - name: Build
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          npm run build
+
+      - name: Open or update the rebuild pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+          REPO: ${{ github.repository }}
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          paths=(cli/dist cli/src/commands/command-specs.generated.ts)
+          if [[ -z "$(git status --porcelain -- "${paths[@]}")" ]]; then
+            echo "cli/dist matches cli/src on ${MAIN_SHA:0:7}; nothing to do."
+            exit 0
+          fi
+          git status --porcelain -- "${paths[@]}"
+          branch=bot/rebuild-cli-dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -f -- "${paths[@]}"
+          git commit -s -q -m "fix(ci): rebuild cli/dist for main ${MAIN_SHA:0:7}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$branch"
+          gh workflow run ci.yml --repo "$REPO" --ref "$branch"
+          body=$(printf '%s\n' \
+            '## What changed?' '' \
+            "Trivial: generated files. main ${MAIN_SHA:0:7} changed cli/src without rebuilding cli/dist, so the \"📦 Pack CLI and published package smoke test\" check fails with \"cli/dist is stale\". This PR commits the rebuilt files." '' \
+            '## How did you check it?' '' \
+            'Tests added or why not: Not needed: generated output only. CI runs scripts/check-cli-dist.sh on this branch.' '' \
+            '## Evidence' '' \
+            "\`bun install --frozen-lockfile --ignore-scripts && npm run build\` on ${MAIN_SHA:0:7} changed:" '' '```' \
+            "$(git show --stat --format= HEAD)" '```' '' \
+            "Opened by .github/workflows/main-autofix.yml (run ${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}).")
+          export GH_TOKEN="$PR_TOKEN"
+          pr=$(gh api "repos/${REPO}/pulls?head=${REPO%%/*}:${branch}&state=open" --jq '.[0].number // empty')
+          if [[ -z "$pr" ]]; then
+            pr=$(gh api "repos/${REPO}/pulls" -f title="fix(ci): rebuild stale cli/dist on main" -f head="$branch" -f base=main -f body="$body" --jq .number)
+          else
+            gh api -X PATCH "repos/${REPO}/pulls/$pr" -f body="$body" > /dev/null
+          fi
+          echo "Rebuild pull request: #$pr"
+          gh pr merge "$pr" --repo "$REPO" --auto --squash || echo "::warning::could not turn on auto-merge for #$pr"
