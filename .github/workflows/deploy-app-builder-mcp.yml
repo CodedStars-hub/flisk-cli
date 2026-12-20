@@ -24,6 +24,9 @@ on:
     paths:
       - "workers/app-builder-mcp/**"
   workflow_dispatch:
+  # flisk-sh/secrets starts this after it stores a new token (ADR-0028)
+  repository_dispatch:
+    types: [deploy-token-rotated]
 
 permissions:
   contents: read
@@ -104,9 +107,15 @@ jobs:
           node --test
 
       - name: Deploy
-        working-directory: workers/app-builder-mcp
         # The same command as the folder's deploy script, pinned so a new wrangler major cannot change what ships.
-        run: npx --yes wrangler@4.171.1 deploy
+        # Checks the live site and rolls back a deploy that broke it (flisk-sh/.github ADR-0001). Added by flisk-sh/gel.
+        uses: flisk-sh/.github/actions/safe-deploy@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0 (+72b0d87)
+        with:
+          url: https://build.flisk.si
+          working-directory: workers/app-builder-mcp
+          wrangler: npx --yes wrangler@4.171.1
+          deploy: |
+            npx --yes wrangler@4.171.1 deploy
 
       - name: Check the live site answers
         run: |

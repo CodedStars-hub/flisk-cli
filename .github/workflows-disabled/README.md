@@ -20,8 +20,11 @@ The files currently live in `.github/workflows/` are:
 - `contributor-merged.yml` — Thank-you note when a community PR is merged.
 - `discord-founding-role.yml` — Discord founding role bot.
 - `discord-seat-restore.yml` — Restore founding Discord seats.
+- `example-images.yml` — Builds changed example images on a push to main, in case a PR merged before its build finished.
 - `fork-ci-notice.yml` — Fork PR CI approval notice comment (never checks out fork code; #467).
 - `gel.yml` — GEL.
+- `main-autofix.yml` — Rebuilds a stale `cli/dist` after a push to main and opens a pull request with the result.
+- `release-token-check.yml` — Every Monday, makes the flisk-gel App tokens the release jobs need and opens one issue when it cannot.
 - `pr-readiness.yml` — One comment per PR saying whether it is ready to merge (#464).
 - `pr-area-labels.yml` — PR area labels from changed paths. It also requests a
   review from `sb123sb123` for JavaScript/TypeScript PRs; that is pre-existing
@@ -29,6 +32,8 @@ The files currently live in `.github/workflows/` are:
 - `deploy-app-builder-mcp.yml` — Deploy the Build Me an App worker (build.flisk.si, mcp.flisk.sh) when a merge touches `workers/app-builder-mcp/`.
 - `publish-cli-image.yml` — Publish CLI image.
 - `publish-mcp-registry.yml` — MCP Registry listing.
+- `rattle-toolchain.yml` — Bootstrap, publish and pin the Rattle toolchain that `--language rattle` images download.
+- `rattle-toolchain-stage.yml` — One stage of that bootstrap, called by `rattle-toolchain.yml`.
 - `release-binaries.yml` — Binaries and npm package.
 - `release-candidate.yml` — Release candidate validation.
 - `release-parity.yml` — Binary release tag parity check.

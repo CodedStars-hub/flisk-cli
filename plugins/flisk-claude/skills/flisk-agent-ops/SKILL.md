@@ -35,9 +35,9 @@ When building, adding, or modifying services in this workspace, **do not hand-wr
    - Start the stack: `flisk up --json`
    - Inspect status: `flisk status --json`
    - Check logs: `flisk logs --tail 200 --json`
-   - Restart a service: `flisk restart <resource> --json`; add `--rebuild` when the image or the project `.env` changed
-   - List agents: `flisk resources --type agent --json`
-   - List agent sessions: `flisk agent sessions <resource> --json`; add `--session-id <id>` to read one session's checkpoint
+   - Restart a service: `flisk restart <resource> --json` (or tool resource_restart); add `--rebuild` when the image or the project `.env` changed
+   - List agents: `flisk resources --type agent --json` (or tool agent_list)
+   - List agent sessions: `flisk agent sessions <resource> --json` (or tool agent_sessions with `resource`); add `--session-id <id>` to read one session's checkpoint
    - Stop services: `flisk down --json`
 
 4. **Another agent session may edit the same files:**

@@ -79,6 +79,9 @@
 				},
 				"node": {
 					"leg": "resource-types/backend"
+				},
+				"rattle": {
+					"allow": "#1291"
 				}
 			},
 			"interactions": []

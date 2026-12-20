@@ -61,7 +61,7 @@ Run [**RELEASE | Validation | One click**](https://github.com/flisk-sh/flisk-cli
 ### 0. Preconditions
 
 - npm trusted publisher on `@flisk-sh/flisk` for this repo and `release-binaries.yml` (`npm trust list @flisk-sh/flisk`), or the `NPM_TOKEN` secret set.
-- `BINARY_RELEASE_TOKEN` (write to `flisk-sh/releases`) and optionally `RELEASE_PAT` (opens the bump PR as a user so its checks run).
+- The `release` environment of this repository holds `GEL_APP_ID` and `GEL_APP_PRIVATE_KEY` (the flisk-gel App, put there by flisk-sh/secrets). The jobs that write to `flisk-sh/releases` or open the bump PR make a short-lived token with it. The environment runs on `main` and `release/*` only, so dispatch these workflows on one of those.
 - `main` is protected by the **main merge queue** ruleset: the bump PR needs the required checks and approvals before auto-merge lands it. Check open PRs afterwards; approve it.
 
 Checklist before you press anything:
@@ -290,6 +290,7 @@ There is no unscoped `flisk` package, and the release does not try to publish on
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `📦 Pack CLI and published package smoke test`: `cli/dist is stale` | `cli/src` changed without rebuilding the committed `cli/dist` | `npm --prefix cli run check:dist`, `git add -f cli/dist`, commit `Rebuild cli/dist`, push |
+| `Branch "<name>" is not allowed to deploy to release` on a release, sign or autofix job | The `release` environment holds the flisk-gel App key and runs only on `main` and `release/*` | Dispatch the workflow on `main` (`sign-release.yml`, `rattle-toolchain.yml`, `main-autofix.yml`) or on the candidate's `release/<version>-rc<n>` branch (`release-binaries.yml`) |
 | `error: GH013 ... release/bump-*` on the bump push | A ruleset enforced required status checks at branch creation | `do_not_enforce_on_create` must be on for the required-status-checks rule of the `release branch protections` ruleset (`gh api repos/flisk-sh/flisk/rulesets`) |
 | `resource-types / mcp`: `timed out ... mcpres answers /health`, container `Restarting (0)`, log `imported as a module, not listening` | `cli/scripts/bundle.mjs` rewrote `import.meta.url` inside a template string, so the scaffolded server compared its path with `../dist/...` (1.4.23-rc1, #2847). Only the packed package runs the bundle, so PR tests on `dist/` miss it | A real bug, not a timeout: fix the bundler or template on `main`, cut `rc<N+1>`. `pin-module-location.mjs` now substitutes through esbuild `define`, which never touches strings |
 | Publish gate: `No passing Release candidate covers <sha>` | No candidate on that commit, or release inputs changed since the last one (usually: the release was dispatched on `main`, which moved during the candidate) | Dispatch the release on the passing candidate's `release/*` branch (step 3); otherwise push an `rc-*` tag at the commit, let it pass, re-dispatch |
@@ -324,9 +325,8 @@ While the queue has entries, do not merge or push to `main` outside it: every di
 
 | Name | Where | Used for |
 | --- | --- | --- |
-| `RELEASE_PAT` | repo secret | Bump PR opened as a user so its checks run; fall back is `github.token` |
+| `GEL_APP_ID`, `GEL_APP_PRIVATE_KEY` | `release` environment | The flisk-gel App. Jobs make a token with `actions/create-github-app-token`: the bump PR is opened by the App so its checks run, and uploads to `flisk-sh/releases` use it |
 | `NPM_TOKEN` | repo secret | Fallback publish for `@flisk-sh/flisk` and `flisk` when OIDC has no trusted publisher; must be absent-or-valid, never empty |
-| `BINARY_RELEASE_TOKEN` | repo secret | Uploads to `flisk-sh/releases` |
 | `TOOLRADAR_API_KEY` | repo secret | Optional. `post-toolradar` posts the release on Toolradar, at most once a week; without it the job does nothing |
 | `main merge queue` ruleset | repository rules | `main`: merge queue, required checks, code coverage floor (values below) |
 | `release branch protections` ruleset | repository rules | `release/*`: PR required, required checks with `do_not_enforce_on_create` on (branch creation must stay pushable) |
