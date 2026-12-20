@@ -198,7 +198,6 @@ jobs:
       contents: write # create the release and push the pin branch
       pull-requests: write # open the pin pull request
     env:
-      HAS_GEL_APP: ${{ secrets.GEL_APP_ID != '' && secrets.GEL_APP_PRIVATE_KEY != '' }}
       COMMIT: ${{ needs.resolve.outputs.commit }}
       TAG: ${{ needs.resolve.outputs.tag }}
     steps:
@@ -225,8 +224,6 @@ jobs:
             --title "Rattle toolchain ${COMMIT:0:12}" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
       - name: Token of the flisk-gel App
         id: app
-        if: env.HAS_GEL_APP == 'true'
-        continue-on-error: true # until the key is in the release environment; the next pull request removes the fallback
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.GEL_APP_ID }}
@@ -241,7 +238,7 @@ jobs:
         env:
           # A pull request opened with github.token never starts pull_request workflows, so its required checks would
           # never report. A token of the flisk-gel App pushes the branch and opens it instead, as release-binaries.yml does.
-          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT || github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           asset=rattle-toolchain-${COMMIT:0:12}-linux-x86_64.tar.gz

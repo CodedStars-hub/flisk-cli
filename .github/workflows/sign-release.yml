@@ -31,7 +31,6 @@ jobs:
       id-token: write # keyless Sigstore signing (GitHub OIDC)
     env:
       VERSION: ${{ inputs.version }}
-      HAS_GEL_APP: ${{ secrets.GEL_APP_ID != '' && secrets.GEL_APP_PRIVATE_KEY != '' }}
     steps:
       - name: Validate version
         run: |
@@ -43,8 +42,6 @@ jobs:
 
       - name: Token of the flisk-gel App
         id: app
-        if: env.HAS_GEL_APP == 'true'
-        continue-on-error: true # until the key is in the release environment; the next pull request removes the fallback
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.GEL_APP_ID }}
@@ -60,7 +57,7 @@ jobs:
 
       - name: Download the published binaries and checksums
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           mkdir -p release
@@ -76,7 +73,7 @@ jobs:
 
       - name: Attach the signature next to the binaries
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || secrets.RELEASE_PAT }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           gh release upload "v${VERSION}" --repo flisk-sh/releases --clobber checksums.txt.sigstore.json
