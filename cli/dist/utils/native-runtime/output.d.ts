@@ -24,6 +24,6 @@ export interface ServiceOutputOptions {
     isCurrentRun?: () => boolean;
 }
 /** Pipes a service child's stdout and stderr into its log file and the run's event callbacks. */
-export declare function pipeServiceStreams(name: string, child: ChildProcess, options: ServiceOutputOptions): void;
+export declare function pipeServiceStreams(name: string, child: ChildProcess, options: ServiceOutputOptions): Promise<void>;
 /** Pipes one service stream into its log file and the run's event callbacks. */
-export declare function pipeServiceOutput(name: string, stream: NodeJS.ReadableStream | null, kind: "stdout" | "stderr", options: ServiceOutputOptions): void;
+export declare function pipeServiceOutput(name: string, stream: NodeJS.ReadableStream | null, kind: "stdout" | "stderr", options: ServiceOutputOptions): Promise<void>;

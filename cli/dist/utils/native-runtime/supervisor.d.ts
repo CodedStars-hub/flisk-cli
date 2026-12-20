@@ -15,6 +15,8 @@ export declare class NativeSupervisor {
     private readonly services;
     /** One held-open log stream per service, shared by its stdout, stderr and run markers (#867). */
     private readonly logWriters;
+    /** Forces a pending exit marker and log close for a service whose streams have not drained yet (#867). */
+    private readonly pendingLogCloses;
     /** Last run id handed out per service; seeded from the log files so a new `up` continues the sequence (#4693). */
     private readonly runIds;
     private readonly migratorOutputs;

@@ -2,13 +2,17 @@ import { LOG_SEQ_SUB_MILLISECOND } from "../log-cursors.js";
 import { createPrivateKeyLineGuard } from "../secret-redaction.js";
 /** Pipes a service child's stdout and stderr into its log file and the run's event callbacks. */
 export function pipeServiceStreams(name, child, options) {
-    pipeServiceOutput(name, child.stdout, "stdout", options);
-    pipeServiceOutput(name, child.stderr, "stderr", options);
+    // Resolves once both streams have ended and their last lines are queued to the log, so the exit
+    // marker can be written after everything the run printed (#867).
+    return Promise.all([
+        pipeServiceOutput(name, child.stdout, "stdout", options),
+        pipeServiceOutput(name, child.stderr, "stderr", options),
+    ]).then(() => undefined);
 }
 /** Pipes one service stream into its log file and the run's event callbacks. */
 export function pipeServiceOutput(name, stream, kind, options) {
     if (!stream)
-        return;
+        return Promise.resolve();
     let pending = "";
     let isPausedForLog = false;
     let redactionWarningShown = false;
@@ -60,9 +64,19 @@ export function pipeServiceOutput(name, stream, kind, options) {
         for (const line of lines)
             emit(line);
     });
-    stream.on("end", () => {
-        if (pending)
-            emit(pending);
-        pending = "";
+    return new Promise((resolve) => {
+        let drained = false;
+        const finish = () => {
+            if (drained)
+                return;
+            drained = true;
+            if (pending)
+                emit(pending);
+            pending = "";
+            resolve();
+        };
+        stream.on("end", finish);
+        stream.on("close", finish);
+        stream.on("error", finish);
     });
 }
