@@ -4,6 +4,8 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- The local-process supervisor now keeps one log stream open per service instead of opening, appending to, closing and chmodding the service log file synchronously for every output line, so a chatty service no longer blocks readiness polls, restart timers and `flisk down` on the supervisor's event loop. Lines stay complete, ordered and redacted in `flisk logs`, the 10 MB rotation with run-marker preservation is unchanged, and each stream is flushed when a run exits and closed on stop (#867).
+
 - `flisk resource <name> --type backend --language rattle` scaffolds a backend in [Rattle](https://github.com/anthropics/rattle), the verified Rust-like language: `src/main.rt`, a standard-library (`std::net`) HTTP server with `GET /health`, `PORT` and the local frontend CORS rule. Its image builds on linux/amd64 with a Rattle toolchain that `.github/workflows/rattle-toolchain.yml` bootstraps from source (only when the compiler would differ), publishes as a `rattle-toolchain-<commit>-<recipe>` release asset and pins in `rattle_toolchain.star` by pull request, so nobody has to build the compiler by hand. Until the first toolchain is pinned, a Rattle image fails its build with that reason.
 
 - `flisk ui` on the CONFIG tab no longer switches to another service when you press `j`/`k`, the arrow keys, Enter or Space while viewing one service's `service.json`. No list is shown in that detail view, so those keys now do nothing there; Esc still returns to the service picker (#1059).
