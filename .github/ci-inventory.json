@@ -1166,6 +1166,14 @@
 			"owner": "maintainers"
 		},
 		{
+			"workflow": "release-token-check.yml",
+			"job": "check",
+			"tier": "bot",
+			"required": false,
+			"reason": "Every Monday and after a change to itself, makes the same flisk-gel App tokens the release, signing, bump and pin jobs make, so a lost key or permission shows before release day; writes nothing",
+			"owner": "maintainers"
+		},
+		{
 			"workflow": "pr-readiness.yml",
 			"job": "readiness",
 			"tier": "bot",

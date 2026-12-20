@@ -24,6 +24,7 @@ The files currently live in `.github/workflows/` are:
 - `fork-ci-notice.yml` — Fork PR CI approval notice comment (never checks out fork code; #467).
 - `gel.yml` — GEL.
 - `main-autofix.yml` — Rebuilds a stale `cli/dist` after a push to main and opens a pull request with the result.
+- `release-token-check.yml` — Every Monday, makes the flisk-gel App tokens the release jobs need and opens one issue when it cannot.
 - `pr-readiness.yml` — One comment per PR saying whether it is ready to merge (#464).
 - `pr-area-labels.yml` — PR area labels from changed paths. It also requests a
   review from `sb123sb123` for JavaScript/TypeScript PRs; that is pre-existing
