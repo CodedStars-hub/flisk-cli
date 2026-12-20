@@ -294,6 +294,11 @@ export class NativeLogWriter {
   private isOpening = false;
   private waiters: Array<() => void> = [];
 
+  /** True while the held-open stream exists, so callers and tests can prove a crash closed it (#867). */
+  get isOpen(): boolean {
+    return this.stream !== null;
+  }
+
   constructor(
     private readonly path: string,
     private readonly maxBytes: number = NATIVE_LOG_MAX_BYTES,
