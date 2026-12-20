@@ -178,6 +178,14 @@
 			"owner": "maintainers"
 		},
 		{
+			"workflow": "example-images.yml",
+			"job": "build",
+			"tier": "test",
+			"required": false,
+			"reason": "Builds changed example images again on main, since a PR can merge before its build finishes",
+			"owner": "maintainers"
+		},
+		{
 			"workflow": "ci.yml",
 			"job": "npm-registry-audit",
 			"tier": "test",

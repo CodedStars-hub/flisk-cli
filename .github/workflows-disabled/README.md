@@ -20,6 +20,7 @@ The files currently live in `.github/workflows/` are:
 - `contributor-merged.yml` — Thank-you note when a community PR is merged.
 - `discord-founding-role.yml` — Discord founding role bot.
 - `discord-seat-restore.yml` — Restore founding Discord seats.
+- `example-images.yml` — Builds changed example images on a push to main, in case a PR merged before its build finished.
 - `fork-ci-notice.yml` — Fork PR CI approval notice comment (never checks out fork code; #467).
 - `gel.yml` — GEL.
 - `pr-readiness.yml` — One comment per PR saying whether it is ready to merge (#464).
