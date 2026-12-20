@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { getListRowFromMouseY } from "../../utils/terminal-layout.js";
 import { ResourceSelectInput } from "../ResourceSelectInput.js";
+import { createTUITheme, TUIThemeContext } from "../ui-theme.js";
 
 const ANSI_SGR = new RegExp([String.fromCharCode(0x1b), "\\[[0-?]*[ -/]*[@-~]"].join(""), "g");
 
@@ -83,6 +84,36 @@ describe("ResourceSelectInput layout measurement", () => {
     expect(rows).toHaveLength(2);
     expect(rows.every((line) => Array.from(line).length <= width)).toBe(true);
   });
+
+  it.each([20, 6])(
+    "truncates long resource labels with printable ASCII in ASCII mode at %i columns",
+    (width) => {
+      const asciiTheme = createTUITheme(false, { NO_COLOR: "1" });
+      const output = renderToString(
+        <TUIThemeContext.Provider value={asciiTheme}>
+          <ResourceSelectInput
+            items={[
+              { value: "first", label: "a-resource-label-that-is-longer-than-the-terminal" },
+              { value: "second", label: "another-long-resource-label" },
+            ]}
+            onSelect={() => {}}
+            highlightedIndex={0}
+            width={width}
+          />
+        </TUIThemeContext.Provider>,
+        { columns: width },
+      ).replace(ANSI_SGR, "");
+      const rows = output.split(/\r?\n/).filter((line) => line.length > 0);
+
+      expect(rows).toHaveLength(2);
+      expect(output).not.toContain("…");
+      expect([...output].every((ch) => ch === "\n" || (ch >= " " && ch <= "~"))).toBe(true);
+      expect(rows.every((line) => Array.from(line).length <= width)).toBe(true);
+      if (width >= 20) {
+        expect(output).toContain("...");
+      }
+    },
+  );
 });
 
 it("keeps controlled selection after a same-length list refresh", async () => {

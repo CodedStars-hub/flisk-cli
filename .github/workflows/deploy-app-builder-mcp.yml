@@ -24,6 +24,9 @@ on:
     paths:
       - "workers/app-builder-mcp/**"
   workflow_dispatch:
+  # flisk-sh/secrets starts this after it stores a new token (ADR-0028)
+  repository_dispatch:
+    types: [deploy-token-rotated]
 
 permissions:
   contents: read

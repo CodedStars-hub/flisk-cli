@@ -1,7 +1,13 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import { createTUITheme, getTUIStatusIcon, sectionTitle } from "../ui-theme.js";
+import {
+  createTUITheme,
+  fitTuiSegments,
+  fitTuiText,
+  getTUIStatusIcon,
+  sectionTitle,
+} from "../ui-theme.js";
 
 describe("flisk ui theme", () => {
   it("preserves the normal palette by default", () => {
@@ -95,4 +101,35 @@ describe("flisk ui theme", () => {
       expect(Object.values(theme.fileColors).every((color) => color === undefined)).toBe(true);
     },
   );
+
+  it("fits single-line text using ASCII or Unicode ellipsis without exceeding maxWidth", () => {
+    expect(fitTuiText("orders-api", 10, true)).toBe("orders-api");
+    expect(fitTuiText("orders-api", 7, true)).toBe("orde...");
+    expect(fitTuiText("orders-api", 7, false)).toBe("orders…");
+    expect(fitTuiText("orders-api", 3, true)).toBe("ord");
+    expect(fitTuiText("orders-api", 1, false)).toBe("…");
+    expect(fitTuiText("orders-api", 0, true)).toBe("");
+  });
+
+  it("fits styled multi-segment rows while preserving segment styling", () => {
+    const segments = [
+      { text: "resources", color: "cyan", bold: true },
+      { text: " | ", color: "gray" },
+      { text: "10 in stack", color: "green" },
+    ];
+
+    expect(fitTuiSegments(segments, 30, true)).toEqual(segments);
+    expect(fitTuiSegments(segments, 16, true)).toEqual([
+      { text: "resources", color: "cyan", bold: true },
+      { text: " | ", color: "gray" },
+      { text: "1...", color: "green" },
+    ]);
+    expect(fitTuiSegments(segments, 16, false)).toEqual([
+      { text: "resources", color: "cyan", bold: true },
+      { text: " | ", color: "gray" },
+      { text: "10 …", color: "green" },
+    ]);
+    expect(fitTuiSegments(segments, 3, true)).toEqual([{ text: "res", color: "cyan", bold: true }]);
+    expect(fitTuiSegments(segments, 1, false)).toEqual([{ text: "…", color: "cyan", bold: true }]);
+  });
 });
