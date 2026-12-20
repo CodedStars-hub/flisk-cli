@@ -18,7 +18,7 @@
 </div>
 
 <p align="center">
-<img src="docs/assets/ecosystem.svg" alt="The Flisk ecosystem: bring an app (Rust, Go, Python, TypeScript, JVM, Ruby, PHP) from a Compose file, a Tiltfile, a Dockerfile or any image; flisk up runs 91 building blocks: 5 languages, 10 web frameworks, 10 API frameworks, 13 resource types, 11 data and AI services, 25 MCP tools and 17 starter projects; export writes render.yaml or wrangler.toml; a radar watches every running part" width="100%" />
+<img src="docs/assets/ecosystem.svg" alt="The Flisk ecosystem: bring an app (Rust, Go, Python, TypeScript, JVM, Ruby, PHP) from a Compose file, a Tiltfile, a Dockerfile or any image; flisk up runs 93 building blocks: 6 languages, 10 web frameworks, 11 API frameworks, 13 resource types, 11 data and AI services, 25 MCP tools and 17 starter projects; export writes render.yaml or wrangler.toml; a radar watches every running part" width="100%" />
 </p>
 
 ## What is Flisk?

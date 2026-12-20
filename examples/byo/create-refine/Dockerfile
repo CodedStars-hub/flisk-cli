@@ -7,7 +7,7 @@ USER node
 WORKDIR /work
 RUN (for i in $(seq 1 16); do sleep 2; echo; done) | npm create refine-app@latest app -- -p refine-vite --disable-telemetry
 WORKDIR /work/app
-RUN test -f package.json && npm ci
+RUN test -f package.json && npm ci --ignore-scripts
 # Vite must listen beyond loopback (--host) and on the port Flisk assigns.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 CMD node -e "require('node:net').connect(${PORT:-3000},'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"
 CMD npx vite --host 0.0.0.0 --port ${PORT:-3000}

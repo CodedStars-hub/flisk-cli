@@ -101,7 +101,7 @@ if 'EXPOSE 4100' not in dev: fail('port contract changed')
   it("does not offer a development target for other languages", () => {
     const result = evaluateStarlark(languageDockerfile, {
       args: `load(${JSON.stringify(languageDockerfile)}, 'generate_language_dockerfile')
-for lang in ['python', 'rust']:
+for lang in ['python', 'rust', 'rattle']:
     plain = generate_language_dockerfile('services/shop/orders', lang, 4100)
     flagged = generate_language_dockerfile('services/shop/orders', lang, 4100, True)
     if plain != flagged: fail(lang + ' output must not change when dev is requested')
@@ -190,11 +190,9 @@ describe("Go development wiring", () => {
     expect(liveUpdate).toContain("'go.mod'");
     expect(liveUpdate).toContain("'go.sum'");
     // Without the switch Go still has no live-update rules.
-    expect(liveUpdate).toContain(
-      "if language == 'rust' or (language == 'go' and not go_live_reload):",
-    );
+    expect(liveUpdate).toContain("if language_rebuilds_on_change(language, go_live_reload):");
     expect(
-      liveUpdate.indexOf("if language == 'rust' or (language == 'go' and not go_live_reload):"),
+      liveUpdate.indexOf("if language_rebuilds_on_change(language, go_live_reload):"),
     ).toBeLessThan(liveUpdate.indexOf("live_update_rules.append(sync(full_sync_path, dest))"));
   });
 });

@@ -25,6 +25,7 @@ Validators Architecture:
 
 load("../common/utils.star", "Utils")
 load("../../platform/docker/constants.star", "PlatformDockerConstants")
+load("../../platform/docker/dockerfile/language_dockerfile.star", "LANGUAGE_REQUIRED_FILES", "language_has_package_json")
 load("../manifest/constants.star", "GENERATED_CONFIG_FILENAMES")
 load("../resources/shared-platform-postgres.star", "is_shared_platform_postgres_dependency")
 
@@ -563,12 +564,7 @@ def generate_resource_health_check(resource_name, resource_path, manifest, check
     
     # Check 1: Required files exist
     frontend_entry = "src/main.ts" if manifest.get("framework", "react") in ["vue", "svelte", "lit", "vanilla"] else "src/main.tsx"
-    backend_files = {
-        "python": ["pyproject.toml", "src/main.py"],
-        "go": ["go.mod", "main.go"],
-        "rust": ["Cargo.toml", "src/main.rs"],
-        "node": ["package.json", "src/index.js"],
-    }.get(manifest.get("language", "bun"), ["package.json", "prisma/schema.prisma"])
+    backend_files = LANGUAGE_REQUIRED_FILES.get(manifest.get("language", "bun"), ["package.json", "prisma/schema.prisma"])
     required_files = {
         "backend": backend_files,
         "frontend": ["package.json", "next.config.mjs", "src/app/page.tsx"] if manifest.get("framework") == "next" else ["package.json", "index.html", frontend_entry],
@@ -583,8 +579,8 @@ if [ ! -f "{}" ]; then
 fi
 '''.format(req_file, req_file))
     
-    # Check 2: Package.json is valid JSON (Python and Go backends have no package.json)
-    if manifest.get("language", "bun") not in ["python", "go", "rust"]:
+    # Check 2: Package.json is valid JSON (some provider-owned languages have none)
+    if language_has_package_json(manifest.get("language", "bun")):
         health_checks.append('''
 if ! cat package.json | head -1 > /dev/null 2>&1; then
     echo "❌ package.json is not valid"

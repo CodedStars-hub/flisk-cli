@@ -31,6 +31,7 @@ jobs:
       # report 'true', so they run every job.
       docs_only: ${{ steps.docs.outputs.code == 'false' }}
       lockfile: ${{ steps.filter.outputs.lockfile }}
+      examples: ${{ steps.filter.outputs.examples }}
       workflows: ${{ steps.filter.outputs.workflows }}
       # 'true' when the adopter table changed, so quick-checks can validate its rows only then.
       adopters: ${{ steps.filter.outputs.adopters }}
@@ -74,6 +75,10 @@ jobs:
               - '.github/workflows/**'
             adopters:
               - 'docs/project/ADOPTERS.md'
+            examples:
+              - 'examples/byo/**'
+              - 'examples/byo-jobs/**'
+              - 'scripts/ci/build-changed-examples.sh'
 
       - name: Read the matrix axes from the registries
         id: axes
@@ -98,7 +103,8 @@ jobs:
         working-directory: cli
     env:
       # Only same-repo PRs can be pushed to; forks get a read-only token.
-      AUTOFIX: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      # claude/* branches take pushes from maintainers only, so the token of this job cannot push there.
+      AUTOFIX: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.event.pull_request.head.ref, 'claude/') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -278,6 +284,25 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Shell, static and Node script checks
         run: make test-shell
+
+  # No other check builds the example Dockerfiles, so a broken one used to reach main unnoticed. Only the changed
+  # folders are built.
+  example-images:
+    name: 🐳 Changed example images build
+    runs-on: ubuntu-26.04
+    needs: changes
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.changes.outputs.examples == 'true' }}
+    # A hang guard: one scaffolded example takes 1 to 3 minutes, and a fleet-wide change builds more than a dozen.
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the diff needs the base commit
+      - name: docker build the changed examples
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: scripts/ci/build-changed-examples.sh "$BASE"
 
   test:
     name: 🧪 Test
@@ -737,11 +762,12 @@ jobs:
     name: 📋 Summary
     runs-on: ubuntu-26.04
     # Waits for the e2e gates for the event: a pull request waits for the light 3-service examples gate only, the merge queue for
-    # all three (tens of minutes). The wait is bounded by the script's 25-minute deadline; workflow-pr-speed caps pull request
-    # jobs at 30 minutes.
-    timeout-minutes: 30
+    # all three (tens of minutes). The wait is bounded by the script's 25-minute deadline, plus 2 minutes for checkout and render.
+    # Kept under 30 so changes -> example-images -> summary (2 + 30 + 27) stays within the merge queue's 60-minute
+    # check_response_timeout_minutes.
+    timeout-minutes: 27
     if: always()
-    needs: [changes, lint, quick-checks, repo-scripts, test, package, package-smoke, dependency-review, workflow-audit]
+    needs: [changes, lint, quick-checks, repo-scripts, test, package, package-smoke, dependency-review, workflow-audit, example-images]
     permissions:
       contents: read
       checks: read # reads the e2e gates' check runs on the head commit

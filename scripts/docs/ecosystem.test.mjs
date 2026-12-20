@@ -58,7 +58,7 @@ test("ecosystem.svg and README.md alt text agree with each other, live CLI, and 
   assert.equal(cliResult.data.counts.mcpTools, 25);
   assert.equal(cliResult.data.counts.starterProjects, 17);
   assert.equal(cliResult.data.counts.dataAndAiServices, 11);
-  assert.equal(cliResult.data.total, 91);
+  assert.equal(cliResult.data.total, 93);
 
   const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
   const svg = readFileSync(new URL("../../docs/assets/ecosystem.svg", import.meta.url), "utf8");

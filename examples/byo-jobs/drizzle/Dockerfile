@@ -4,7 +4,7 @@ RUN mkdir -p /job && chown node:node /job
 USER node
 WORKDIR /job
 COPY --chown=node:node package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY --chown=node:node schema.js drizzle.config.js ensure-db.js ./
 # Generate the SQL migration from the schema with the real tool at image build. A real project commits ./drizzle instead.
 RUN npx drizzle-kit generate --name init
