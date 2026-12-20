@@ -98,7 +98,8 @@ jobs:
         working-directory: cli
     env:
       # Only same-repo PRs can be pushed to; forks get a read-only token.
-      AUTOFIX: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      # claude/* branches take pushes from maintainers only, so the token of this job cannot push there.
+      AUTOFIX: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.event.pull_request.head.ref, 'claude/') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
