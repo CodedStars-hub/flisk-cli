@@ -159,7 +159,7 @@ export function githubSlug(text) {
 	let prev;
 	do {
 		prev = s;
-		s = s.replace(/<[^>]+>/g, "");
+		s = s.split("<").map((part, i) => (!i ? part : /^[\s\d=-]/.test(part) ? "<" + part : part.slice(part.indexOf(">") + 1))).join("");
 	} while (s !== prev);
 	return s
 		.trim()
