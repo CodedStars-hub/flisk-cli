@@ -38,7 +38,7 @@ e2e_init() { # <suite> <default project name>
   READY_TIMEOUT="${E2E_READY_TIMEOUT:-1200}"
   RESOURCES=()
   # Only the licensed suite may use a key: any other would ask the live premium endpoint for each scratch project.
-  [ "$1" = cold-start ] || unset FLISK_LICENSE_KEY
+  [[ "$1" = cold-start ]] || unset FLISK_LICENSE_KEY
   mkdir -p "$SUITE_ROOT" "$OUT"
 }
 
@@ -63,7 +63,7 @@ timing() { # <metric> <ms> [<leg>]: the leg defaults to this suite's; a case tha
   printf 'TIMING %s %s=%sms\n' "$leg" "$1" "$2"
 }
 timing_since_up() { # <metric> [<leg>]: ms since the last start_stack, recorded at most once per start_stack for that metric and leg
-  [ -n "${UP_T0:-}" ] || return 0
+  [[ -n "${UP_T0:-}" ]] || return 0
   case " ${UP_DONE:-} " in *" $1@${2:-} "*) return 0 ;; esac
   UP_DONE="${UP_DONE:-} $1@${2:-}"
   timing "$1" $(( $(now_ms) - UP_T0 )) ${2:+"$2"} || true
@@ -73,7 +73,7 @@ timing_serving() { timing_since_up "$@" || true; } # <metric> [<leg>]: call righ
 # Never less than READY_TIMEOUT, and E2E_READY_TIMEOUT, when set, wins unchanged.
 scaled_ready_timeout() {
   local scaled=$(($1 * $2))
-  if [ -n "${E2E_READY_TIMEOUT:-}" ] || [ "$scaled" -le "$READY_TIMEOUT" ]; then echo "$READY_TIMEOUT"; else echo "$scaled"; fi
+  if [[ -n "${E2E_READY_TIMEOUT:-}" ]] || [[ "$scaled" -le "$READY_TIMEOUT" ]]; then echo "$READY_TIMEOUT"; else echo "$scaled"; fi
 }
 assert() { node "$E2E_LIB/assert-json.mjs" "$@" || die "assertion failed: $*"; } # envelope|check|equal, see assert-json.mjs
 
@@ -90,7 +90,7 @@ poll_until() {
       tail -40 "$DIR/up.log" >&2
       return 1
     fi
-    if [ "$SECONDS" -ge "$deadline" ]; then
+    if [[ "$SECONDS" -ge "$deadline" ]]; then
       echo "::error::timed out after ${timeout}s waiting for: $desc" >&2
       # Redirections apply left to right: `>&2` first, so the tail reaches stderr; only tail's own errors (no up.log) are
       # dropped. The reverse order (`2>/dev/null >&2`) sent the tail to /dev/null, and every timeout showed no up.log.
@@ -109,14 +109,14 @@ poll_until() {
 run_in() {
   local dir="$1" name="$2"; shift 2
   local start; start="$(now_ms)"
-  if [ "$dir" = "$DIR" ]; then printf '$ flisk %s\n' "$*"; else printf '$ (cd %s && flisk %s)\n' "$dir" "$*"; fi
+  if [[ "$dir" = "$DIR" ]]; then printf '$ flisk %s\n' "$*"; else printf '$ (cd %s && flisk %s)\n' "$dir" "$*"; fi
   set +e
   (cd "$dir" && flisk "$@") >"$OUT/$name.out" 2>"$OUT/$name.err"
   RC=$?
   set -e
   ELAPSED_MS=$(( $(now_ms) - start ))
   cat "$OUT/$name.out"
-  [ -s "$OUT/$name.err" ] && { echo "[stderr]"; cat "$OUT/$name.err"; }
+  [[ -s "$OUT/$name.err" ]] && { echo "[stderr]"; cat "$OUT/$name.err"; }
   echo "[exit $RC, ${ELAPSED_MS}ms]"
 }
 run() { run_in "$DIR" "$@"; } # <name> <flisk args...> in the scratch project
@@ -142,7 +142,7 @@ wait_status_url() {
 # Containers are named <project>-<stack>-<resource>-<n>.
 running_container() { docker ps -q --filter "name=${PROJECT}-.*-$1-" --filter status=running | head -1; } # <resource>
 resource_containers() { docker ps -aq --filter "name=${PROJECT}-.*-$1-"; } # <resource>, running or not
-container_replaced() { local now; now="$(running_container "$1")"; [ -n "$now" ] && [ "$now" != "$2" ]; } # <resource> <id before>
+container_replaced() { local now; now="$(running_container "$1")"; [[ -n "$now" ]] && [[ "$now" != "$2" ]]; } # <resource> <id before>
 
 # wait_restarted <resource> <container id from before the restart> [<description> <ready command...>]
 # After a restart the old container keeps answering until Tilt replaces it, so readiness alone proves nothing. Wait (bounded) for
@@ -152,7 +152,7 @@ wait_restarted() {
   local resource="$1" before="$2"; shift 2
   poll_until "$resource container replaced after restart" 30 container_replaced "$resource" "$before" \
     || echo "$resource container id unchanged after restart; relying on readiness"
-  [ "$#" -eq 0 ] || { local desc="$1"; shift; poll_until "$desc" "$READY_TIMEOUT" "$@"; }
+  [[ "$#" -eq 0 ]] || { local desc="$1"; shift; poll_until "$desc" "$READY_TIMEOUT" "$@"; }
 }
 
 # ------------------------------------------------------------------------------------------------------------- HTTP
@@ -211,7 +211,7 @@ mcp_structured() { jq -c ".calls[$2].result.structuredContent" "$OUT/$1.out" >"$
 
 e2e_diagnostics() {
   mkdir -p "$ARTIFACTS"
-  [ -d "$DIR" ] && (
+  [[ -d "$DIR" ]] && (
     cd "$DIR"
     flisk status --json >"$ARTIFACTS/flisk-status.json" 2>&1 || true
     flisk logs --json >"$ARTIFACTS/flisk-logs.json" 2>&1 || true
@@ -230,13 +230,13 @@ e2e_diagnostics() {
   tilt logs 2>&1 | tail -c 2000000 >"$ARTIFACTS/tilt-logs.txt" || true
   # The shared Postgres has no "postgres" role: its user is the project name (DB_USER in platform/docker/constants.star).
   docker exec "${PROJECT}_postgres" psql -U "$PROJECT" -d postgres -tAc 'SELECT datname FROM pg_database ORDER BY 1' >"$ARTIFACTS/postgres-databases.log" 2>&1 || true
-  [ -d "$OUT" ] && cp -R "$OUT" "$ARTIFACTS/case-output" 2>/dev/null || true
+  [[ -d "$OUT" ]] && cp -R "$OUT" "$ARTIFACTS/case-output" 2>/dev/null || true
   echo "diagnostics written to $ARTIFACTS"
 }
 
 # Remove everything the scratch project created: the stack, its containers, volumes and networks, and the directory.
 e2e_cleanup() {
-  [ -d "$DIR" ] && (cd "$DIR" && flisk down >/dev/null 2>&1 || true)
+  [[ -d "$DIR" ]] && (cd "$DIR" && flisk down >/dev/null 2>&1 || true)
   docker ps -aq --filter "name=^${PROJECT}-" 2>/dev/null | xargs -r docker rm -f >/dev/null 2>&1 || true
   docker volume ls -q | grep -E "^${PROJECT}-" | xargs docker volume rm >/dev/null 2>&1 || true
   docker network ls --format '{{.Name}}' | grep -E "^${PROJECT}_" | xargs docker network rm >/dev/null 2>&1 || true
@@ -256,7 +256,7 @@ e2e_on_exit() { # EXIT trap for `all`: diagnostics on failure, cleanup either wa
 e2e_main() {
   local cases c
   cases="$(e2e_cases)" || die "cannot read cases from $SUITE_DIR/suite.json"
-  if [ "$#" -eq 0 ]; then echo "usage: $0 <case>... | all | list | self-check | diagnostics | cleanup  (cases: $cases)" >&2; exit 2; fi
+  if [[ "$#" -eq 0 ]]; then echo "usage: $0 <case>... | all | list | self-check | diagnostics | cleanup  (cases: $cases)" >&2; exit 2; fi
   for c in "$@"; do
     case "$c" in
       list) echo "$cases" ;;
@@ -265,7 +265,7 @@ e2e_main() {
       self-check) # every case in suite.json is a function in run.sh
         local id missing=""
         for id in $cases; do declare -F "$id" >/dev/null || missing="$missing $id"; done
-        [ -z "$missing" ] || die "suite.json lists cases that run.sh does not define:$missing"
+        [[ -z "$missing" ]] || die "suite.json lists cases that run.sh does not define:$missing"
         echo "ok: $SUITE_NAME defines all cases: $cases" ;;
       all) # every case in order; diagnostics on failure; cleanup either way
         trap 'e2e_on_exit' EXIT
