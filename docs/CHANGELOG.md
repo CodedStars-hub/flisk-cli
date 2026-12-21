@@ -4,7 +4,6 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
-- `flisk upgrade --all --dry-run --json` now reports a failed version lookup in the JSON `errors` list and exits non-zero, matching `flisk upgrade --dry-run --json`. It used to swallow the error, return `latestVersion: null` with `errors: []`, and exit 0, so scripts could not tell the lookup had failed (#1109).
 - `flisk up` no longer pulls Docker Model Runner models that are already present locally: it lists them once with `docker model list --json` and pulls only the missing ones, up to three at a time with async `docker model pull` calls (the event loop stays free), and all attempts share one 10-minute deadline instead of three stacked ones (#884).
 - `flisk wait` is covered by a test that imports every lazy command module, so a command listed in `--help` can no longer lose its lazy-import entry and fail with "No lazy import for command" (#693).
 - The command registry now exposes `flisk ui` help and options without loading Ink, React or Yoga. The dashboard renderer loads after terminal, Tilt and project checks pass (#893).
@@ -17,6 +16,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 - `flisk doctor` no longer lists warnings under `Fix first`. Only blocking failures go there; a warning's command (for example the low-disk cleanup) is listed under its own `Warnings` heading. A run whose only findings are warnings now ends with a yellow `⚠ Doctor passed with 1 warning.` instead of a green `✓ Doctor passed.`, so the text no longer contradicts itself. `ready`, the exit code and the JSON `fixFirst` list are unchanged (#126).
 - Bash and PowerShell completion look up the stacks and resources only when the positional or `--stack`/`--only` value needs them, so completing a command or flag name no longer starts `flisk` (#892).
 - Generated `spec.master` quotes `project.name` and `project.version` with the Starlark helper, and Starlark string literals escape control characters, so a version with `'`, `&`, `=` or a trailing backslash is no longer HTML-escaped, and a `discovery.paths` entry with a newline no longer splits the literal across lines (#827).
+- `flisk upgrade --all --dry-run --json` now reports a failed version lookup in the JSON `errors` list and exits non-zero, matching `flisk upgrade --dry-run --json`. It used to swallow the error, return `latestVersion: null` with `errors: []`, and exit 0, so scripts could not tell the lookup had failed (#1109).
 
 - The `tool-loop` and `super-agent` starters now fence the question or goal they send to the model (`<user_question>`, `<user_goal>`) and tell it to treat that text and tool results as data, and the `tool-loop` agent sends the same instructions to an OpenAI-compatible server. Starter `package.json` files declare `engines.node`, and the generated Drizzle client logs a lost Postgres connection on one line.
 - `flisk resource --path` accepts project folders whose names start with two dots, such as `..foo/api`, while rejecting paths that leave the project (#806).
