@@ -309,7 +309,8 @@ jobs:
           package-manager-cache: false
 
       - name: Update npm for trusted publishing
-        run: node scripts/install-global.mjs npm@12.2.3 # zizmor: ignore[adhoc-packages] npm CLI is pinned for trusted publishing
+        # the version comes from .github/npm-cli/package.json, which Dependabot bumps (and whose lockfile its alerts read)
+        run: node scripts/install-global.mjs "npm@$(node -p "require('./.github/npm-cli/package.json').dependencies.npm")" # zizmor: ignore[adhoc-packages] npm CLI is pinned for trusted publishing
 
       - name: Restore selected release version
         if: needs.build.outputs.bumped == 'true'
