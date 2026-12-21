@@ -37,6 +37,8 @@ e2e_init() { # <suite> <default project name>
   ARTIFACTS="${E2E_ARTIFACTS:-$SUITE_ROOT/artifacts}"
   READY_TIMEOUT="${E2E_READY_TIMEOUT:-1200}"
   RESOURCES=()
+  # Only the licensed suite may use a key: any other would ask the live premium endpoint for each scratch project.
+  [ "$1" = cold-start ] || unset FLISK_LICENSE_KEY
   mkdir -p "$SUITE_ROOT" "$OUT"
 }
 
