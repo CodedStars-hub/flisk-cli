@@ -507,11 +507,11 @@
 			"owner": "maintainers"
 		},
 		{
-			"workflow": "pr-area-labels.yml",
-			"job": "label",
+			"workflow": "pr-bot.yml",
+			"job": "bot",
 			"tier": "bot",
 			"required": false,
-			"reason": "Area labels from changed paths",
+			"reason": "One job for the small PR bots: fork CI approval notice (#467), merge readiness comment (#464) and area labels; skips bot authors; checks out the default branch only (flisk-sh/gel ADR 0015)",
 			"owner": "maintainers"
 		},
 		{
@@ -1142,14 +1142,6 @@
 			"owner": "maintainers"
 		},
 		{
-			"workflow": "fork-ci-notice.yml",
-			"job": "notice",
-			"tier": "bot",
-			"required": false,
-			"reason": "Posts or updates one notice comment on fork PRs waiting for maintainer CI approval, and removes it once runs start; never checks out PR code (#467)",
-			"owner": "maintainers"
-		},
-		{
 			"workflow": "cancel-ci-on-merge.yml",
 			"job": "cancel",
 			"tier": "bot",
@@ -1171,14 +1163,6 @@
 			"tier": "bot",
 			"required": false,
 			"reason": "Every Monday and after a change to itself, makes the same flisk-gel App tokens the release, signing, bump and pin jobs make, so a lost key or permission shows before release day; writes nothing",
-			"owner": "maintainers"
-		},
-		{
-			"workflow": "pr-readiness.yml",
-			"job": "readiness",
-			"tier": "bot",
-			"required": false,
-			"reason": "Posts or updates one merge readiness comment; checks out the default branch only (#464)",
 			"owner": "maintainers"
 		},
 		{
