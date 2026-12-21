@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyDefault, DEFAULT_PHASES } from "../../../cli/src/generator/project-config.js";
 import { type Kind, type Model, type ServiceSpec, STACKS } from "./model.js";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -80,6 +81,8 @@ export function createWorkspace(): Workspace {
   // `flisk up` adds a newly discovered stack to pre_alpha itself; a dry run does not, so enable them up front.
   const projectJson = join(base, ".flisk/project.json");
   const config = JSON.parse(readFileSync(projectJson, "utf-8"));
+  // A local-runtime project.json leaves the phase table out (#119); write the table the CLI falls back to.
+  config.phases ??= copyDefault(DEFAULT_PHASES);
   const enabled: string[] = config.phases.pre_alpha.enabledStacks;
   for (const stack of STACKS) if (!enabled.includes(stack)) enabled.push(stack);
   writeFileSync(projectJson, `${JSON.stringify(config, null, 2)}\n`);
