@@ -141,8 +141,21 @@ function packageManagerForPath(path: string): "npm" | "bun" | null {
   return null;
 }
 
+/**
+ * isStandaloneBinary with an optional per-pass cache keyed by real path, so one detectAllInstallations
+ * run reads each file's header once even when several lookups reach the same binary.
+ */
+function isStandaloneBinaryCached(fliskPath: string, cache?: Map<string, boolean>): boolean {
+  if (!cache) return isStandaloneBinary(fliskPath);
+  const cached = cache.get(fliskPath);
+  if (cached !== undefined) return cached;
+  const result = isStandaloneBinary(fliskPath);
+  cache.set(fliskPath, result);
+  return result;
+}
+
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectInstallation(): InstallInfo {
+export function detectInstallation(standaloneCache?: Map<string, boolean>): InstallInfo {
   const runningPath = process.execPath;
   // Resolve links so a checkout linked into ~/.bun/bin is not mistaken for a Bun package install.
   let scriptPath = process.argv[1] ?? "";
@@ -184,7 +197,7 @@ export function detectInstallation(): InstallInfo {
 
     // Standalone prebuilt binary from flisk-sh/releases (installed to e.g. /usr/local/bin),
     // not a node_modules/.bun link and not sitting inside a git checkout.
-    if (isStandaloneBinary(realPath)) {
+    if (isStandaloneBinaryCached(realPath, standaloneCache)) {
       return { method: "binary", path: realPath };
     }
 
@@ -197,7 +210,10 @@ export function detectInstallation(): InstallInfo {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectInstallationForPath(fliskPath: string): InstallInfo {
+export function detectInstallationForPath(
+  fliskPath: string,
+  standaloneCache?: Map<string, boolean>,
+): InstallInfo {
   try {
     const realPath = realpathSync(fliskPath);
     const managedMethod = managedMethodForPath(realPath);
@@ -210,7 +226,9 @@ export function detectInstallationForPath(fliskPath: string): InstallInfo {
     }
     const packageManager = packageManagerForPath(fliskPath) ?? packageManagerForPath(realPath);
     if (packageManager) return { method: packageManager, path: fliskPath };
-    if (isStandaloneBinary(realPath)) return { method: "binary", path: realPath };
+    if (isStandaloneBinaryCached(realPath, standaloneCache)) {
+      return { method: "binary", path: realPath };
+    }
   } catch (err: unknown) {
     logVerbose(`Installation detection failed for ${fliskPath}`, err);
   }
@@ -230,8 +248,12 @@ export function detectAllInstallations(): InstallInfo[] {
     seenRealPaths.add(key);
     return true;
   });
-  const candidates = pathCandidates.map(detectInstallationForPath);
-  const current = detectInstallation();
+  // Share one standalone-binary cache across both lookups so a binary reached by PATH and by the running install is read once.
+  const standaloneCache = new Map<string, boolean>();
+  const candidates = pathCandidates.map((candidate) =>
+    detectInstallationForPath(candidate, standaloneCache),
+  );
+  const current = detectInstallation(standaloneCache);
   if (current.method !== "unknown") candidates.unshift(current);
   const unique = new Map<string, InstallInfo>();
   for (const install of candidates) {
