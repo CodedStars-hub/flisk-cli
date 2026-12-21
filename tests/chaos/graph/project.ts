@@ -19,6 +19,10 @@ import { type Kind, type Model, type ServiceSpec, STACKS } from "./model.js";
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const FLISK_BIN = process.env.FLISK_BIN ?? join(REPO_ROOT, "cli/bin/flisk.js");
 
+// Every chaos suite imports this module and passes process.env on. Their many scratch projects must not ask the live
+// premium endpoint with a developer's exported key.
+delete process.env.FLISK_LICENSE_KEY;
+
 /** Run this repository's CLI (not a globally installed flisk) with the runtime running the tests. */
 export function flisk(cwd: string, args: string[]): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [FLISK_BIN, ...args], {

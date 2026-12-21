@@ -29,7 +29,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { getCheckoutId } from "../utils/checkout-id.js";
+import { CHECKOUT_ID_RELATIVE_PATH, getCheckoutId } from "../utils/checkout-id.js";
 import { FliskError } from "../utils/errors.js";
 import { extractTarball } from "../utils/tar.js";
 // The worker keeps its pre-rename name (tdk-extension-dist, see wrangler.toml
@@ -52,6 +52,12 @@ const KNOWN_RESOURCES = [
 // forever - an expired or revoked key shouldn't keep unlocking premium
 // content indefinitely just because it worked once.
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+// A denial is remembered much shorter than a grant: long enough that a run
+// of commands (or a script creating many projects) asks once, short enough
+// that a renewed key works soon after.
+const DENIAL_TTL_MS = 10 * 60 * 1000;
+// Only the most recent projects refused at the limit are kept on file.
+const MAX_DENIED_PROJECTS = 200;
 // Maps each file's path inside premium.tar.gz to where it belongs in the
 // vendored engine output, so the generator pipeline finds it in the same
 // place the free stub (or, for the never-wired items, nothing at all)
@@ -89,8 +95,10 @@ const PRIVATE_FILE_MODE = 0o600;
  * shares and shell history (#979).
  */
 export function premiumCacheDir(key) {
-    const digest = createHash("sha256").update(key).digest("hex").slice(0, 12);
-    return join(homedir(), ".flisk", "cache", `premium-${digest}`);
+    return join(homedir(), ".flisk", "cache", `premium-${keyDigest(key)}`);
+}
+function keyDigest(key) {
+    return createHash("sha256").update(key).digest("hex").slice(0, 12);
 }
 // The pre-#979 directory name, which embedded the (sanitised) key. Only
 // used to find and migrate or remove caches written by older versions.
@@ -243,6 +251,89 @@ function pruneDeniedPremiumCache(key, options = {}) {
         // Best-effort cleanup; the denial itself is already decided.
     }
 }
+function denialScope(reason) {
+    if (/^project limit reached\b/.test(reason))
+        return "limit";
+    if (/^key (deleted|not found|expired|not yet active)\b/.test(reason))
+        return "key";
+    return null;
+}
+// A file of its own beside the premium-<hash> directories, so a denied key
+// still leaves no such directory behind (#979).
+function denialPath(key) {
+    return join(homedir(), ".flisk", "cache", `denied-${keyDigest(key)}.json`);
+}
+function readDenial(key) {
+    try {
+        const denial = JSON.parse(readFileSync(denialPath(key), "utf-8"));
+        const age = Date.now() - denial.checkedAt;
+        const isUsable = age >= 0 &&
+            age < DENIAL_TTL_MS &&
+            denial.endpoint === getEndpoint() &&
+            Array.isArray(denial.projectIds);
+        return isUsable ? denial : null;
+    }
+    catch {
+        return null;
+    }
+}
+function rememberDenial(key, scope, reason, projectId) {
+    const previous = readDenial(key);
+    const earlier = previous?.scope === "limit" ? previous.projectIds : [];
+    const denial = {
+        scope,
+        reason,
+        checkedAt: Date.now(),
+        endpoint: getEndpoint(),
+        projectIds: scope === "limit" ? [...new Set([...earlier, projectId])].slice(-MAX_DENIED_PROJECTS) : [],
+    };
+    try {
+        writePrivateCacheFile(denialPath(key), JSON.stringify(denial));
+    }
+    catch {
+        // Best-effort: a write failure just means we ask again next time.
+    }
+}
+function forgetDenial(key) {
+    try {
+        rmSync(denialPath(key), { force: true });
+    }
+    catch {
+        // Best-effort: it expires on its own.
+    }
+}
+// True when the project's id was created after `time`. The birth time is
+// used because `flisk up` can rewrite the file; where the file system has
+// none it reads as 0, which counts as older, so the worker is asked.
+function isProjectCreatedAfter(projectRoot, time) {
+    try {
+        return statSync(join(projectRoot, CHECKOUT_ID_RELATIVE_PATH)).birthtimeMs > time;
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Returns the remembered denial that already answers this check, or null
+ * when the worker must be asked. At the project limit only a project the
+ * worker refused, or one created since, is known to be denied: an older one
+ * may be registered, and must not lose premium because another was refused.
+ */
+function findRememberedDenial(key, projectRoot, projectId, check) {
+    const denial = readDenial(key);
+    if (!denial)
+        return null;
+    if (denial.scope === "key")
+        return denial;
+    if (denial.scope === "bundle")
+        return check === "bundle" ? denial : null;
+    const isDenied = denial.projectIds.includes(projectId) || isProjectCreatedAfter(projectRoot, denial.checkedAt);
+    return isDenied ? denial : null;
+}
+function describeRememberedDenial(denial) {
+    const minutes = Math.max(1, Math.ceil((denial.checkedAt + DENIAL_TTL_MS - Date.now()) / 60_000));
+    return `${denial.reason}; checking again in ${minutes} min`;
+}
 function isCacheFresh(path) {
     if (!existsSync(path))
         return false;
@@ -261,6 +352,10 @@ async function fetchPremium(key, resource, projectId) {
         return res;
     await res.arrayBuffer().catch(() => undefined);
     return fetch(`${url}&key=${encodeURIComponent(key)}`);
+}
+async function readDenialReason(res) {
+    const body = await res.text().catch(() => "");
+    return body.trim().slice(0, 200);
 }
 function premiumDiagnosticsEnabled() {
     return process.env.FLISK_PREMIUM_DIAGNOSTICS === "1";
@@ -313,6 +408,14 @@ async function fetchPremiumBundle(key, projectId, options = {}) {
             return { bundle, denied: false };
         }
         if (res.status === 401 || res.status === 403) {
+            const reason = await readDenialReason(res);
+            const scope = denialScope(reason);
+            if (scope) {
+                // The other resources would get the same answer: stop here.
+                console.warn(`⚠️  Premium entitlement probes denied: ${resource}=${res.status} (${reason})`);
+                rememberDenial(key, scope, reason, projectId);
+                return { bundle: null, denied: true };
+            }
             // Not granted for this specific resource name - try the next one
             // before concluding the key has nothing to offer.
             attempts.push(`${resource}=${res.status}`);
@@ -324,6 +427,7 @@ async function fetchPremiumBundle(key, projectId, options = {}) {
         return { bundle: null, denied: false };
     }
     console.warn(`⚠️  Premium entitlement probes denied: ${attempts.join(", ")}`);
+    rememberDenial(key, "bundle", "key grants no premium bundle resource", projectId);
     return { bundle: null, denied: true };
 }
 /**
@@ -351,6 +455,11 @@ export async function applyPremiumOverlay(projectRoot, destDir, options = {}) {
         if (diagnostics)
             writeOverlayInfo("🔎 Premium bundle cache: miss; requesting bundle from distribution service", options);
         const projectId = getCheckoutId(projectRoot);
+        const remembered = findRememberedDenial(key, projectRoot, projectId, "bundle");
+        if (remembered) {
+            console.warn(`⚠️  No premium resources unlocked for this key - using free tier only (${describeRememberedDenial(remembered)}).`);
+            return false;
+        }
         const { bundle, denied } = await fetchPremiumBundle(key, projectId, options);
         if (!bundle) {
             // A denied key leaves no cache directory behind (#979). Nothing was
@@ -361,6 +470,7 @@ export async function applyPremiumOverlay(projectRoot, destDir, options = {}) {
             console.warn("⚠️  No premium resources unlocked for this key - using free tier only.");
             return false;
         }
+        forgetDenial(key);
         writePrivateCacheFile(tarballPath, bundle);
     }
     else {
@@ -438,10 +548,12 @@ function liveResourceAccessCachePath(key, resource) {
  * fails, or the worker denies the resource - the caller decides what "not
  * licensed" means. Caches a grant (not the bundle itself, which we never
  * need here) for CACHE_TTL_MS so repeated checks don't re-download the
- * full premium.tar.gz just to read a status code. A denial is not cached
- * and leaves no cache directory behind (#979), so a denied check probes
- * again next time. With cachedOnly, an unavailable fresh result throws
- * instead of contacting the server or writing state.
+ * full premium.tar.gz just to read a status code. A denial of this one
+ * resource is not cached, so it probes again next time; a denial of the
+ * whole key is remembered for DENIAL_TTL_MS (see findRememberedDenial).
+ * Neither leaves a premium cache directory behind (#979). With cachedOnly,
+ * an unavailable fresh result throws instead of contacting the server or
+ * writing state.
  */
 async function hasLiveResourceLicense(projectRoot, resource, options = {}) {
     const key = getLicenseKey();
@@ -485,6 +597,11 @@ async function hasLiveResourceLicense(projectRoot, resource, options = {}) {
         ]);
     }
     const projectId = getCheckoutId(projectRoot);
+    const remembered = findRememberedDenial(key, projectRoot, projectId, "live");
+    if (remembered) {
+        writeOverlayInfo(`🔎 ${resource} entitlement probe: denied (${describeRememberedDenial(remembered)})`, options);
+        return false;
+    }
     let granted = false;
     let denied = false;
     try {
@@ -492,9 +609,15 @@ async function hasLiveResourceLicense(projectRoot, resource, options = {}) {
         granted = res.ok;
         denied = res.status === 401 || res.status === 403;
         writeOverlayInfo(`🔎 ${resource} entitlement probe: HTTP ${res.status} (${granted ? "granted" : "denied"})`, options);
-        // Drain the body (a full premium.tar.gz on success) so we don't leave
-        // it dangling - we only need the status, not the content.
-        if (res.body) {
+        if (denied) {
+            const reason = await readDenialReason(res);
+            const scope = denialScope(reason);
+            if (scope)
+                rememberDenial(key, scope, reason, projectId);
+        }
+        else if (res.body) {
+            // Drain the body (a full premium.tar.gz on success) so we don't leave
+            // it dangling - we only need the status, not the content.
             await res.arrayBuffer().catch(() => undefined);
         }
     }
@@ -503,6 +626,7 @@ async function hasLiveResourceLicense(projectRoot, resource, options = {}) {
         return false;
     }
     if (granted) {
+        forgetDenial(key);
         try {
             writePrivateCacheFile(liveResourceAccessCachePath(key, resource), JSON.stringify({ granted, checked: new Date().toISOString() }));
         }
