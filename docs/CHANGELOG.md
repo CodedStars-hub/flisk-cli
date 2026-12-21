@@ -4,6 +4,10 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+## 1.4.88 (2026-12-21)
+
+- Same code as 1.4.87. The release was started twice from one tested release candidate (`release/1.4.87-rc2`), so it went out under two version numbers.
+
 ## 1.4.87 (2026-12-21)
 
 - `flisk demo` without Docker is now a small stack instead of a single read-only page. It starts three local processes: the menu website, its API, and a `kitchen` worker with no port. Click a dish on the page to order it, and the order goes from the website to the API, where the worker picks it up, cooks it and marks it ready. A "Your stack" panel shows each service with its port or pid, and whether the worker checked in. The menu now lives in `data/menu.json` in the demo folder. The API reads it on every request, so an edit shows on the page within two seconds, and a broken file is reported on the page with the JSON error. A rerun of `flisk demo` rewrites the app files but keeps your `data/menu.json`.
