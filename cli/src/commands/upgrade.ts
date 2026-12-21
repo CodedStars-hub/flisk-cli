@@ -102,14 +102,55 @@ export function classifyRunningInstall(
   return null;
 }
 
+/** Quotes a shell argument for display hints when it contains whitespace or shell characters. */
+function formatShellArg(value: string): string {
+  if (!/[\s"'$`]/.test(value)) return value;
+  return `"${value.replace(/(["$`])/g, "\\$1")}"`;
+}
+
+/**
+ * Derives the npm global prefix (for example `/tmp/flisk-old-npm` or `C:\Users\dev\.npm-global`)
+ * from a detected npm installation path, or `null` when no global prefix layout is present.
+ *
+ * @internal Exported for unit tests only; not part of the package API.
+ */
+export function deriveNpmPrefix(installPath?: string): string | null {
+  if (!installPath) return null;
+  let candidate = installPath;
+  try {
+    candidate = realpathSync(installPath);
+  } catch {
+    // Fall back to the provided path when it does not exist on disk (e.g. unit tests).
+  }
+
+  // Unix global prefix layout: <prefix>/lib/node_modules/<pkg>/...
+  const unixMatch = candidate.match(
+    /^(.*)[/\\]lib[/\\]node_modules[/\\](?:@[^/\\]+[/\\])?[^/\\]+(?:[/\\].*)?$/,
+  );
+  if (unixMatch?.[1]) return unixMatch[1];
+
+  // Flat/Windows global prefix layout: <prefix>/node_modules/<pkg>/... (exclude local .bin shims)
+  const flatMatch = candidate.match(
+    /^(.*)[/\\]node_modules[/\\](?!\.bin(?:[/\\]|$))(?:@[^/\\]+[/\\])?[^/\\]+(?:[/\\].*)?$/,
+  );
+  if (flatMatch?.[1]) return flatMatch[1];
+
+  return null;
+}
+
+function formatNpmInstallCommand(prefix: string | null): string {
+  return prefix
+    ? `npm install -g --prefix ${formatShellArg(prefix)} @flisk-sh/flisk@latest`
+    : "npm install -g @flisk-sh/flisk@latest";
+}
+
 /** @internal Exported for unit tests only; not part of the package API. */
 export function windowsNpmUpgradeMessage(
   platformName: string,
   installInfo: InstallInfo,
 ): string | null {
-  return platformName === "win32" && installInfo.method === "npm"
-    ? "use npm install -g @flisk-sh/flisk@latest"
-    : null;
+  if (platformName !== "win32" || installInfo.method !== "npm") return null;
+  return `use ${formatNpmInstallCommand(deriveNpmPrefix(installInfo.path))}`;
 }
 
 /** The package manager whose global directory a path lives in, or null. Checks `.bun` before `node_modules`. */
@@ -743,10 +784,17 @@ export async function getLatestVersion(options: { quiet?: boolean } = {}): Promi
  * so npm and bun refuse to install @flisk-sh/flisk next to it (EEXIST) and the upgrade dies
  * before it starts. The removal is best effort: the package is often not installed at all.
  */
-function removeLegacyInstallation(manager: "npm" | "bun"): void {
-  const command =
-    manager === "npm" ? `npm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
+function removeLegacyInstallation(manager: "npm" | "bun", npmPrefix?: string | null): void {
   try {
+    if (manager === "npm" && npmPrefix) {
+      execFileSync("npm", ["uninstall", "-g", "--prefix", npmPrefix, LEGACY_PACKAGE], {
+        stdio: ["ignore", "ignore", "ignore"],
+        timeout: 60000,
+      }); // NOSONAR
+      return;
+    }
+    const command =
+      manager === "npm" ? `npm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
     execSync(command, { stdio: ["ignore", "ignore", "ignore"], timeout: 60000 });
   } catch {
     // Not installed under the old name, or the manager is missing. Nothing to remove.
@@ -754,15 +802,26 @@ function removeLegacyInstallation(manager: "npm" | "bun"): void {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeViaNpm(): Promise<boolean> {
-  const spinner = startSpinner("Upgrading via npm...");
+export async function upgradeViaNpm(installPath?: string): Promise<boolean> {
+  const prefix = deriveNpmPrefix(installPath);
+  const spinner = startSpinner(
+    prefix ? `Upgrading via npm (prefix: ${prefix})...` : "Upgrading via npm...",
+  );
 
   try {
-    removeLegacyInstallation("npm");
-    execSync("npm install -g @flisk-sh/flisk@latest", {
-      stdio: ["inherit", "inherit", "pipe"],
-      timeout: 120000,
-    });
+    removeLegacyInstallation("npm", prefix);
+    if (prefix) {
+      // Pass --prefix via execFileSync so custom prefixes with spaces/special characters are safe.
+      execFileSync("npm", ["install", "-g", "--prefix", prefix, "@flisk-sh/flisk@latest"], {
+        stdio: ["inherit", "inherit", "pipe"],
+        timeout: 120000,
+      }); // NOSONAR
+    } else {
+      execSync("npm install -g @flisk-sh/flisk@latest", {
+        stdio: ["inherit", "inherit", "pipe"],
+        timeout: 120000,
+      });
+    }
     spinner.succeed("Upgraded successfully via npm");
     return true;
   } catch (err: unknown) {
@@ -775,7 +834,7 @@ export async function upgradeViaNpm(): Promise<boolean> {
     logVerbose("npm upgrade error", err);
     spinner.fail(`npm upgrade failed: ${getErrorMessage(err)}`);
     console.log(chalk.yellow("\nTo retry manually, install the latest published npm release:"));
-    console.log(chalk.cyan("   npm install -g @flisk-sh/flisk@latest"));
+    console.log(chalk.cyan(`   ${formatNpmInstallCommand(prefix)}`));
 
     const errorCode =
       err && typeof err === "object" && "code" in err
@@ -857,9 +916,11 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
   const completed = new Set<string>();
   for (const install of installations) {
     const key =
-      install.method === "npm" || install.method === "bun"
-        ? install.method
-        : `${install.method}:${install.path}`;
+      install.method === "npm"
+        ? `npm:${deriveNpmPrefix(install.path) ?? "default"}`
+        : install.method === "bun"
+          ? install.method
+          : `${install.method}:${install.path}`;
     if (completed.has(key)) continue;
     completed.add(key);
     if (install.method === "git" && install.path) {
@@ -888,7 +949,7 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
       }
     } else if (install.method === "npm") {
       console.log(chalk.cyan("\nUpdating the npm installation..."));
-      success = (await upgradeViaNpm()) && success;
+      success = (await upgradeViaNpm(install.path)) && success;
     } else if (install.method === "bun") {
       console.log(chalk.cyan("\nUpdating the Bun installation..."));
       success = (await upgradeViaBun()) && success;
@@ -1459,6 +1520,12 @@ export function createUpgradeCommand(): Command {
           if (installInfo.path) {
             console.log(chalk.gray(`   Path: ${installInfo.path}`));
           }
+          if (installInfo.method === "npm") {
+            const npmPrefix = deriveNpmPrefix(installInfo.path);
+            if (npmPrefix) {
+              console.log(chalk.gray(`   Prefix: ${npmPrefix}`));
+            }
+          }
           if (installInfo.method === "git") {
             console.log(
               chalk.gray("   Action: fetch origin, update from origin/HEAD, rebuild, and relink"),
@@ -1502,7 +1569,7 @@ export function createUpgradeCommand(): Command {
 
       switch (installInfo.method) {
         case "npm":
-          success = await upgradeViaNpm();
+          success = await upgradeViaNpm(installInfo.path);
           break;
         case "bun":
           success = await upgradeViaBun();
@@ -1549,52 +1616,12 @@ export function createUpgradeCommand(): Command {
       console.log();
       const verifySpinner = startSpinner("Verifying upgrade...");
 
+      let newVersion: string;
       try {
-        const newVersion = execFileSync(
-          findOnPath(executableName()) ?? executableName(),
-          ["version"],
-          {
-            encoding: "utf-8",
-            windowsHide: isWindows(),
-          },
-        ).trim();
-        verifySpinner.succeed(`Verified: now running ${chalk.green(newVersion)}`);
-
-        console.log();
-        console.log(chalk.green.bold("✨ Upgrade complete!"));
-        console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
-
-        console.log();
-        console.log(chalk.cyan.bold("📍 Installation Details:"));
-        if (installInfo.method === "git" && installInfo.path) {
-          console.log(chalk.gray(`   Location: ${installInfo.path}`));
-          console.log(chalk.gray(`   Method:   git clone + bun link`));
-        } else {
-          console.log(chalk.gray(`   Method:   ${installInfo.method}`));
-        }
-        console.log(
-          chalk.gray(
-            `   Binary:   ${installInfo.path ?? findOnPath(executableName()) ?? "unknown"}`,
-          ),
-        );
-
-        console.log();
-        console.log(chalk.cyan.bold("🚀 Quick Start:"));
-        console.log(chalk.white(`   flisk --help         Show all commands`));
-        console.log(chalk.white(`   flisk networks       View service URLs`));
-        console.log(chalk.white(`   flisk doctor         Check environment`));
-
-        if (newVersion === currentVersion && !options.force) {
-          console.log();
-          console.log(
-            chalk.yellow(
-              "💡 Tip: Version appears unchanged. You may need to restart your terminal.",
-            ),
-          );
-        }
-
-        console.log();
-        console.log(chalk.green("Happy coding! 🎉"));
+        newVersion = execFileSync(findOnPath(executableName()) ?? executableName(), ["version"], {
+          encoding: "utf-8",
+          windowsHide: isWindows(),
+        }).trim();
       } catch (err: unknown) {
         verifySpinner.warn("Could not verify new version");
         console.error(chalk.red(`Verification error: ${getErrorMessage(err)}`));
@@ -1615,7 +1642,51 @@ export function createUpgradeCommand(): Command {
             );
           }
         }
+        return;
       }
+
+      if (newVersion === currentVersion && !options.force) {
+        verifySpinner.warn(
+          `Version is still ${chalk.yellow(newVersion)} (unchanged after upgrade)`,
+        );
+        console.log();
+        console.log(chalk.yellow.bold("⚠️  Upgrade did not change the active Flisk version."));
+        console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
+        console.log();
+        console.log(
+          chalk.yellow(
+            "💡 Tip: Version appears unchanged. You may need to restart your terminal, or another flisk installation earlier on PATH may be shadowing the upgraded one.",
+          ),
+        );
+        process.exit(1);
+      }
+
+      verifySpinner.succeed(`Verified: now running ${chalk.green(newVersion)}`);
+
+      console.log();
+      console.log(chalk.green.bold("✨ Upgrade complete!"));
+      console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
+
+      console.log();
+      console.log(chalk.cyan.bold("📍 Installation Details:"));
+      if (installInfo.method === "git" && installInfo.path) {
+        console.log(chalk.gray(`   Location: ${installInfo.path}`));
+        console.log(chalk.gray(`   Method:   git clone + bun link`));
+      } else {
+        console.log(chalk.gray(`   Method:   ${installInfo.method}`));
+      }
+      console.log(
+        chalk.gray(`   Binary:   ${installInfo.path ?? findOnPath(executableName()) ?? "unknown"}`),
+      );
+
+      console.log();
+      console.log(chalk.cyan.bold("🚀 Quick Start:"));
+      console.log(chalk.white(`   flisk --help         Show all commands`));
+      console.log(chalk.white(`   flisk networks       View service URLs`));
+      console.log(chalk.white(`   flisk doctor         Check environment`));
+
+      console.log();
+      console.log(chalk.green("Happy coding! 🎉"));
     });
 }
 

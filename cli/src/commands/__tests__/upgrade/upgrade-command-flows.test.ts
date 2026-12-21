@@ -186,15 +186,60 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("flisk --help");
     });
 
-    it("shows restart warning when version appears unchanged after upgrade without --force", async () => {
+    it("does not report Upgrade complete and exits 1 when version is unchanged without --force (#1111)", async () => {
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
       m.getPackageVersionMock.mockReturnValue("1.3.0");
       m.execFileSyncMock.mockReturnValue("1.3.0\n");
 
       const res = await runUpgrade(["--yes"]);
+      expect(res.status).toBe(1);
+      expect(res.stdout).not.toContain("Upgrade complete!");
+      expect(res.stdout).toContain("Upgrade did not change the active Flisk version.");
+      expect(res.stdout).toContain("Tip: Version appears unchanged.");
+    });
+
+    it("still reports Upgrade complete when version is unchanged with --force (#1111)", async () => {
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+      m.getPackageVersionMock.mockReturnValue("1.4.0");
+      m.execFileSyncMock.mockReturnValue("1.4.0\n");
+
+      const res = await runUpgrade(["--yes", "--force"]);
       expect(res.status).toBeUndefined();
-      expect(res.stdout).toContain(
-        "Tip: Version appears unchanged. You may need to restart your terminal.",
+      expect(res.stdout).toContain("Upgrade complete!");
+    });
+
+    it("passes --prefix derived from custom npm installation path during flisk upgrade (#1111)", async () => {
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+      const customPrefix = join(getTmp(), "custom-npm");
+      const entryScript = join(
+        customPrefix,
+        "lib",
+        "node_modules",
+        "@flisk-sh",
+        "flisk",
+        "bin",
+        "flisk.js",
       );
+      mkdirSync(dirname(entryScript), { recursive: true });
+      writeFileSync(entryScript, "#!/usr/bin/env node\n");
+      const resolvedPrefix = realpathSync(customPrefix);
+
+      process.argv[1] = entryScript;
+      m.getPackageVersionMock.mockReturnValue("1.3.0");
+      m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
+        if (args?.[0] === "version") return "1.4.0\n";
+        return "";
+      });
+
+      const res = await runUpgrade(["--yes"]);
+      expect(res.status).toBeUndefined();
+      expect(m.execFileSyncMock).toHaveBeenCalledWith(
+        "npm",
+        ["install", "-g", "--prefix", resolvedPrefix, "@flisk-sh/flisk@latest"],
+        expect.objectContaining({ stdio: ["inherit", "inherit", "pipe"] }),
+      );
+      expect(res.stdout).toContain("Upgrade complete!");
+      expect(res.stdout).toContain("Version: 1.3.0 → 1.4.0");
     });
 
     it("handles verification failure with permission error", async () => {
