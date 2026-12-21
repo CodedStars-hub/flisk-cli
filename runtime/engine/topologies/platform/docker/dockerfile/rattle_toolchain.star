@@ -7,6 +7,6 @@
 
 RATTLE_TOOLCHAIN = {
     "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
-    "url": "https://github.com/flisk-sh/flisk-cli/releases/download/rattle-toolchain-3237c1496bb7-20cfa993/rattle-toolchain-3237c1496bb7-linux-x86_64.tar.gz",
+    "url": "https://github.com/flisk-sh/flisk-cli/releases/download/rattle-toolchain-3237c1496bb7-03a8216f/rattle-toolchain-3237c1496bb7-linux-x86_64.tar.gz",
     "sha256": "10f99022b9c89c4234f1dfa66dbd5bfc00ee3df6c27a3f7c4d553d7b15b930c4",
 }

@@ -4,6 +4,6 @@
   "license": "MIT",
   "engines": { "node": ">=22" },
   "dependencies": {
-    "npm": "12.2.1"
+    "npm": "12.2.3"
   }
 }

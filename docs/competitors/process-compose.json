@@ -109,7 +109,7 @@
 					{
 						"text": {
 							"file": "docs/run-without-docker.md",
-							"contains": "After five quick exits in a row Flisk stops restarting it"
+							"contains": "After eight consecutive quick exits (less than 10 seconds each) Flisk stops retrying"
 						}
 					},
 					{

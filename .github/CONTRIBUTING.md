@@ -192,7 +192,7 @@ A pull request is merged only when all of these hold. Maintainers, bots and AI m
 - **DCO:** every commit is [signed off](#sign-your-commits).
 - **Issue linked** (`Fixes #n`, `Related to #n`, `Part of #n`, or a `Trivial: <reason>` line when there is no issue), and no other open PR closes the same issue.
 
-The PR readiness workflow posts one comment with each rule as pass, fail or pending and the commit it looked at, and edits it on later events. It informs and never blocks. After resolving a review thread, refresh it from **Actions → PR readiness → Run workflow**, or run it yourself:
+The PR readiness workflow posts one comment with each rule as pass, fail or pending and the commit it looked at, and edits it on later events. It informs and never blocks. After resolving a review thread, refresh it from **Actions → PR bot → Run workflow**, or run it yourself:
 
 ```bash
 node scripts/pr-readiness.mjs 123
