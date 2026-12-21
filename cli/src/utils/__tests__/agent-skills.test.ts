@@ -263,6 +263,15 @@ describe("agent skills shipped to new projects", () => {
     expect(claudeGuardHookNeedsWiring(root)).toBe(false);
   });
 
+  it("needs no wiring without a settings file and asks for it when the file is not valid JSON (#5425)", () => {
+    root = mkdtempSync(join(tmpdir(), "flisk-agent-skills-"));
+    expect(claudeGuardHookNeedsWiring(root)).toBe(false);
+
+    mkdirSync(join(root, ".claude"), { recursive: true });
+    writeFileSync(join(root, ".claude", "settings.json"), "{ not json");
+    expect(claudeGuardHookNeedsWiring(root)).toBe(true);
+  });
+
   it("reports an old hook that no settings file runs as orphaned (#5425)", () => {
     root = mkdtempSync(join(tmpdir(), "flisk-agent-skills-"));
     mkdirSync(join(root, ".claude", "hooks"), { recursive: true });

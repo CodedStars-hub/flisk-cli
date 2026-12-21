@@ -13,8 +13,8 @@ import {
 } from "../generator/template-engine.js";
 import type { JsonCommandResult, ProjectConfig } from "../types/index.js";
 import {
-  claudeGuardHookNeedsWiring,
   CI_WORKFLOW,
+  claudeGuardHookNeedsWiring,
   installAgentSkills,
   PROJECT_CLAUDE_SETTINGS,
 } from "../utils/agent-skills.js";

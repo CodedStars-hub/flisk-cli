@@ -7,7 +7,7 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { normalizeProjectConfig, validateProjectConfig } from "../generator/project-config.js";
 import { generateMasterConfigs, projectNeedsContainerFiles, readProjectConfig, } from "../generator/template-engine.js";
-import { claudeGuardHookNeedsWiring, CI_WORKFLOW, installAgentSkills, PROJECT_CLAUDE_SETTINGS, } from "../utils/agent-skills.js";
+import { CI_WORKFLOW, claudeGuardHookNeedsWiring, installAgentSkills, PROJECT_CLAUDE_SETTINGS, } from "../utils/agent-skills.js";
 import { writeTextFileAtomic } from "../utils/atomic-write.js";
 import { addYesOption } from "../utils/command-helpers.js";
 import { DEFAULT_STACK_NAME, MASTER_CONFIG_FILES, PROJECT_JSON } from "../utils/constants.js";
