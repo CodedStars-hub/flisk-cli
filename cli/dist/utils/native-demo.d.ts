@@ -3,13 +3,18 @@ import type { CliInvocation } from "./cli-invocation.js";
 import { type StackOutcome } from "./one-command.js";
 /**
  * `flisk demo` without Docker: when Docker or Tilt is not ready (or on native Windows, or with `--no-docker`), the demo writes a
- * small two-service app (a menu API and a website) from the CLI package's templates and starts it as local processes. It needs
- * only Node, no git clone, no Bun and no network, so the first command a new user runs ends in a working page.
+ * three-service app from the CLI package's templates and starts it as local processes: a website, a menu and orders API, and a
+ * kitchen worker with no port that cooks the orders placed on the page. The menu is a file in the demo folder that the user can
+ * edit. It needs only Node, no git clone, no Bun and no network, so the first command a new user runs ends in a working stack.
  */
 /** The demo folder under ~/.flisk, next to the Docker demo's flisk-demo. */
 export declare const NATIVE_DEMO_DIR = "flisk-demo-native";
 /** Forces the demo without Docker even when Docker and Tilt are ready. Not in the help: the demo picks it by itself. */
 export declare const NO_DOCKER_FLAG = "--no-docker";
+/** The menu the user edits. Written only when it is missing, so a rerun keeps their changes. */
+export declare const NATIVE_DEMO_MENU = "data/menu.json";
+/** The services the demo starts, in the order the stage counts them. */
+export declare const NATIVE_DEMO_SERVICES: readonly ["api", "web", "kitchen"];
 export interface DemoPorts {
     api: number;
     web: number;
@@ -43,7 +48,10 @@ export declare function nativeDemoManifests(ports: DemoPorts): Record<string, Re
 export declare function isNativeDemoFolder(dir: string): boolean;
 /** True when `dir` may receive the demo: it is missing, empty, or a demo folder from an earlier run. */
 export declare function canWriteNativeDemo(dir: string): boolean;
-/** Writes the app and its service.json files. A rerun rewrites them, so the ports follow what is free now. */
+/**
+ * Writes the app and its service.json files. A rerun rewrites them, so the ports follow what is free now, but it never
+ * touches data/menu.json once it exists: that file is the user's.
+ */
 export declare function writeNativeDemo(dir: string, ports: DemoPorts, readTemplate?: (name: string) => string): void;
 /** The result URLs of a demo still running in `dir`, or null when the website is unavailable. */
 export declare function runningNativeDemoUrls(dir: string): {

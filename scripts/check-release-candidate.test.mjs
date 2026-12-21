@@ -283,7 +283,7 @@ test("RELEASE_INPUTS is read from .github/release-inputs.txt", async () => {
   assert.deepEqual(RELEASE_INPUTS, parseReleaseInputs(list));
 });
 
-// Drift guard: the labeler step in pr-area-labels.yml marks a PR that touches a release input, so the labeler
+// Drift guard: the labeler step in pr-bot.yml marks a PR that touches a release input, so the labeler
 // config's release-input globs must equal RELEASE_INPUTS, or the label and the publish gate disagree (#3098).
 test("RELEASE_INPUTS matches the release-input globs in .github/labeler.yml", async () => {
   const { readFileSync } = await import("node:fs");

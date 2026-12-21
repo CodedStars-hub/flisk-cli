@@ -214,6 +214,9 @@ describe("native supervisor lifecycle", () => {
       status: "pending",
       reason: "waiting for db",
       exitCode: 1,
+      restartCount: 0,
+      lastExitCode: 1,
+      crashLooping: false,
     });
     // Eight 10ms restarts would have run out long before this: the API is waiting, not crashing.
     await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -288,7 +291,13 @@ describe("native supervisor lifecycle", () => {
     expect(await supervisor.start()).toEqual([]);
     expect(notes).toContain('exited with code 0; not restarting ("restart": "no")');
     expect(native.nativeServiceStates(root, ["once"])).toEqual({
-      once: { status: "ready", reason: "finished" },
+      once: {
+        status: "ready",
+        reason: "finished",
+        restartCount: 0,
+        lastExitCode: 0,
+        crashLooping: false,
+      },
     });
   });
 
