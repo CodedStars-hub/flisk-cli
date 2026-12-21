@@ -434,7 +434,9 @@ export function selectNativeRun(stackName, only, fail, cwd = process.cwd()) {
         isNewProject: !foundRoot,
         all,
         selected: overriddenSelection.selected.filter((service) => !isSdkResource(service)),
-        dependencies: only ? overriddenSelection.dependencies.filter((name) => !sdkNames.has(name)) : [],
+        dependencies: only
+            ? overriddenSelection.dependencies.filter((name) => !sdkNames.has(name))
+            : [],
         overrides,
     };
 }
