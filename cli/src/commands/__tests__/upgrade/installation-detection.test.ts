@@ -11,6 +11,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadUpgrade, m } from "./test-support.js";
 
+// Records every header open so a test can count reads; hides .git markers only when a test asks.
+const fsProbe = vi.hoisted(() => ({ hideGitRoots: false, openedPaths: [] as string[] }));
+vi.doMock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    existsSync: (path: Parameters<typeof actual.existsSync>[0]) =>
+      fsProbe.hideGitRoots && String(path).endsWith(".git") ? false : actual.existsSync(path),
+    openSync: ((...args: Parameters<typeof actual.openSync>) => {
+      fsProbe.openedPaths.push(String(args[0]));
+      return actual.openSync(...args);
+    }) as typeof actual.openSync,
+  };
+});
 vi.doMock("node:child_process", () => m.childProcessMock);
 vi.doMock("../../../utils/which.js", () => m.whichMock);
 vi.doMock("../../../utils/paths.js", (importOriginal) => m.pathsMockFactory(importOriginal));
@@ -507,6 +521,32 @@ describe("detectAllInstallations", () => {
       expect(aliased).toHaveLength(1);
       expect(aliased[0]?.method).toBe("binary");
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a binary's header once when PATH and the running install both reach it", () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-single-read-test-"));
+    const originalArgv1 = process.argv[1];
+    try {
+      const real = join(dir, "flisk-real");
+      writeFileSync(real, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const resolvedReal = realpathSync(real);
+      // The first PATH entry is also the running install's binary, and it is not inside a git checkout.
+      m.findOnPathMock.mockReturnValue(real);
+      m.findAllOnPathMock.mockReturnValueOnce([real]);
+      process.argv[1] = join(dir, "flisk.js");
+      fsProbe.hideGitRoots = true;
+      fsProbe.openedPaths.length = 0;
+
+      const all = upgrade.detectAllInstallations();
+
+      expect(all).toEqual([{ method: "binary", path: resolvedReal }]);
+      expect(fsProbe.openedPaths.filter((opened) => opened === resolvedReal)).toHaveLength(1);
+    } finally {
+      fsProbe.hideGitRoots = false;
+      process.argv[1] = originalArgv1 as string;
       rmSync(dir, { recursive: true, force: true });
     }
   });
