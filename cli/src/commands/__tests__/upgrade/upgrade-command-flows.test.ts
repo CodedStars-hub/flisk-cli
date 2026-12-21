@@ -579,6 +579,38 @@ describe("upgradeCommand action handler", () => {
       });
     });
 
+    it("reports a failed version lookup in the JSON envelope with --dry-run --json --all (#1109)", async () => {
+      const npmBin = join(getTmp(), "node_modules", ".bin", "flisk");
+      const bunBin = join(getTmp(), ".bun", "bin", "flisk");
+      mkdirSync(dirname(npmBin), { recursive: true });
+      mkdirSync(dirname(bunBin), { recursive: true });
+      writeFileSync(npmBin, "#!/bin/sh");
+      writeFileSync(bunBin, "#!/bin/sh");
+      m.findOnPathMock.mockReturnValue(npmBin);
+      m.findAllOnPathMock.mockReturnValue([npmBin, bunBin]);
+      m.getPackageVersionMock.mockReturnValue("1.3.0");
+      m.npmViewMock.mockImplementation(() => {
+        throw Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" });
+      });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+      const res = await runUpgrade(["--dry-run", "--json", "--all"]);
+
+      expect(res.status).toBe(1);
+      expect(res.stderr).toBe("Could not determine latest version\n");
+      expect(JSON.parse(res.stdout)).toEqual({
+        schemaVersion: 1,
+        data: null,
+        errors: [
+          expect.objectContaining({
+            code: "COMMAND_FAILED",
+            message: "Could not determine latest version",
+            suggestions: expect.arrayContaining([expect.stringContaining("npm registry access")]),
+          }),
+        ],
+      });
+    });
+
     function setupGitCheckout(): string {
       const gitDir = join(getTmp(), "json-repo");
       const binDir = join(gitDir, "flisk-cli", "bin");
