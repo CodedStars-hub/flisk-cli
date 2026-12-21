@@ -4,6 +4,8 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+## 1.4.87 (2026-12-21)
+
 - `flisk demo` without Docker is now a small stack instead of a single read-only page. It starts three local processes: the menu website, its API, and a `kitchen` worker with no port. Click a dish on the page to order it, and the order goes from the website to the API, where the worker picks it up, cooks it and marks it ready. A "Your stack" panel shows each service with its port or pid, and whether the worker checked in. The menu now lives in `data/menu.json` in the demo folder. The API reads it on every request, so an edit shows on the page within two seconds, and a broken file is reported on the page with the JSON error. A rerun of `flisk demo` rewrites the app files but keeps your `data/menu.json`.
 - `flisk upgrade` and `flisk upgrade --dry-run` no longer hardcode `origin/main` in the git preflight check. They resolve origin's default branch with `resolveGitDefaultRef()` (origin/HEAD, then origin/main, then origin/master), so a checkout whose default branch is `master` compares against `origin/master` instead of warning that the git remote could not be checked. The up-to-date message and the dry run plan name the resolved ref (#1112).
 - `flisk up` no longer pulls Docker Model Runner models that are already present locally: it lists them once with `docker model list --json` and pulls only the missing ones, up to three at a time with async `docker model pull` calls (the event loop stays free), and all attempts share one 10-minute deadline instead of three stacked ones (#884).
