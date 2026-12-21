@@ -31,6 +31,7 @@ import {
   rewriteSkillLinks,
 } from "../agent-skills.js";
 import { isFliskGeneratedPath } from "../generated-paths.js";
+import { getPackageVersion } from "../paths.js";
 
 const repoRoot = resolve(__dirname, "../../../..");
 const templatesDir = join(repoRoot, "cli", "templates", "agent-skills");
@@ -97,6 +98,11 @@ describe("agent skills shipped to new projects", () => {
     expect(readFileSync(join(root, "CLAUDE.md"), "utf-8")).toBe("@AGENTS.md\n");
     const ci = readFileSync(join(root, ".github", "workflows", "flisk.yml"), "utf-8");
     expect(ci).toContain("config verify --json");
+    // A fresh checkout has no generated files (git-ignored): regenerate first, and pin the CLI version (#1001).
+    expect(ci).not.toContain("__FLISK_VERSION__");
+    expect(ci).toContain(`@flisk-sh/flisk@${getPackageVersion()} config regenerate`);
+    expect(ci.indexOf("config regenerate")).toBeLessThan(ci.indexOf("config verify"));
+    expect(ci).not.toMatch(/@flisk-sh\/flisk config/);
     expect(ci).toContain("PRIVATE KEY");
   });
 
