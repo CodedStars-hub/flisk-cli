@@ -7,7 +7,7 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { normalizeProjectConfig, validateProjectConfig } from "../generator/project-config.js";
 import { generateMasterConfigs, projectNeedsContainerFiles, readProjectConfig, } from "../generator/template-engine.js";
-import { claudeGuardHookNeedsWiring, installAgentSkills, PROJECT_CLAUDE_SETTINGS, } from "../utils/agent-skills.js";
+import { claudeGuardHookNeedsWiring, CI_WORKFLOW, installAgentSkills, PROJECT_CLAUDE_SETTINGS, } from "../utils/agent-skills.js";
 import { writeTextFileAtomic } from "../utils/atomic-write.js";
 import { addYesOption } from "../utils/command-helpers.js";
 import { DEFAULT_STACK_NAME, MASTER_CONFIG_FILES, PROJECT_JSON } from "../utils/constants.js";
@@ -700,6 +700,9 @@ export const projectCommand = addYesOption(new Command("project"))
                 skillFiles = installAgentSkills(projectRoot, { ciWorkflow: !nested });
                 if (skillFiles.length > 0 && !quiet) {
                     showSuccess("Added agent skills: .claude/skills, .agents/skills and AGENTS.md (start with flisk-build)");
+                }
+                if (skillFiles.includes(CI_WORKFLOW) && !quiet) {
+                    showSuccess(`Added ${CI_WORKFLOW}: it runs on every push and pull request (config regenerate, then config verify). Delete it to opt out`);
                 }
                 if (guardNeedsWiring && !quiet) {
                     const hooks = JSON.parse(PROJECT_CLAUDE_SETTINGS).hooks;
