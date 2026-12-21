@@ -4,6 +4,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- `flisk upgrade` and `flisk upgrade --dry-run` no longer hardcode `origin/main` in the git preflight check. They resolve origin's default branch with `resolveGitDefaultRef()` (origin/HEAD, then origin/main, then origin/master), so a checkout whose default branch is `master` compares against `origin/master` instead of warning that the git remote could not be checked. The up-to-date message and the dry run plan name the resolved ref (#1112).
 - `flisk up` no longer pulls Docker Model Runner models that are already present locally: it lists them once with `docker model list --json` and pulls only the missing ones, up to three at a time with async `docker model pull` calls (the event loop stays free), and all attempts share one 10-minute deadline instead of three stacked ones (#884).
 - `flisk wait` is covered by a test that imports every lazy command module, so a command listed in `--help` can no longer lose its lazy-import entry and fail with "No lazy import for command" (#693).
 - The command registry now exposes `flisk ui` help and options without loading Ink, React or Yoga. The dashboard renderer loads after terminal, Tilt and project checks pass (#893).
