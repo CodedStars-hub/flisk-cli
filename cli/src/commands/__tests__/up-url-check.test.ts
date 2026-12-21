@@ -80,6 +80,7 @@ describe("checkStackUrls (#3211)", () => {
     );
     const check = (async (targets, options) => {
       const disabled = await options?.diagnosis?.isDisabled?.("billing");
+      expect(targets[0]?.profiles).toEqual(["admin"]);
       return [
         {
           service: "billing",
@@ -92,7 +93,7 @@ describe("checkStackUrls (#3211)", () => {
 
     const checks = await checkStackUrls(
       10351,
-      [makeResource("billing", "backend", { port: 4001 })],
+      [makeResource("billing", "backend", { port: 4001, profiles: ["admin"] })],
       80,
       new Set(),
       { check },

@@ -91,7 +91,13 @@ describe("url-check split (#4910): the taxonomy is pure and table-tested", () =>
     expect(tiltResourceIsDisabled(uiResourcesJson, "missing")).toBeNull();
 
     const results = await checkPrintedUrls(
-      [{ service: "billing", url: "http://api.demo.localhost/api/billing" }],
+      [
+        {
+          service: "billing",
+          url: "http://api.demo.localhost/api/billing",
+          profiles: ["admin"],
+        },
+      ],
       {
         probe: async () => ({
           status: 404,
@@ -111,6 +117,13 @@ describe("url-check split (#4910): the taxonomy is pure and table-tested", () =>
     expect(results[0]?.cause).toBe("resource-disabled");
     expect(results[0]?.message).toContain("Disabled in Tilt");
     expect(results[0]?.message).not.toContain("Traefik has no route");
+    expect(results[0]?.nextCommand).toBe("flisk down && flisk up --profile admin");
+
+    const withoutProfile = describeUrlFailure(
+      { service: "billing", url: "http://api.demo.localhost/api/billing" },
+      { cause: "resource-disabled" },
+    );
+    expect(withoutProfile.nextCommand).toContain("service.json profiles");
   });
 
   it("findMissingEnvName, healthUrlOf and isLocalGatewayUrl stay pure helpers of classify.ts", () => {
