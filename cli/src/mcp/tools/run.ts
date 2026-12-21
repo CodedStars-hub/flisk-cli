@@ -24,12 +24,12 @@ export interface FliskRun {
 export function killProcessTree(child: ChildProcess): void {
   if (child.pid !== undefined && process.platform === "win32") {
     // Windows has no process groups: taskkill /T walks the child's descendants (docker, tilt) and /F forces them down.
-    try {
-      execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {});
-      return;
-    } catch {
-      // taskkill is unavailable; fall back to signalling the direct child below.
-    }
+    // A missing or failing taskkill reports asynchronously, through the callback, not as a thrown error. On failure,
+    // signal the direct child instead so the caller's close still arrives.
+    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], (error) => {
+      if (error) child.kill("SIGTERM");
+    });
+    return;
   } else if (child.pid !== undefined) {
     try {
       process.kill(-child.pid, "SIGTERM");
