@@ -68,7 +68,13 @@ export declare function collectRequiredModels(resources: readonly DiscoveredReso
  */
 export declare function pullModelWithRetries(model: string, options?: ModelPullOptions): Promise<ModelPullResult>;
 /**
- * Runs preflight pulls for all given models in sequence.
- * Halts on first failure after retries are exhausted and returns the failing model details.
+ * Lists the models Docker Model Runner already holds, using one `docker model list --json`.
+ * Returns an empty set when the command fails or prints something unexpected, so the
+ * caller then pulls every model as before.
+ */
+export declare function listLocalModels(exec?: ModelPullExec): Set<string>;
+/**
+ * Runs preflight pulls for all given models in sequence, skipping models already present
+ * locally. Halts on first failure after retries are exhausted and returns the failing model.
  */
 export declare function runModelPreflight(models: readonly string[], options?: ModelPullOptions): Promise<ModelPreflightResult>;

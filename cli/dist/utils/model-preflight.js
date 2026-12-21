@@ -105,13 +105,53 @@ export async function pullModelWithRetries(model, options = {}) {
     }
     return { ok: false, model, attempts: maxAttempts, error: lastError };
 }
+function normalizeModelName(name) {
+    let n = name.trim().toLowerCase();
+    for (const prefix of ["index.docker.io/", "docker.io/"]) {
+        if (n.startsWith(prefix))
+            n = n.slice(prefix.length);
+    }
+    const lastSlash = n.lastIndexOf("/");
+    return n.indexOf(":", lastSlash + 1) === -1 ? `${n}:latest` : n;
+}
 /**
- * Runs preflight pulls for all given models in sequence.
- * Halts on first failure after retries are exhausted and returns the failing model details.
+ * Lists the models Docker Model Runner already holds, using one `docker model list --json`.
+ * Returns an empty set when the command fails or prints something unexpected, so the
+ * caller then pulls every model as before.
+ */
+export function listLocalModels(exec = defaultExec) {
+    const local = new Set();
+    try {
+        const res = exec("docker", ["model", "list", "--json"]);
+        if (res.status !== 0 || res.error)
+            return local;
+        const parsed = JSON.parse(res.stdout ?? "");
+        if (!Array.isArray(parsed))
+            return local;
+        for (const item of parsed) {
+            const tags = item?.tags;
+            if (!Array.isArray(tags))
+                continue;
+            for (const tag of tags)
+                if (typeof tag === "string")
+                    local.add(normalizeModelName(tag));
+        }
+    }
+    catch {
+        // Unreadable output: fall back to pulling.
+    }
+    return local;
+}
+/**
+ * Runs preflight pulls for all given models in sequence, skipping models already present
+ * locally. Halts on first failure after retries are exhausted and returns the failing model.
  */
 export async function runModelPreflight(models, options = {}) {
     const pulled = [];
+    const local = models.length > 0 ? listLocalModels(options.exec) : new Set();
     for (const model of models) {
+        if (local.has(normalizeModelName(model)))
+            continue;
         const res = await pullModelWithRetries(model, options);
         if (!res.ok) {
             return {

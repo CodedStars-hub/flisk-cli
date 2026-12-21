@@ -312,6 +312,7 @@ describe("runModelPreflight", () => {
   it("pulls all required models in sequence", async () => {
     const pulledModels: string[] = [];
     const exec: ModelPullExec = vi.fn().mockImplementation((_cmd, args) => {
+      if (args[1] === "list") return { status: 1, stderr: "no list" };
       pulledModels.push(args[2] as string);
       return { status: 0, stdout: "ok" };
     });
@@ -332,6 +333,7 @@ describe("runModelPreflight", () => {
 
   it("stops immediately and reports the failing model when retries are exhausted", async () => {
     const exec: ModelPullExec = vi.fn().mockImplementation((_cmd, args) => {
+      if (args[1] === "list") return { status: 1, stderr: "no list" };
       const model = args[2] as string;
       if (model === "ai/smollm2") {
         return { status: 0, stdout: "ok" };
@@ -355,6 +357,35 @@ describe("runModelPreflight", () => {
       error: "writing blob: remove incomplete file: no such file or directory",
     });
     // Third model (ai/qwen3:8B) should not have been called
-    expect(exec).toHaveBeenCalledTimes(4); // 1 for smollm2 + 3 for granite
+    expect(exec).toHaveBeenCalledTimes(5); // 1 list + 1 for smollm2 + 3 for granite
+  });
+});
+
+describe("runModelPreflight with models already present", () => {
+  const listing = JSON.stringify([
+    { id: "a", tags: ["docker.io/ai/smollm2:latest"] },
+    { id: "b", tags: ["ai/qwen3:8B"] },
+  ]);
+
+  it("does not pull a model that docker model list already reports (#884)", async () => {
+    const calls: string[][] = [];
+    const exec: ModelPullExec = (_cmd, args) => {
+      calls.push(args);
+      return args[1] === "list" ? { status: 0, stdout: listing } : { status: 0, stdout: "ok" };
+    };
+    const result = await runModelPreflight(["ai/smollm2", "ai/qwen3:8B", "ai/other"], { exec });
+    expect(result).toEqual({ ok: true, pulled: ["ai/other"] });
+    expect(calls.filter((a) => a[1] === "pull")).toEqual([["model", "pull", "ai/other"]]);
+    expect(calls.filter((a) => a[1] === "list")).toHaveLength(1);
+  });
+
+  it("pulls every model when the list output is not JSON", async () => {
+    const exec: ModelPullExec = vi
+      .fn()
+      .mockImplementation((_cmd, args) =>
+        args[1] === "list" ? { status: 0, stdout: "not json" } : { status: 0, stdout: "ok" },
+      );
+    const result = await runModelPreflight(["ai/smollm2"], { exec });
+    expect(result).toEqual({ ok: true, pulled: ["ai/smollm2"] });
   });
 });
