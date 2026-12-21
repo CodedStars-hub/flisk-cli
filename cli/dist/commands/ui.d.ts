@@ -1,4 +1,3 @@
-import { Command } from "commander";
 import type React from "react";
 import type { LoadingScreenProps } from "../types/index.js";
 import { agentRouteOf } from "./ui/agent-route.js";
@@ -10,4 +9,7 @@ export declare const LoadingScreen: React.FC<LoadingScreenProps>;
 export declare const TUIApp: React.FC<{
     animated?: boolean;
 }>;
-export declare const uiCommand: Command;
+export declare function renderUi(options: {
+    animations: boolean;
+    highContrast: boolean;
+}): void;

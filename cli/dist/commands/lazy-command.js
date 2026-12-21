@@ -23,7 +23,7 @@ export const LAZY_COMMANDS = {
     create: { module: "./create.js", exportName: "createCommand" },
     tool: { module: "./tool.js", exportName: "toolCommand" },
     config: { module: "./config.js", exportName: "configCommand" },
-    ui: { module: "./ui.js", exportName: "uiCommand" },
+    ui: { module: "./ui-command.js", exportName: "uiCommand" },
     os: { module: "./os.js", exportName: "osCommand" },
     version: { module: "./version.js", exportName: "versionCommand" },
     maintainers: { module: "./maintainers.js", exportName: "maintainersCommand" },
@@ -117,7 +117,7 @@ async function importLazyModule(name, path) {
         case "config":
             return await import("./config.js");
         case "ui":
-            return await import("./ui.js");
+            return await import("./ui-command.js");
         case "os":
             return await import("./os.js");
         case "version":
