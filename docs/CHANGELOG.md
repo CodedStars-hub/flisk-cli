@@ -4,6 +4,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+- `flisk upgrade --all --dry-run --json` now reports a failed version lookup in the JSON `errors` list and exits non-zero, matching `flisk upgrade --dry-run --json`. It used to swallow the error, return `latestVersion: null` with `errors: []`, and exit 0, so scripts could not tell the lookup had failed (#1109).
 - `flisk up` no longer pulls Docker Model Runner models that are already present locally: it lists them once with `docker model list --json` and pulls only the missing ones. Concurrent pulls and one overall deadline are still open (part of #884).
 - `flisk wait` is covered by a test that imports every lazy command module, so a command listed in `--help` can no longer lose its lazy-import entry and fail with "No lazy import for command" (#693).
 - The command registry now exposes `flisk ui` help and options without loading Ink, React or Yoga. The dashboard renderer loads after terminal, Tilt and project checks pass (#893).
