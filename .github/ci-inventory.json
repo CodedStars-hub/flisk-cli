@@ -1106,7 +1106,7 @@
 			"job": "measure",
 			"tier": "report",
 			"required": false,
-			"reason": "Scripted 10-part shop benchmark per tool (bench/competitors); informational, weekly and on runtime/up changes",
+			"reason": "Scripted 10-part shop benchmark per tool (docs/bench/competitors); informational, weekly and on runtime/up changes",
 			"owner": "maintainers"
 		},
 		{

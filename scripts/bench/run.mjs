@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Scripted benchmark of the 10-part shop: one folder per tool under bench/competitors/<id>/ holding the shop in that
+// Scripted benchmark of the 10-part shop: one folder per tool under docs/bench/competitors/<id>/ holding the shop in that
 // tool's format and a bench.json contract. No LLM agent is involved, so a run is repeatable and cheap enough for CI.
 //
 //   node scripts/bench/run.mjs                      run every competitor
@@ -8,7 +8,7 @@
 //
 // Per competitor it measures: first start to healthy, an order through the gateway to `shipped`, stop, restart to healthy
 // with the data kept, and the static wiring checks W1-W7 (docs/benchmarks/agent-build-bench-2026-11-10.md).
-// Results: <out>/results.json and <out>/report.md. The contract is described in bench/README.md.
+// Results: <out>/results.json and <out>/report.md. The contract is described in docs/bench/README.md.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -29,7 +29,7 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
-const benchDir = path.join(root, "bench");
+const benchDir = path.join(root, "docs", "bench");
 
 function parseArgs(argv) {
   const o = {
