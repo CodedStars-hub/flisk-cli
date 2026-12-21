@@ -98,8 +98,7 @@ export async function runLazyCommand(spec: CommandSpec, argv: readonly string[])
   await program.parseAsync([...argv], { from: "user" });
 }
 
-async function importLazyModule(name: string, path: string): Promise<CommandModule> {
-  if (name === "wait") return await import("./wait.js");
+export async function importLazyModule(name: string, path: string): Promise<CommandModule> {
   switch (name) {
     case "stacks":
       return await import("./stacks.js");
@@ -111,6 +110,8 @@ async function importLazyModule(name: string, path: string): Promise<CommandModu
       return await import("./up.js");
     case "down":
       return await import("./down.js");
+    case "wait":
+      return await import("./wait.js");
     case "mcp":
       return await import("./mcp.js");
     case "connect":

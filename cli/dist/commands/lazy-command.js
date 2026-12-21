@@ -72,9 +72,7 @@ export async function runLazyCommand(spec, argv) {
     // parses exactly those, with no executable or script path in front.
     await program.parseAsync([...argv], { from: "user" });
 }
-async function importLazyModule(name, path) {
-    if (name === "wait")
-        return await import("./wait.js");
+export async function importLazyModule(name, path) {
     switch (name) {
         case "stacks":
             return await import("./stacks.js");
@@ -86,6 +84,8 @@ async function importLazyModule(name, path) {
             return await import("./up.js");
         case "down":
             return await import("./down.js");
+        case "wait":
+            return await import("./wait.js");
         case "mcp":
             return await import("./mcp.js");
         case "connect":
