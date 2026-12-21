@@ -1020,9 +1020,7 @@ async function runUpgradeJson(options) {
         latestNpmVersion = resolved.latestNpmVersion;
     }
     catch (err) {
-        if (!options.all)
-            writeMachineError(err);
-        logVerbose("Version check failed during --all --dry-run --json", err);
+        writeMachineError(err);
     }
     console.log(JSON.stringify(createMachineEnvelope({
         dryRun: true,
