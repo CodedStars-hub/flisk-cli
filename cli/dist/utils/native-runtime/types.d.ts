@@ -10,6 +10,14 @@ export interface RunningService {
     child?: ChildProcess;
     startedAt: number;
     quickCrashes: number;
+    /** Automatic retries caused by an exit or failing health check, since this supervisor started. */
+    restartCount: number;
+    /** Epoch ms of the automatic retries still in the crash-loop detection window. */
+    restartTimestamps: number[];
+    lastRestartAt?: number;
+    crashLooping: boolean;
+    /** Clears the crash-loop flag only after the same process stays ready for the stability window. */
+    stabilityTimer?: NodeJS.Timeout;
     /** Passed its readiness check since it last started; recorded so `flisk status` can tell ready from starting. */
     isReady: boolean;
     gaveUp: boolean;

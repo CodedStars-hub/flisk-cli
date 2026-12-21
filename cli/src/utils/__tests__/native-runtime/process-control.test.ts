@@ -64,6 +64,9 @@ describe("native runtime process control and states", () => {
       expect(native.nativeServiceStates(root, ["setup"]).setup).toEqual({
         status: "ready",
         reason: "finished",
+        restartCount: 0,
+        lastExitCode: 0,
+        crashLooping: false,
       });
     });
   });
