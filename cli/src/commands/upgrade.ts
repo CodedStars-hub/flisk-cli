@@ -1225,8 +1225,7 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
     latestBinaryVersion = resolved.latestBinaryVersion;
     latestNpmVersion = resolved.latestNpmVersion;
   } catch (err: unknown) {
-    if (!options.all) writeMachineError(err);
-    logVerbose("Version check failed during --all --dry-run --json", err);
+    writeMachineError(err);
   }
 
   console.log(
