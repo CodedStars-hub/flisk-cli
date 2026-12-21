@@ -97,7 +97,34 @@ describe("agent skills shipped to new projects", () => {
     expect(readFileSync(join(root, "CLAUDE.md"), "utf-8")).toBe("@AGENTS.md\n");
     const ci = readFileSync(join(root, ".github", "workflows", "flisk.yml"), "utf-8");
     expect(ci).toContain("config verify --json");
+    expect(ci).toContain("if [ ! -d .flisk/.flisk-out ]; then");
+    expect(ci).toContain("config regenerate");
+    expect(ci).toMatch(/@flisk-sh\/flisk@\d+\.\d+\.\d+/);
     expect(ci).toContain("PRIVATE KEY");
+  });
+
+  it("pins pinnedFliskVersion into .github/workflows/flisk.yml and updates unpinned workflows on upgrade (#1001)", async () => {
+    const { updateCiWorkflowFliskVersion } = await import("../agent-skills.js");
+    root = mkdtempSync(join(tmpdir(), "flisk-agent-skills-pin-"));
+    mkdirSync(join(root, ".flisk"), { recursive: true });
+    writeFileSync(
+      join(root, ".flisk", "project.json"),
+      JSON.stringify({ project: { name: "pin-test" }, pinnedFliskVersion: "1.4.50" }),
+    );
+    installAgentSkills(root);
+    const ciPath = join(root, ".github", "workflows", "flisk.yml");
+    expect(readFileSync(ciPath, "utf-8")).toContain("@flisk-sh/flisk@1.4.50");
+    // Respects pinnedFliskVersion when present.
+    expect(updateCiWorkflowFliskVersion(root, "1.4.99")).toBe(false);
+    expect(readFileSync(ciPath, "utf-8")).toContain("@flisk-sh/flisk@1.4.50");
+
+    // Updates when no pinnedFliskVersion is set.
+    writeFileSync(
+      join(root, ".flisk", "project.json"),
+      JSON.stringify({ project: { name: "pin-test" } }),
+    );
+    expect(updateCiWorkflowFliskVersion(root, "1.4.99")).toBe(true);
+    expect(readFileSync(ciPath, "utf-8")).toContain("@flisk-sh/flisk@1.4.99");
   });
 
   it("keeps one copy of the skills: .claude/skills links to .agents/skills (#5386)", () => {

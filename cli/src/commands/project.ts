@@ -13,6 +13,7 @@ import {
 } from "../generator/template-engine.js";
 import type { JsonCommandResult, ProjectConfig } from "../types/index.js";
 import {
+  CI_WORKFLOW,
   claudeGuardHookNeedsWiring,
   installAgentSkills,
   PROJECT_CLAUDE_SETTINGS,
@@ -835,6 +836,9 @@ export const projectCommand = addYesOption(new Command("project"))
             showSuccess(
               "Added agent skills: .claude/skills, .agents/skills and AGENTS.md (start with flisk-build)",
             );
+            if (skillFiles.includes(CI_WORKFLOW)) {
+              showSuccess(`Added CI workflow: ${CI_WORKFLOW}`);
+            }
           }
           if (guardNeedsWiring && !quiet) {
             const hooks = (JSON.parse(PROJECT_CLAUDE_SETTINGS) as { hooks: unknown }).hooks;

@@ -15,8 +15,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The generated files must match service.json.
+      # On a fresh checkout .flisk/.flisk-out is gitignored, so generate it first when absent;
+      # if generated files are committed, skip regenerate so drift still fails verify.
       - name: Check the generated Flisk files
-        run: npx -y @flisk-sh/flisk config verify --json
+        run: |
+          if [ ! -d .flisk/.flisk-out ]; then
+            npx -y @flisk-sh/flisk@{{FLISK_VERSION}} config regenerate
+          fi
+          npx -y @flisk-sh/flisk@{{FLISK_VERSION}} config verify --json
 
       # Generated env files hold values; a tracked one is almost always a mistake.
       - name: No env files or private keys in git

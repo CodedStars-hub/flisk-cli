@@ -24,6 +24,7 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
 import chalk from "chalk";
 import { Command } from "commander";
+import { CI_WORKFLOW, updateCiWorkflowFliskVersion } from "../utils/agent-skills.js";
 import { LEGACY_PACKAGE } from "../utils/cli-command.js";
 import { addYesOption, handleDryRun } from "../utils/command-helpers.js";
 import { PACKAGE_JSON } from "../utils/constants.js";
@@ -32,7 +33,7 @@ import { showCancelled } from "../utils/formatting.js";
 import { fliskInstallCommand } from "../utils/install-commands.js";
 import { fetchRegistryVersion, isOlderVersion } from "../utils/latest-version.js";
 import { createMachineEnvelope, writeMachineError } from "../utils/machine-output.js";
-import { getPackageVersion } from "../utils/paths.js";
+import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
 import { binaryAssetName, executableName, isWindows } from "../utils/platform.js";
 import { promptConfirm } from "../utils/prompt.js";
 import { startSpinner } from "../utils/spinner.js";
@@ -1559,6 +1560,10 @@ export function createUpgradeCommand(): Command {
           },
         ).trim();
         verifySpinner.succeed(`Verified: now running ${chalk.green(newVersion)}`);
+        const projectRoot = findProjectRoot();
+        if (projectRoot && updateCiWorkflowFliskVersion(projectRoot, newVersion)) {
+          console.log(chalk.gray(`   Updated ${CI_WORKFLOW} to @flisk-sh/flisk@${newVersion}`));
+        }
 
         console.log();
         console.log(chalk.green.bold("✨ Upgrade complete!"));

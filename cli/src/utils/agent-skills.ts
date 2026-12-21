@@ -12,6 +12,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { loadTemplate } from "../generator/template-engine.js";
+import { PROJECT_JSON } from "./constants.js";
+import { getPackageVersion } from "./paths.js";
 
 // The agent skills `flisk project` writes into a new project, so a coding agent opened there knows how to build and run
 // the app with Flisk. Copies of .claude/skills/<name>/SKILL.md, shipped in cli/templates/agent-skills (a test keeps
@@ -60,6 +62,53 @@ This project runs on [Flisk](https://github.com/flisk-sh/flisk-cli). To build or
 export const PROJECT_CLAUDE_MD = "@AGENTS.md\n";
 
 export const CI_WORKFLOW = ".github/workflows/flisk.yml";
+
+const SEMVER_EXACT_PATTERN = /^\d+\.\d+\.\d+$/;
+const WORKFLOW_PIN_PATTERN = /@flisk-sh\/flisk@\d+\.\d+\.\d+/g;
+
+/** Version pinned into `.github/workflows/flisk.yml`: `pinnedFliskVersion` if set, else the running CLI version. */
+export function resolveWorkflowFliskVersion(projectRoot: string): string {
+  try {
+    const raw = readFileSync(path.join(projectRoot, ".flisk", PROJECT_JSON), "utf-8");
+    const parsed = JSON.parse(raw) as { pinnedFliskVersion?: unknown };
+    if (
+      typeof parsed.pinnedFliskVersion === "string" &&
+      SEMVER_EXACT_PATTERN.test(parsed.pinnedFliskVersion)
+    ) {
+      return parsed.pinnedFliskVersion;
+    }
+  } catch {
+    // Missing or unreadable project.json falls back to the running CLI version.
+  }
+  return getPackageVersion();
+}
+
+export function renderCiWorkflow(version: string): string {
+  return loadTemplate("agent-workflows/flisk.yml").replaceAll("{{FLISK_VERSION}}", version);
+}
+
+/**
+ * Updates the pinned `@flisk-sh/flisk@<version>` in `.github/workflows/flisk.yml` when `flisk upgrade` runs inside a
+ * project (unless `pinnedFliskVersion` in `.flisk/project.json` holds an explicit pin). Returns true if updated.
+ */
+export function updateCiWorkflowFliskVersion(projectRoot: string, newVersion: string): boolean {
+  if (!SEMVER_EXACT_PATTERN.test(newVersion)) return false;
+  const workflowPath = path.join(projectRoot, CI_WORKFLOW);
+  if (!existsSync(workflowPath)) return false;
+  if (resolveWorkflowFliskVersion(projectRoot) !== getPackageVersion()) {
+    // `pinnedFliskVersion` is set in `.flisk/project.json`; keep the workflow aligned with the project pin.
+    return false;
+  }
+  try {
+    const current = readFileSync(workflowPath, "utf-8");
+    const updated = current.replace(WORKFLOW_PIN_PATTERN, `@flisk-sh/flisk@${newVersion}`);
+    if (updated === current) return false;
+    writeFileSync(workflowPath, updated, "utf-8");
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // A Claude Code hook that blocks Edit and Write on the files Flisk generates (other agents only have AGENTS.md).
 export const GENERATED_GUARD_HOOK = ".claude/hooks/flisk-generated-guard.mjs";
@@ -232,7 +281,7 @@ export function installAgentSkills(
   }
   extras.push(
     [CLAUDE_SETTINGS, PROJECT_CLAUDE_SETTINGS],
-    [CI_WORKFLOW, loadTemplate("agent-workflows/flisk.yml")],
+    [CI_WORKFLOW, renderCiWorkflow(resolveWorkflowFliskVersion(projectRoot))],
     ["CLAUDE.md", PROJECT_CLAUDE_MD],
   );
   for (const [rel, contents] of extras) {
