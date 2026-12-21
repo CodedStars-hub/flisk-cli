@@ -309,7 +309,7 @@ jobs:
           package-manager-cache: false
 
       - name: Update npm for trusted publishing
-        run: node scripts/install-global.mjs npm@12.2.1 # zizmor: ignore[adhoc-packages] npm CLI is pinned for trusted publishing
+        run: node scripts/install-global.mjs npm@12.2.3 # zizmor: ignore[adhoc-packages] npm CLI is pinned for trusted publishing
 
       - name: Restore selected release version
         if: needs.build.outputs.bumped == 'true'
