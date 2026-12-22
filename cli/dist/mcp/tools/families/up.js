@@ -183,6 +183,8 @@ export async function startUp(args, deps = defaultUpDeps, signal) {
             // The start is still on its own process group: stop it with what it started, rather than leave it running.
             if (exited === undefined)
                 killProcessTree(child);
+            // Nothing is reported for a cancelled start, so its log is removed like the other failure paths do.
+            removeLog(logFile);
             return cancelled();
         }
         if (spawnError) {
