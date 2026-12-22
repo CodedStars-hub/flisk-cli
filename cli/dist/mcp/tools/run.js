@@ -22,6 +22,7 @@ export function killProcessTree(child) {
     else if (child.pid !== undefined) {
         try {
             process.kill(-child.pid, "SIGTERM");
+            escalateIfSurvives(child);
             return;
         }
         catch {
@@ -29,6 +30,30 @@ export function killProcessTree(child) {
         }
     }
     child.kill("SIGTERM");
+    escalateIfSurvives(child);
+}
+/** How long a SIGTERMed child gets to exit before its group is killed outright. */
+export const KILL_GRACE_MS = 5000;
+/**
+ * A child that ignores SIGTERM would keep the call waiting for its close forever. After the grace period, the group
+ * (or the direct child) still running gets SIGKILL. The timer is unref'd so it never keeps the process alive by itself.
+ */
+function escalateIfSurvives(child) {
+    const timer = setTimeout(() => {
+        if (child.exitCode !== null || child.signalCode !== null)
+            return;
+        if (child.pid !== undefined && process.platform !== "win32") {
+            try {
+                process.kill(-child.pid, "SIGKILL");
+                return;
+            }
+            catch {
+                // The group is gone; fall through to the direct child.
+            }
+        }
+        child.kill("SIGKILL");
+    }, KILL_GRACE_MS);
+    timer.unref();
 }
 /** Runs this same CLI (`flisk <args>`) so every tool behaves exactly like its command. */
 export const runFliskCli = (args, options = {}) => new Promise((resolve, reject) => {

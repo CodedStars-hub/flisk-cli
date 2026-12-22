@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { killProcessTree } from "../../tools/run.js";
+import { KILL_GRACE_MS, killProcessTree } from "../../tools/run.js";
 
 const alive = (pid: number): boolean => {
   try {
@@ -43,7 +43,9 @@ describe("killProcessTree", () => {
       const childPid = child.pid;
       expect(childPid).toBeDefined();
 
-      const started = await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0);
+      const started = await waitFor(
+        () => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0,
+      );
       expect(started).toBe(true);
       const grandchildPid = Number(readFileSync(pidFile, "utf8"));
       expect(alive(grandchildPid)).toBe(true);
@@ -59,4 +61,29 @@ describe("killProcessTree", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "escalates to SIGKILL when a child ignores SIGTERM",
+    async () => {
+      // The child traps SIGTERM and keeps running, as a flisk run with a stuck docker step can.
+      const child = spawn(
+        process.execPath,
+        ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'],
+        { stdio: "ignore", detached: true },
+      );
+      const exited = new Promise<NodeJS.Signals | null>((resolve) =>
+        child.once("exit", (_code, signal) => resolve(signal)),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      killProcessTree(child);
+      const started = Date.now();
+      const signal = await exited;
+
+      expect(signal).toBe("SIGKILL");
+      expect(Date.now() - started).toBeGreaterThanOrEqual(KILL_GRACE_MS - 500);
+      expect(alive(child.pid as number)).toBe(false);
+    },
+    KILL_GRACE_MS + 15000,
+  );
 });
