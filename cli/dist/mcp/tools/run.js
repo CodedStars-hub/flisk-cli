@@ -7,15 +7,21 @@ import { projectPath } from "./shared.js";
 /**
  * Stops a child and everything it started (flisk starts docker and tilt). On POSIX the child leads its own process group
  * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
+ * `onCleanupFailure` is called when the tree may still be running (Windows taskkill failed); the direct child is still
+ * signalled in that case, so the caller's close still arrives.
  */
-export function killProcessTree(child) {
+export function killProcessTree(child, onCleanupFailure) {
     if (child.pid !== undefined && process.platform === "win32") {
         // Windows has no process groups: taskkill /T walks the child's descendants (docker, tilt) and /F forces them down.
-        // A missing or failing taskkill reports asynchronously, through the callback, not as a thrown error. On failure,
-        // signal the direct child instead so the caller's close still arrives.
-        execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], (error) => {
-            if (error)
-                child.kill("SIGTERM");
+        // A missing or failing taskkill reports asynchronously, through the callback, not as a thrown error.
+        const pid = child.pid;
+        execFile("taskkill", ["/pid", String(pid), "/T", "/F"], (error) => {
+            // A child that already exited makes taskkill report "not found": nothing is left running, so that is no failure.
+            if (!error || child.exitCode != null || child.signalCode != null)
+                return;
+            const signalled = child.kill("SIGTERM");
+            onCleanupFailure?.(new Error(`taskkill could not stop process ${pid} and its children (${error.message})` +
+                (signalled ? "" : "; the process could not be signalled either")));
         });
         return;
     }
@@ -36,12 +42,11 @@ export function killProcessTree(child) {
 export const KILL_GRACE_MS = 5000;
 /**
  * A child that ignores SIGTERM would keep the call waiting for its close forever. After the grace period, the group
- * (or the direct child) still running gets SIGKILL. The timer is unref'd so it never keeps the process alive by itself.
+ * gets SIGKILL even when the direct child has already exited: a grandchild that ignores SIGTERM can still hold the
+ * call's stdio pipes, and then the close never arrives. The timer is unref'd so it never keeps the process alive by itself.
  */
 function escalateIfSurvives(child) {
     const timer = setTimeout(() => {
-        if (child.exitCode !== null || child.signalCode !== null)
-            return;
         if (child.pid !== undefined && process.platform !== "win32") {
             try {
                 process.kill(-child.pid, "SIGKILL");
@@ -51,7 +56,8 @@ function escalateIfSurvives(child) {
                 // The group is gone; fall through to the direct child.
             }
         }
-        child.kill("SIGKILL");
+        if (child.exitCode === null && child.signalCode === null)
+            child.kill("SIGKILL");
     }, KILL_GRACE_MS);
     timer.unref();
 }
@@ -72,9 +78,17 @@ export const runFliskCli = (args, options = {}) => new Promise((resolve, reject)
     child.stderr?.on("data", (chunk) => {
         stderr += chunk.toString();
     });
-    const timer = setTimeout(() => killProcessTree(child), options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS);
+    // A cleanup failure means the tree may still be running, so the call fails now rather than waiting for a close
+    // that may never come. A cancelled call has no reply, so its rejection is dropped by the server.
+    const cleanupFailed = (error) => {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
+        reject(error);
+    };
+    const stop = () => killProcessTree(child, cleanupFailed);
+    const timer = setTimeout(stop, options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS);
     // A cancelled or abandoned call kills its child so no flisk, docker or tilt process outlives the request.
-    const abort = () => killProcessTree(child);
+    const abort = stop;
     if (options.signal?.aborted)
         abort();
     options.signal?.addEventListener("abort", abort, { once: true });

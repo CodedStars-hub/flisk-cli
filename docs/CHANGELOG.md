@@ -5,6 +5,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 ## Unreleased
 
 - A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
+- `flisk mcp` aborts in-flight tool calls when the client sends `notifications/cancelled` or closes stdin, and kills their `flisk` child processes, so the server exits promptly instead of running the call to completion or its timeout (#890).
 
 ## 1.4.88 (2026-12-21)
 
@@ -73,7 +74,6 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 - `flisk create` installs local-runtime services at the same time instead of one after another, and prints a status line as each install starts and finishes, plus one every 10 s while installs are still running. JavaScript services share one root workspace, so their installs still run one after another. On Windows, `npm` now resolves to `npm.cmd` and a native program under a path with spaces starts directly. A failed install still names the service that failed (#885).
 - `flisk up` now falls back to its 15-minute readiness timeout when `FLISK_UP_READY_TIMEOUT_MS` is not a positive number of milliseconds. A value such as `15m` used to make the wait never end, and an empty value or `0` timed out on the first poll (#810).
 - `flisk networks` reads the running containers with one `docker ps` per run instead of one per service, and probes at most 8 URLs at once (#871).
-- `flisk mcp` aborts in-flight tool calls when the client sends `notifications/cancelled` or closes stdin, and kills their `flisk` child processes, so the server exits promptly instead of running the call to completion or its timeout (#890).
 
 ## 1.4.85 (2026-12-12)
 
