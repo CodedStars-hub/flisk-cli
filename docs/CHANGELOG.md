@@ -73,7 +73,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 - `flisk create` installs local-runtime services at the same time instead of one after another, and prints a status line as each install starts and finishes, plus one every 10 s while installs are still running. JavaScript services share one root workspace, so their installs still run one after another. On Windows, `npm` now resolves to `npm.cmd` and a native program under a path with spaces starts directly. A failed install still names the service that failed (#885).
 - `flisk up` now falls back to its 15-minute readiness timeout when `FLISK_UP_READY_TIMEOUT_MS` is not a positive number of milliseconds. A value such as `15m` used to make the wait never end, and an empty value or `0` timed out on the first poll (#810).
 - `flisk networks` reads the running containers with one `docker ps` per run instead of one per service, and probes at most 8 URLs at once (#871).
-- `findOnPath` caches the path of each program it finds, so repeated lookups of `docker`, `tilt` or `bun` in one run stop re-scanning every PATH directory (#865). Each cached hit is re-checked with one file check, so a program removed during the run is looked up again. A miss is still scanned on each call, so a tool installed during `doctor --fix` is found.
+- `findOnPath` caches the path of each program it finds, so repeated lookups of `docker`, `tilt` or `bun` in one run stop re-scanning every PATH directory (#865). Each cached hit is re-checked with one file check, so a program removed during the run is looked up again. A miss is still scanned on each call, and `doctor --fix` clears the cache after its repairs, so a tool it installs is found even in an earlier PATH directory.
 
 ## 1.4.85 (2026-12-12)
 

@@ -11,8 +11,17 @@ import { isWindows, pathLookups } from "./platform.js";
  * a program uninstalled during the process is rescanned rather than returned as a stale path. Misses are
  * not cached: `doctor --fix` installs a tool and then checks for it in the same process, so a cached miss
  * would hide the install.
+ *
+ * A hit is not re-checked against earlier PATH directories, so a program installed into an earlier directory
+ * after a hit is not seen until `clearFindOnPathCache` runs. Checking those directories on every hit would
+ * stat them all again, which is what the cache exists to avoid.
  */
 const findOnPathCache = new Map<string, string>();
+
+/** Forgets every cached hit, so the next lookup scans PATH again. Call it after installing programs. */
+export function clearFindOnPathCache(): void {
+  findOnPathCache.clear();
+}
 
 export function findOnPath(
   command: string,
