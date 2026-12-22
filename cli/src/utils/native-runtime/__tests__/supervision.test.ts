@@ -108,6 +108,8 @@ describe("signalGroup", () => {
     const killTree = vi.fn();
     signalGroup(1234, "SIGTERM", "win32", killTree);
     expect(killTree).toHaveBeenCalledWith(1234);
+    // Windows has no process groups to signal, so the real-child half below only runs on POSIX.
+    if (process.platform === "win32") return;
 
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], {
       detached: true,
@@ -134,6 +136,8 @@ describe("terminateSupervisorProcess", () => {
     const killTree = vi.fn();
     await terminateSupervisorProcess(1234, 50, "win32", killTree);
     expect(killTree).toHaveBeenCalledWith(1234);
+    // The real-child half signals a POSIX pid and expects a signal exit, which Windows does not report.
+    if (process.platform === "win32") return;
 
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"]);
     try {
