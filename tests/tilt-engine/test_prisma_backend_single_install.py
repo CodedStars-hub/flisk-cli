@@ -64,8 +64,23 @@ def test_prisma_backend_has_no_migration_stage(tmp_path):
 @TILT_REQUIRED
 def test_prisma_backend_runs_one_prisma_pin_and_one_generate(tmp_path):
     dockerfile = generate(tmp_path, "backend", "orders-api")
-    assert len(run_lines(dockerfile, "bun add")) == 1  # the pinned prisma CLI
-    assert len(run_lines(dockerfile, "prisma generate")) == 1
+    generates = run_lines(dockerfile, "prisma generate")
+    assert len(generates) == 1
+    # The pinned prisma CLI. The generate step's own add only runs when the service does not declare prisma.
+    assert len([line for line in run_lines(dockerfile, "bun add") if line not in generates]) == 1
+
+
+@TILT_REQUIRED
+def test_prisma_generate_uses_the_installed_cli_and_never_an_unpinned_download(tmp_path):
+    """`bunx prisma` fetches prisma@latest when the CLI is missing (SonarCloud docker:S8543)."""
+    dockerfile = generate(tmp_path, "backend", "orders-api")
+    assert not run_lines(dockerfile, "bunx"), run_lines(dockerfile, "bunx")
+    (line,) = run_lines(dockerfile, "prisma generate")
+    assert line.endswith("bun run prisma generate"), line
+    # A service that declares only @prisma/client gets the CLI at that client's exact version, and only when none is installed.
+    assert "if [ ! -e node_modules/.bin/prisma ]; then" in line
+    assert "node_modules/@prisma/client/package.json" in line
+    assert 'bun add --no-save --exact prisma@"$PRISMA_VERSION"' in line
 
 
 @TILT_REQUIRED
