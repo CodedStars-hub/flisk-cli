@@ -361,7 +361,7 @@ describe("detectInstallation and detectInstallationForPath", () => {
 
   it("detects git install when path is in a flisk-cli checkout with .git", () => {
     const gitRoot = join(tempDir, "flisk-cli-repo");
-    const binDir = join(gitRoot, "flisk-cli", "bin");
+    const binDir = join(gitRoot, "cli", "bin");
     mkdirSync(join(gitRoot, ".git"), { recursive: true });
     mkdirSync(binDir, { recursive: true });
     const fakeBin = join(binDir, "flisk");
@@ -370,6 +370,49 @@ describe("detectInstallation and detectInstallationForPath", () => {
     const info = upgrade.detectInstallationForPath(fakeBin);
     expect(info.method).toBe("git");
     expect(info.path).toBe(realpathSync(gitRoot));
+  });
+
+  it("detects a bun-linked checkout as git when the clone folder is not named flisk-cli (#1113)", () => {
+    // The bug only shows when the full path lacks "flisk-cli". Fail loudly under such a TMPDIR
+    // instead of passing vacuously.
+    expect(realpathSync(tempDir)).not.toContain("flisk-cli");
+    const root = join(tempDir, "my-flisk-repo");
+    const script = join(root, "cli", "bin", "flisk.js");
+    mkdirSync(dirname(script), { recursive: true });
+    mkdirSync(join(root, ".git"));
+    writeFileSync(script, "#!/usr/bin/env node");
+    const link = join(tempDir, ".bun", "bin", "flisk");
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(script, link);
+
+    expect(upgrade.detectInstallationForPath(link)).toEqual({
+      method: "git",
+      path: realpathSync(root),
+    });
+  });
+
+  it("detects a checkout under .bun or node_modules as git, not as a package install (#1113)", () => {
+    const parents = [join(".bun", "src"), join("node_modules", "work")];
+    parents.forEach((parent, i) => {
+      const root = join(tempDir, parent, "my-flisk-repo");
+      const script = join(root, "cli", "bin", "flisk.js");
+      mkdirSync(dirname(script), { recursive: true });
+      mkdirSync(join(root, ".git"));
+      writeFileSync(script, "#!/usr/bin/env node");
+      const link = join(tempDir, "usr-local-bin", String(i), "flisk");
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(script, link);
+
+      expect(upgrade.detectInstallationForPath(link)).toEqual({
+        method: "git",
+        path: realpathSync(root),
+      });
+      // Running the checkout with node: the script path decides, so it must be git too.
+      expect(upgrade.classifyRunningInstall("/usr/bin/node", realpathSync(script), "linux")).toEqual({
+        method: "git",
+        path: realpathSync(root),
+      });
+    });
   });
 
   it("detects bun installation when path contains .bun", () => {
