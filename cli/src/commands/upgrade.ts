@@ -46,7 +46,7 @@ import { findAllOnPath, findOnPath } from "../utils/which.js";
 
 /** @internal Exported for unit tests only; not part of the package API. */
 export interface InstallInfo {
-  method: "npm" | "bun" | "git" | "binary" | "homebrew" | "scoop" | "unknown";
+  method: "npm" | "bun" | "npx" | "git" | "binary" | "homebrew" | "scoop" | "unknown";
   path?: string;
   version?: string;
 }
@@ -66,6 +66,9 @@ export function managedUpgradeMessage(installInfo: InstallInfo): string | null {
   }
   if (installInfo.method === "scoop") {
     return "Flisk was installed with Scoop. Upgrade it with: scoop update flisk";
+  }
+  if (installInfo.method === "npx") {
+    return "Flisk is running from an ephemeral npx cache, not a global installation. Run the latest version with: npx @flisk-sh/flisk@latest (or install globally with: npm install -g @flisk-sh/flisk@latest)";
   }
   return null;
 }
@@ -112,8 +115,10 @@ export function windowsNpmUpgradeMessage(
     : null;
 }
 
-/** The package manager whose global directory a path lives in, or null. Checks `.bun` before `node_modules`. */
-function packageManagerForPath(path: string): "npm" | "bun" | null {
+/** The package manager whose global directory a path lives in, or null. Checks the npx cache and `.bun` before `node_modules`. */
+function packageManagerForPath(path: string): "npm" | "bun" | "npx" | null {
+  // An npx run lives under ~/.npm/_npx/.../node_modules, but it is ephemeral, not a global npm install (#1115).
+  if (/(^|[\\/])_npx[\\/]/i.test(path)) return "npx";
   if (path.includes(".bun")) return "bun";
   if (path.includes("node_modules") || path.includes(".npm")) return "npm";
   return null;
@@ -892,7 +897,11 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
     } else if (install.method === "bun") {
       console.log(chalk.cyan("\nUpdating the Bun installation..."));
       success = (await upgradeViaBun()) && success;
-    } else if (install.method === "homebrew" || install.method === "scoop") {
+    } else if (
+      install.method === "homebrew" ||
+      install.method === "scoop" ||
+      install.method === "npx"
+    ) {
       console.log(chalk.yellow(`\n${install.path}: ${managedUpgradeMessage(install)}`));
     }
   }

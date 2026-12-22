@@ -6,6 +6,8 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 - A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
 
+- `flisk upgrade` run through `npx` no longer misclassifies the ephemeral `~/.npm/_npx/...` cache path as a permanent global npm installation. It reports the `npx` method and tells the user to run `npx @flisk-sh/flisk@latest`, or install globally deliberately with `npm install -g @flisk-sh/flisk@latest` (#1115).
+
 ## 1.4.88 (2026-12-21)
 
 - Same code as 1.4.87. The release was started twice from one tested release candidate (`release/1.4.87-rc2`), so it went out under two version numbers.
