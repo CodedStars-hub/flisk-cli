@@ -13,8 +13,10 @@ export interface FliskRun {
 /**
  * Stops a child and everything it started (flisk starts docker and tilt). On POSIX the child leads its own process group
  * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
+ * `onCleanupFailure` is called when the tree may still be running (Windows taskkill failed); the direct child is still
+ * signalled in that case, so the caller's close still arrives.
  */
-export declare function killProcessTree(child: ChildProcess): void;
+export declare function killProcessTree(child: ChildProcess, onCleanupFailure?: (error: Error) => void): void;
 /** How long a SIGTERMed child gets to exit before its group is killed outright. */
 export declare const KILL_GRACE_MS = 5000;
 /** Runs this same CLI (`flisk <args>`) so every tool behaves exactly like its command. */
