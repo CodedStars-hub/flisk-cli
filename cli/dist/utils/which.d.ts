@@ -1,3 +1,5 @@
+/** Forgets every cached hit, so the next lookup scans PATH again. Call it after installing programs. */
+export declare function clearFindOnPathCache(): void;
 export declare function findOnPath(command: string, pathEnv?: string | undefined, platform?: NodeJS.Platform): string | null;
 /**
  * The JavaScript package managers a generated package.json can install and run through, most common

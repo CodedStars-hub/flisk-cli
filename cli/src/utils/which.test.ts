@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { findOnPath } from "./which.js";
+import { clearFindOnPathCache, findOnPath } from "./which.js";
 
 // Counts the filesystem checks `findOnPath` makes; everything else passes through to node:fs.
 const existsSyncSpy = vi.hoisted(() => ({ calls: 0 }));
@@ -73,6 +73,31 @@ describe("findOnPath", () => {
     expect(findOnPath("tool", directory, "linux")).toBe(tool);
     rmSync(tool);
     expect(findOnPath("tool", directory, "linux")).toBeNull();
+  });
+
+  it("falls through to a later PATH directory when the cached program is removed", () => {
+    const earlier = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    const later = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    directories.push(earlier, later);
+    writeFileSync(join(earlier, "tool"), "");
+    writeFileSync(join(later, "tool"), "");
+    const pathEnv = [earlier, later].join(delimiter);
+    expect(findOnPath("tool", pathEnv, "linux")).toBe(join(earlier, "tool"));
+    rmSync(join(earlier, "tool"));
+    expect(findOnPath("tool", pathEnv, "linux")).toBe(join(later, "tool"));
+  });
+
+  it("finds a program installed into an earlier PATH directory after the cache is cleared", () => {
+    const earlier = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    const later = mkdtempSync(join(tmpdir(), "flisk-path-"));
+    directories.push(earlier, later);
+    writeFileSync(join(later, "docker"), "");
+    const pathEnv = [earlier, later].join(delimiter);
+    expect(findOnPath("docker", pathEnv, "linux")).toBe(join(later, "docker"));
+    // Installing into the earlier directory leaves PATH unchanged, so only the cache clear makes it visible.
+    writeFileSync(join(earlier, "docker"), "");
+    clearFindOnPathCache();
+    expect(findOnPath("docker", pathEnv, "linux")).toBe(join(earlier, "docker"));
   });
 
   it("looks again when PATH changes in the same process", () => {
