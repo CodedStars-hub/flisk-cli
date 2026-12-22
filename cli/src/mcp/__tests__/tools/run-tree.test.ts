@@ -154,6 +154,11 @@ describe("runFliskCli cancellation", () => {
         signal: controller.signal,
         timeoutMs: 60000,
       });
+      // Attach the handler before the abort, so the rejection is never unhandled.
+      const outcome = pending.then(
+        (value) => value,
+        (error: Error) => error,
+      );
       expect(
         await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").length > 0),
       ).toBe(true);
@@ -161,13 +166,40 @@ describe("runFliskCli cancellation", () => {
       expect(alive(grandchildPid)).toBe(true);
 
       controller.abort();
-      // The CLI child is killed with its tree, so its stdio closes and the call settles without a reply.
-      await expect(pending).resolves.toHaveProperty("stdout");
+      // A cancelled call settles at once; the grandchild is ended with its tree.
+      expect(await outcome).toEqual(new Error("flisk run was cancelled"));
       expect(await waitFor(() => !alive(grandchildPid as number), 10000)).toBe(true);
     } finally {
       // Never leave the grandchild behind, even when an assertion fails.
       if (grandchildPid !== undefined && alive(grandchildPid))
         process.kill(grandchildPid, "SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("runFliskCli cancellation with a child that ignores SIGTERM", () => {
+  it("settles at once on cancel and ends the child after the grace period", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "run-tree-stubborn-"));
+    const readyFile = join(dir, "ready");
+    // The CLI ignores SIGTERM and sleeps; the ready file shows its handler is installed before the cancel.
+    cli.script = `process.on("SIGTERM", () => {}); require("fs").writeFileSync(${JSON.stringify(readyFile)}, ""); setInterval(() => {}, 1000);`;
+    const controller = new AbortController();
+    try {
+      const pending = runFliskCli(["up", "--json"], {
+        signal: controller.signal,
+        timeoutMs: 60000,
+      });
+      const outcome = pending.then(
+        (value) => value,
+        (error: Error) => error,
+      );
+      expect(await waitFor(() => existsSync(readyFile))).toBe(true);
+      const started = Date.now();
+      controller.abort();
+      expect(await outcome).toEqual(new Error("flisk run was cancelled"));
+      expect(Date.now() - started).toBeLessThan(KILL_GRACE_MS);
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

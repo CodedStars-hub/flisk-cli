@@ -88,7 +88,16 @@ export const runFliskCli = (args, options = {}) => new Promise((resolve, reject)
     const stop = () => killProcessTree(child, cleanupFailed);
     const timer = setTimeout(stop, options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS);
     // A cancelled or abandoned call kills its child so no flisk, docker or tilt process outlives the request.
-    const abort = stop;
+    // A cancelled call has no reply to wait for, so on POSIX it settles now: the group is signalled and SIGKILL follows if it
+    // survives. On Windows the taskkill result arrives later, so the call settles on close or on a cleanup failure instead.
+    const abort = () => {
+        stop();
+        if (process.platform === "win32")
+            return;
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
+        reject(new Error("flisk run was cancelled"));
+    };
     if (options.signal?.aborted)
         abort();
     options.signal?.addEventListener("abort", abort, { once: true });
