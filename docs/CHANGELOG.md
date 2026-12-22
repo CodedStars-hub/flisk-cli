@@ -4,6 +4,8 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+## 1.4.89 (2026-12-22)
+
 - A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
 
 ## 1.4.88 (2026-12-21)
