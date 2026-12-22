@@ -90,13 +90,29 @@ export function signalGroup(
   }
 }
 
+/**
+ * True while the process runs. A zombie (exited, not yet reaped by its parent) counts as gone: its services are stopped and
+ * nothing is left to signal. On Linux `kill(pid, 0)` still succeeds for a zombie, so the state in /proc is read as well.
+ */
+export function isLiveProcess(pid: number): boolean {
+  if (!isProcessAlive(pid)) return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The state follows the command name, which is wrapped in parentheses and may contain spaces.
+    const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+    return state !== "Z" && state !== "X";
+  } catch {
+    return true;
+  }
+}
+
 async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (!isProcessAlive(pid)) return true;
+    if (!isLiveProcess(pid)) return true;
     await sleep(100);
   }
-  return !isProcessAlive(pid);
+  return !isLiveProcess(pid);
 }
 
 /** SIGTERM to the process group, SIGKILL after the timeout. */
@@ -157,7 +173,7 @@ function killSupervisorProcess(pid: number): void {
 }
 
 const defaultStopDeps: NativeStopDeps = {
-  isAlive: isProcessAlive,
+  isAlive: isLiveProcess,
   startTimeOf: (pid) => processStartTime(pid),
   bootTimeMs,
   terminateSupervisor: (pid, timeoutMs) => terminateSupervisorProcess(pid, timeoutMs),

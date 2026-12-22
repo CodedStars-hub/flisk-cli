@@ -22,6 +22,11 @@ export declare function shellInvocation(command: string, platform?: NodeJS.Platf
  * kill reaches only the shell (cmd.exe) and leaves the service it started running, so the whole process tree is ended instead.
  */
 export declare function signalGroup(pid: number, signal: NodeJS.Signals, platform?: NodeJS.Platform, killTree?: (pid: number) => void): void;
+/**
+ * True while the process runs. A zombie (exited, not yet reaped by its parent) counts as gone: its services are stopped and
+ * nothing is left to signal. On Linux `kill(pid, 0)` still succeeds for a zombie, so the state in /proc is read as well.
+ */
+export declare function isLiveProcess(pid: number): boolean;
 /** SIGTERM to the process group, SIGKILL after the timeout. */
 export declare function stopProcessGroup(pid: number, timeoutMs?: number, canSignal?: () => Promise<boolean>): Promise<void>;
 /** What `stopNativeRun` uses to look at and stop processes; tests pass a fake process table. */
