@@ -236,7 +236,7 @@ export function detectInstallationForPath(
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectAllInstallations(): InstallInfo[] {
+export function detectAllInstallations(sharedCache?: Map<string, boolean>): InstallInfo[] {
   // Collapse PATH aliases that resolve to the same file before classifying, so each binary is read once.
   const seenRealPaths = new Set<string>();
   const pathCandidates = findAllOnPath(executableName()).filter((candidate) => {
@@ -249,7 +249,7 @@ export function detectAllInstallations(): InstallInfo[] {
     return true;
   });
   // Share one standalone-binary cache across both lookups so a binary reached by PATH and by the running install is read once.
-  const standaloneCache = new Map<string, boolean>();
+  const standaloneCache = sharedCache ?? new Map<string, boolean>();
   const candidates = pathCandidates.map((candidate) =>
     detectInstallationForPath(candidate, standaloneCache),
   );
@@ -1235,7 +1235,9 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
   let effective: InstallInfo;
   let installations: Array<{ method: InstallInfo["method"]; path: string }>;
   if (options.all) {
-    const allDetected = detectAllInstallations();
+    // One standalone-header cache for the whole --all run, so the primary lookup does not read the same file again.
+    const standaloneCache = new Map<string, boolean>();
+    const allDetected = detectAllInstallations(standaloneCache);
     if (allDetected.length === 0) {
       writeMachineError(
         new FliskError("Could not find any Flisk installations on PATH.", [
@@ -1248,7 +1250,7 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
       method: item.method,
       path: item.path ?? "",
     }));
-    const primary = detectInstallation();
+    const primary = detectInstallation(standaloneCache);
     effective = primary.method !== "unknown" ? primary : (allDetected[0] as InstallInfo);
   } else {
     const installInfo = detectInstallation();
