@@ -190,3 +190,52 @@ def test_healthcheck_start_interval_ignores_bad_values(tmp_path):
     for bad in ("0", "-1", "abc", "1.2.3", ".5", "2."):
         flags, _ = _start_interval_flags(tmp_path, bad)
         assert "--start-interval=0.5s" in flags, bad
+
+
+def test_infisical_credentials_are_not_in_the_image(tmp_path):
+    """The container gets them when it starts; an ENV line would keep them in the image metadata (SonarCloud docker:S6472)."""
+    write_service(tmp_path, "svc", "bun run dist/index.js")
+    r = run_starlark(
+        tmp_path,
+        "load('@DOCKER/layers/l4_runtime_layers.star', 'L4_generate_backend_runtime')\n"
+        "load('@DOCKER/layers/infisical/infisical_docker.star', 'InfisicalDocker')\n"
+        "r = {\n"
+        "  'df': L4_generate_backend_runtime(HERE + '/svc', use_infisical=True, resource_name='svc'),\n"
+        "  'no_entrypoint': InfisicalDocker.runtime_setup('svc', use_entrypoint=False),\n"
+        "  'compose': InfisicalDocker.generate_compose_env('svc'),\n"
+        "}\n",
+    )
+    credentials = ("INFISICAL_TOKEN", "INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET")
+    for name in credentials:
+        assert name not in r["df"], name
+        assert name not in r["no_entrypoint"], name
+        assert r["compose"][name] == "${" + name + ":-}", name
+    # The settings that are not credentials stay, so the entrypoint still knows where to read the secrets.
+    for name in ("INFISICAL_SECRET_PATH", "INFISICAL_API_URL", "INFISICAL_PROJECT_ID", "INFISICAL_ENVIRONMENT"):
+        assert f"ENV {name}=" in r["df"], name
+
+
+@pytest.mark.parametrize("use_golden", [True, False])
+def test_nginx_frontend_runs_as_the_nginx_user(tmp_path, use_golden):
+    """The last stage has no USER of its own, so the stage it aliases must set one (SonarCloud docker:S6471)."""
+    r = run_starlark(
+        tmp_path,
+        "load('@DOCKER/layers/l4_runtime_layers.star', 'L4_generate_frontend_runtime')\n"
+        f"r = {{'df': L4_generate_frontend_runtime('services/web/web-app', use_golden={use_golden})}}\n",
+    )
+    lines = r["df"].splitlines()
+    assert [line for line in lines if line.startswith("USER ")] == ["USER nginx"]
+    user = lines.index("USER nginx")
+    # Everything that needs root runs before the switch; the server starts after it.
+    assert all(index < user for index, line in enumerate(lines) if line.startswith("RUN "))
+    assert lines[user + 1].startswith("CMD ")
+    setup = next(line for line in lines if "/etc/nginx/nginx.conf" in line)
+    assert "pid /tmp/nginx.pid;" in setup
+    assert "chown -R nginx:nginx /var/cache/nginx /app" in setup
+    # Tilt live update writes changed sources here as the container's user.
+    assert "mkdir -p /app/services/web/web-app " in setup
+    # nginx reads the site and its config itself, so it owns them whatever file mode the checkout has.
+    copies = [line for line in lines if line.startswith("COPY ")]
+    assert len(copies) == 2
+    assert all(line.startswith("COPY --chown=nginx:nginx ") for line in copies), copies
+    assert "EXPOSE 80" in lines
