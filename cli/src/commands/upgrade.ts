@@ -121,6 +121,8 @@ export function classifyRunningInstall(
   }
   // The process that runs flisk.js is the install to upgrade, not whichever flisk is first on PATH (#275).
   if (["node", "node.exe", "bun", "bun.exe"].includes(runningName)) {
+    const checkoutRoot = gitCheckoutRootForPath(scriptPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const packageManager = packageManagerForPath(scriptPath.toLowerCase());
     if (packageManager) return { method: packageManager, path: scriptPath };
   }
@@ -135,6 +137,17 @@ export function windowsNpmUpgradeMessage(
   return platformName === "win32" && installInfo.method === "npm"
     ? "use npm install -g @flisk-sh/flisk@latest"
     : null;
+}
+
+/**
+ * The checkout root when a resolved path is the CLI entry of a source checkout
+ * (`<root>/cli/bin/<file>` with `<root>/.git`), or null. The clone folder can have any name,
+ * and this is checked before the package-manager paths, so a clone under `.bun` or `node_modules` is still git.
+ */
+function gitCheckoutRootForPath(realPath: string): string | null {
+  if (!/[\\/]cli[\\/]bin[\\/][^\\/]+$/.test(realPath)) return null;
+  const root = resolve(realPath, "..", "..", "..");
+  return existsSync(join(root, ".git")) ? root : null;
 }
 
 /** The package manager whose global directory a path lives in, or null. Checks the npx cache and `.bun` before `node_modules`. */
@@ -178,15 +191,11 @@ export function detectInstallation(standaloneCache?: Map<string, boolean>): Inst
     // `readlink -f` is not available on macOS. Use Node's cross-platform
     // realpath implementation so standalone binaries are detected there too.
     const realPath = realpathSync(fliskPath);
+    // A bun-linked checkout is git whatever its folder is named (#1113), so check it before the package-manager paths.
+    const checkoutRoot = gitCheckoutRootForPath(realPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const managedMethod = managedMethodForPath(realPath);
     if (managedMethod) return { method: managedMethod, path: realPath };
-    // If the real path contains flisk-cli and has .git, it's a linked git install
-    if (realPath.includes("flisk-cli")) {
-      const possibleGitRoot = resolve(realPath, "..", "..", "..");
-      if (existsSync(join(possibleGitRoot, ".git"))) {
-        return { method: "git", path: possibleGitRoot };
-      }
-    }
 
     // A global install puts a symlink on PATH (/usr/local/bin/flisk, /opt/homebrew/bin/flisk),
     // so the package manager's directory shows up only in the resolved path.
@@ -221,14 +230,10 @@ export function detectInstallationForPath(
 ): InstallInfo {
   try {
     const realPath = realpathSync(fliskPath);
+    const checkoutRoot = gitCheckoutRootForPath(realPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const managedMethod = managedMethodForPath(realPath);
     if (managedMethod) return { method: managedMethod, path: realPath };
-    if (realPath.includes("flisk-cli")) {
-      const possibleGitRoot = resolve(realPath, "..", "..", "..");
-      if (existsSync(join(possibleGitRoot, ".git"))) {
-        return { method: "git", path: possibleGitRoot };
-      }
-    }
     const packageManager = packageManagerForPath(fliskPath) ?? packageManagerForPath(realPath);
     if (packageManager) return { method: packageManager, path: fliskPath };
     if (isStandaloneBinaryCached(realPath, standaloneCache)) {
