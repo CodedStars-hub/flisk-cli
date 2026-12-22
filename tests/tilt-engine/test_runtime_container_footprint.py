@@ -234,8 +234,9 @@ def test_nginx_frontend_runs_as_the_nginx_user(tmp_path, use_golden):
     assert "chown -R nginx:nginx /var/cache/nginx /app" in setup
     # Tilt live update writes changed sources here as the container's user.
     assert "mkdir -p /app/services/web/web-app " in setup
-    # nginx reads the site and its config itself, so it owns them whatever file mode the checkout has.
+    # Root owns the site and its config, so nginx cannot change what it serves (docker:S6504). The fixed mode lets nginx read
+    # them whatever file mode the checkout has.
     copies = [line for line in lines if line.startswith("COPY ")]
-    assert len(copies) == 2
-    assert all(line.startswith("COPY --chown=nginx:nginx ") for line in copies), copies
+    assert [line.split()[1] for line in copies] == ["--chmod=755", "--chmod=644"], copies
+    assert not any("--chown" in line for line in copies), copies
     assert "EXPOSE 80" in lines
