@@ -26,6 +26,12 @@ const SKIPPED = [/(^|\/)CHANGELOG\.md$/, /^docs\/ROADMAP\.md$/, /^docs\/strategy
 // Prose that names a command which does not exist on purpose. Each entry needs its reason; an entry that no longer
 // matches anything is itself a finding, so the list cannot go stale.
 export const INTENTIONAL = [
+	{ file: "AGENTS.md", command: "flisk ship", reason: "a hidden beta, registered only with FLISK_BETA_SHIP=1" },
+	{
+		file: "docs/design/adr-flisk-ship.md",
+		command: "flisk ship",
+		reason: "the design of a hidden beta, registered only with FLISK_BETA_SHIP=1",
+	},
 	{ file: "docs/cheat-sheet.md", command: "flisk do", reason: "a partial command the reader completes with Tab" },
 	{ file: "docs/contributing/finding-bugs.md", command: "flisk smoke", reason: "cites the old doc bug #723" },
 	{
