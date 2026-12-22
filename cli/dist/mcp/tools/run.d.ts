@@ -15,6 +15,8 @@ export interface FliskRun {
  * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
  */
 export declare function killProcessTree(child: ChildProcess): void;
+/** How long a SIGTERMed child gets to exit before its group is killed outright. */
+export declare const KILL_GRACE_MS = 5000;
 /** Runs this same CLI (`flisk <args>`) so every tool behaves exactly like its command. */
 export declare const runFliskCli: RunFlisk;
 /**
