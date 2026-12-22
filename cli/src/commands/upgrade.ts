@@ -879,8 +879,11 @@ export async function upgradeViaBun(): Promise<boolean> {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeAllInstallations(dryRun: boolean, force = false): Promise<boolean> {
-  const installations = detectAllInstallations();
+export async function upgradeAllInstallations(
+  dryRun: boolean,
+  force = false,
+  installations: InstallInfo[] = detectAllInstallations(),
+): Promise<boolean> {
   if (!installations.length) {
     console.error(chalk.red("Could not find any Flisk installations on PATH."));
     return false;
@@ -1334,12 +1337,14 @@ export function createUpgradeCommand(): Command {
       const currentVersion = getCurrentVersion();
       console.log(chalk.gray(`Current version: ${currentVersion}`));
 
-      const installInfo = detectInstallation();
+      // One standalone-header cache for the human path too, so the primary lookup and --all listing read each binary once.
+      const standaloneCache = new Map<string, boolean>();
+      const installInfo = detectInstallation(standaloneCache);
       console.log(chalk.gray(`Installation method: ${installInfo.method}`));
       console.log();
 
       if (options.all) {
-        const installations = detectAllInstallations();
+        const installations = detectAllInstallations(standaloneCache);
         if (!installations.length) {
           console.error(chalk.red("Could not find any Flisk installations on PATH."));
           process.exit(1);
@@ -1354,7 +1359,7 @@ export function createUpgradeCommand(): Command {
             process.exit(0);
           }
         }
-        const success = await upgradeAllInstallations(options.dryRun, options.force);
+        const success = await upgradeAllInstallations(options.dryRun, options.force, installations);
         if (!success) process.exit(1);
         return;
       }
