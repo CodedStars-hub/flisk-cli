@@ -203,7 +203,7 @@ export function detectInstallationForPath(fliskPath, standaloneCache) {
     return { method: "unknown", path: fliskPath };
 }
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectAllInstallations() {
+export function detectAllInstallations(sharedCache) {
     // Collapse PATH aliases that resolve to the same file before classifying, so each binary is read once.
     const seenRealPaths = new Set();
     const pathCandidates = findAllOnPath(executableName()).filter((candidate) => {
@@ -218,7 +218,7 @@ export function detectAllInstallations() {
         return true;
     });
     // Share one standalone-binary cache across both lookups so a binary reached by PATH and by the running install is read once.
-    const standaloneCache = new Map();
+    const standaloneCache = sharedCache ?? new Map();
     const candidates = pathCandidates.map((candidate) => detectInstallationForPath(candidate, standaloneCache));
     const current = detectInstallation(standaloneCache);
     if (current.method !== "unknown")
@@ -1032,7 +1032,9 @@ async function runUpgradeJson(options) {
     let effective;
     let installations;
     if (options.all) {
-        const allDetected = detectAllInstallations();
+        // One standalone-header cache for the whole --all run, so the primary lookup does not read the same file again.
+        const standaloneCache = new Map();
+        const allDetected = detectAllInstallations(standaloneCache);
         if (allDetected.length === 0) {
             writeMachineError(new FliskError("Could not find any Flisk installations on PATH.", [
                 "Install with: npm install -g @flisk-sh/flisk@latest",
@@ -1043,7 +1045,7 @@ async function runUpgradeJson(options) {
             method: item.method,
             path: item.path ?? "",
         }));
-        const primary = detectInstallation();
+        const primary = detectInstallation(standaloneCache);
         effective = primary.method !== "unknown" ? primary : allDetected[0];
     }
     else {
