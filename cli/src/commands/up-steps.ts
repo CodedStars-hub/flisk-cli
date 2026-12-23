@@ -53,6 +53,7 @@ import { exportCheckoutHostEnv, STANDARD_PORTS } from "../utils/constants.js";
 import { assertCheckoutIdentityPersisted } from "../utils/database-name.js";
 import { dependsOnOf, unknownBackendNames } from "../utils/dependency-graph.js";
 import { diskWarningField, enforceDiskGuard, readDockerVmFreeGib } from "../utils/disk-guard.js";
+import type { ContainerRuntimeStatus } from "../utils/docker.js";
 import { enforceBuildCacheCeiling } from "../utils/docker-build-cache.js";
 import { projectConfigEnablesVerdaccio } from "../utils/doctor/process.js";
 import { getDeferredResourceNames, summarizeTiltBuildError } from "../utils/doctor-runtime.js";
@@ -1149,6 +1150,8 @@ export interface UpRun {
   readonly projectWarnings: string[];
   /** The low-disk field the disk guard produced, reported with the --json result. */
   diskWarning: Record<string, unknown> | undefined;
+  /** The Docker runtime status the machine preflight already confirmed, so the Tilt check does not probe it again (#861). */
+  containerRuntimeStatus?: ContainerRuntimeStatus;
   /** Warn-level disk lines held back until selection validates the stack, so a usage error prints first (#97). */
   pendingDiskWarning?: string[];
   /** The one refusal path: emit the error's machine form, print it and exit. */
@@ -1790,7 +1793,10 @@ function upSchemaGate(run: UpRun): void {
 async function upMachinePreflight(run: UpRun): Promise<void> {
   if (run.options.dryRun) return;
   const { assertMachineReadyOrExit } = await import("../utils/cold-preflight.js");
-  await assertMachineReadyOrExit({ hints: upFailureHints({ kind: "machine" }) });
+  // The preflight's own `docker ps` answers for the Tilt check that follows, so it is not asked again (#861).
+  run.containerRuntimeStatus = await assertMachineReadyOrExit({
+    hints: upFailureHints({ kind: "machine" }),
+  });
 }
 
 // ---- container-run steps: the Docker + Tilt path, run inside the Tilt availability check ----
@@ -1804,7 +1810,7 @@ async function upContainerRun(run: UpRun): Promise<void> {
   if (run.options.dryRun) {
     await runCommand(action);
   } else {
-    await withTiltCheck(action);
+    await withTiltCheck(action, { containerRuntimeStatus: run.containerRuntimeStatus });
   }
 }
 
