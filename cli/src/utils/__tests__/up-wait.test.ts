@@ -42,7 +42,7 @@ function harness(steps: Array<{ at: number; log?: string; exit?: number; error?:
       spawned.push(args);
       return child;
     },
-    readLog: () => log,
+    readLog: (_file, offset) => Buffer.from(log).subarray(offset),
     sleep: async (ms) => {
       clock += ms;
       for (const step of steps.filter((s) => s.at <= clock)) {
