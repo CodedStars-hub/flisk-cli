@@ -550,4 +550,34 @@ describe("detectAllInstallations", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("reads a binary once across the human --all dry-run lookups when two symlinks reach it", () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-human-all-read-test-"));
+    const originalArgv1 = process.argv[1];
+    try {
+      const real = join(dir, "flisk-real");
+      writeFileSync(real, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const alias = join(dir, "flisk-alias");
+      symlinkSync(real, alias);
+      const resolvedReal = realpathSync(real);
+      // The running install is reached through a symlink, and PATH lists both the symlink and the real file.
+      m.findOnPathMock.mockReturnValue(alias);
+      m.findAllOnPathMock.mockReturnValueOnce([alias, real]);
+      process.argv[1] = join(dir, "flisk.js");
+      fsProbe.hideGitRoots = true;
+      fsProbe.openedPaths.length = 0;
+
+      // Same order as the human `upgrade --all --dry-run` path: primary lookup first, then the listing.
+      const standaloneCache = new Map<string, boolean>();
+      upgrade.detectInstallation(standaloneCache);
+      upgrade.detectAllInstallations(standaloneCache);
+
+      expect(fsProbe.openedPaths.filter((opened) => opened === resolvedReal)).toHaveLength(1);
+    } finally {
+      fsProbe.hideGitRoots = false;
+      process.argv[1] = originalArgv1 as string;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
