@@ -71,7 +71,7 @@ code{font:13px ui-monospace,Menlo,monospace;word-break:break-all}
 @media(max-width:640px){.hero:before{inset:0 -45%}h1{top:200px;font-size:36px;line-height:40px;white-space:normal;padding:0 16px}.sub{top:292px}form{top:360px}}
 </style>
 <script defer data-domain="build.flisk.si" src="https://flisk.sh/a.js"></script>
-</head>
+<script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script></head>
 <body>
 <header>
 <a class="logo" href="/"><img src="/icon.svg" alt="" width="22" height="22">Flisk</a>
