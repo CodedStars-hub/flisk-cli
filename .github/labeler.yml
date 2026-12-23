@@ -167,7 +167,7 @@ dx:
           - "cli/src/commands/completion.ts"
           - "cli/src/commands/doctor.ts"
           - "cli/src/utils/doctor-*.ts"
-          - "scripts/install-git-hooks.sh"
+          - "scripts/install-git-hooks.mjs"
           - "scripts/setup-pre-commit.sh"
 
 community:
