@@ -1,5 +1,6 @@
 import type { DiscoveredResource, HostPortPlan, LocalOverride } from "../types/index.js";
 import { type CheckoutIdentity } from "../utils/checkout-id.js";
+import type { ContainerRuntimeStatus } from "../utils/docker.js";
 import { type SelectedEnvFile } from "../utils/env-selection.js";
 import { FliskError } from "../utils/errors.js";
 import { type JsonEmitter, type JsonError } from "../utils/json-output.js";
@@ -168,6 +169,8 @@ export interface UpRun {
     readonly projectWarnings: string[];
     /** The low-disk field the disk guard produced, reported with the --json result. */
     diskWarning: Record<string, unknown> | undefined;
+    /** The Docker runtime status the machine preflight already confirmed, so the Tilt check does not probe it again (#861). */
+    containerRuntimeStatus?: ContainerRuntimeStatus;
     /** Warn-level disk lines held back until selection validates the stack, so a usage error prints first (#97). */
     pendingDiskWarning?: string[];
     /** The one refusal path: emit the error's machine form, print it and exit. */
