@@ -83,6 +83,38 @@ describe("saved host port plan", () => {
       expect(plan.ingressHttp).toBe(8181);
     });
 
+    it("probes the saved plan's ports concurrently, not one after another (#873)", async () => {
+      delete process.env.FLISK_HTTP_PORT;
+      delete process.env.FLISK_HTTPS_PORT;
+      delete process.env.FLISK_POSTGRES_PORT;
+      projectRoot = dotenvProject("OTHER=1\n");
+      writeSavedHostPortPlan(projectRoot, {
+        ingressHttp: 80,
+        ingressHttps: 443,
+        postgres: 15432,
+        requested: { ingressHttp: 80, ingressHttps: 443, postgres: 15432 },
+        explicit: { ingressHttp: false, ingressHttps: false, postgres: false },
+        reason: { ingressHttp: "free", ingressHttps: "free", postgres: "free" },
+      });
+      let inFlight = 0;
+      let peak = 0;
+      const slowFree = async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        inFlight -= 1;
+        return true;
+      };
+      const commandCache = createHostCommandCache();
+      commandCache.set(
+        JSON.stringify([SHARED_DOCKER_PS.shellCommand, "utf-8", SHARED_DOCKER_PS.timeoutMs]),
+        { output: "" },
+      );
+      const plan = await getHostPortPlan(projectRoot, { isPortFree: slowFree, commandCache });
+      expect([plan.ingressHttp, plan.ingressHttps, plan.postgres]).toEqual([80, 443, 15432]);
+      expect(peak).toBe(3);
+    });
+
     it("without the variable anywhere, the default plan is unchanged", async () => {
       delete process.env.FLISK_HTTP_PORT;
       delete process.env.FLISK_HTTPS_PORT;
