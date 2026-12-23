@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check as changelogCheck, forkPoint } from "./changelog.mjs";
+import { check as changelogCheck, forkPoint, hasUpstream } from "./changelog.mjs";
 
 const GENERATED = ["cli/dist", "cli/src/commands/command-specs.generated.ts"];
 const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26 }).trim();
@@ -18,14 +18,23 @@ export function pushedHeads(stdin) {
   return [...new Set(rows.filter(([, sha, remoteRef]) => !/^0+$/.test(sha) && remoteRef.startsWith("refs/heads/")).map(([, sha]) => sha))];
 }
 
+const config = (root, key) => {
+  try {
+    return git(root, "config", "--get", key);
+  } catch {
+    return "";
+  }
+};
+
 /** The commits of this branch without a Signed-off-by line: the rule of the "DCO sign-off" step in ci.yml. */
 export function unsigned(root, point, head) {
-  const out = git(root, "log", "--no-merges", "--format=%h%x00%an%x00%cn%x00%s%x00%B%x01", `${point}..${head}`);
+  const out = git(root, "log", "--no-merges", "--format=%h%x00%an%x00%ae%x00%s%x00%B%x01", `${point}..${head}`);
+  // Without a remote for the main repository, "main" is the fork's, which can be old: then only a person's own commits count.
+  const mine = hasUpstream(root) ? null : config(root, "user.email");
   return out
     .split("\x01")
     .map((row) => row.trim().split("\0"))
-    // Committed by GitHub: a pull request that was merged on github.com, so not a commit of this branch.
-    .filter(([sha, author, committer]) => sha && !author.endsWith("[bot]") && committer !== "GitHub")
+    .filter(([sha, author, email]) => sha && !author.endsWith("[bot]") && (!mine || email === mine))
     .filter(([, , , , body]) => !/^Signed-off-by: .+ <.+>$/m.test(body))
     .map(([sha, , , subject]) => `${sha} ${subject}`);
 }
@@ -69,7 +78,7 @@ export function checkPush(root, head, tool = runTool) {
     skipped.push("lint, cli/dist: run bun install first");
     return { problems, skipped };
   }
-  const lint = tool(root, "npm", ["run", "--silent", "lint"], "cli");
+  const lint = tool(root, "npm", ["run", "--silent", "lint", "--", "--diagnostic-level=error"], "cli");
   if (!lint.ok) problems.push(`lint failed:\n${lint.output.split("\n").slice(-40).join("\n")}\n  Fix: npm --prefix cli run lint:fix, then commit`);
 
   if (tree.includes("cli/dist")) {
