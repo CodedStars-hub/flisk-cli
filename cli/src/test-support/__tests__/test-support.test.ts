@@ -9,6 +9,7 @@ import {
   createTempDir,
   createTempProject,
   installFakeContainerTools,
+  installFakePrograms,
   parseEnvelope,
   runFlisk,
 } from "../index.js";
@@ -190,6 +191,21 @@ describe("installFakeContainerTools", () => {
       expect(dockerInfo.trim()).toBe("stub");
       const tiltVer = execFileSync("tilt", ["version"], { encoding: "utf8" });
       expect(tiltVer).toContain("v0.37.8");
+    } finally {
+      restore();
+    }
+    expect(process.env.PATH).toBe(originalPath);
+  });
+});
+
+describe("installFakePrograms", () => {
+  it("stubs the named programs on PATH and puts PATH back afterwards", () => {
+    const originalPath = process.env.PATH;
+    const restore = installFakePrograms(["uvicorn", "rattle-build"]);
+    try {
+      expect(process.env.PATH).not.toBe(originalPath);
+      expect(execFileSync("uvicorn", ["--version"], { encoding: "utf8" })).toBe("");
+      expect(execFileSync("rattle-build", ["--version"], { encoding: "utf8" })).toBe("");
     } finally {
       restore();
     }

@@ -3,10 +3,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { BACKEND_LANGUAGES } from "../../backend-languages/registry.js";
-import { runFlisk } from "../../test-support/index.js";
+import { installFakePrograms, runFlisk } from "../../test-support/index.js";
 import { backendCatalog } from "../../utils/create-catalog.js";
 
 function inTempDir() {
@@ -36,6 +36,13 @@ const backendChoices = backends.flatMap((language) =>
 );
 
 describe("every backend generator remains selectable and produces a valid local project", () => {
+  // Create gates on the programs the local project needs (#1114); a runner need not have the
+  // Python and Rattle dev commands installed for their scaffolds to be checked.
+  let restorePrograms = () => {};
+  beforeAll(() => {
+    restorePrograms = installFakePrograms(["uvicorn", "rattle-build"]);
+  });
+  afterAll(() => restorePrograms());
   const dirOf = inTempDir();
   const parse = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 

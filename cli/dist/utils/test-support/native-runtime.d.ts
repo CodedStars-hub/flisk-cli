@@ -125,6 +125,7 @@ declare const native: {
     captureExit: typeof testSupport.captureExit;
     makeResource: typeof testSupport.makeResource;
     installFakeContainerTools: typeof testSupport.installFakeContainerTools;
+    installFakePrograms: typeof testSupport.installFakePrograms;
     git: typeof testSupport.git;
     singleCommitRepo: typeof testSupport.singleCommitRepo;
     expectGeneratedFile: typeof testSupport.expectGeneratedFile;

@@ -3,8 +3,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runFlisk } from "../../test-support/index.js";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { installFakePrograms, runFlisk } from "../../test-support/index.js";
 
 /**
  * #548: the tool catalogue offers FastAPI, but `create --backend fastapi` and
@@ -12,6 +12,13 @@ import { runFlisk } from "../../test-support/index.js";
  * same Python backend, whose generated app is FastAPI.
  */
 describe("fastapi names the Python backend in create, resource and tool add (#548)", () => {
+  // Create gates on the programs the local project needs (#1114); a runner need not have
+  // uvicorn installed for the Python scaffold to be checked.
+  let restorePrograms = () => {};
+  beforeAll(() => {
+    restorePrograms = installFakePrograms(["uvicorn"]);
+  });
+  afterAll(() => restorePrograms());
   let dir = "";
 
   beforeEach(() => {

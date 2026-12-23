@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const prompts = vi.hoisted(() => ({
   arrowText: vi.fn(),
@@ -31,6 +31,7 @@ import { BACKEND_LANGUAGES } from "../../backend-languages/registry.js";
 import {
   type FliskRunResult,
   freePort,
+  installFakePrograms,
   parseEnvelope,
   runFlisk,
 } from "../../test-support/index.js";
@@ -713,6 +714,14 @@ function inTempDir() {
 }
 
 describe("flisk create (the real CLI, no terminal)", () => {
+  // Create gates on the programs the local project needs (#1114); a runner need not have
+  // uvicorn installed for the Python scaffold below to be checked. The missing-program cases
+  // stay isolated in create-missing-program.test.ts.
+  let restorePrograms = () => {};
+  beforeAll(() => {
+    restorePrograms = installFakePrograms(["uvicorn"]);
+  });
+  afterAll(() => restorePrograms());
   const dirOf = inTempDir();
 
   it("shows install and start commands after the scaffolding plan with --start", () => {
