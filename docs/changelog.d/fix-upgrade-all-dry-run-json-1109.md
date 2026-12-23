@@ -1,0 +1,1 @@
+- `flisk upgrade --all --dry-run --json` now reports a failed version lookup in the JSON `errors` list and exits non-zero, matching `flisk upgrade --dry-run --json`. It used to swallow the error, return `latestVersion: null` with `errors: []`, and exit 0, so scripts could not tell the lookup had failed (#1109).
