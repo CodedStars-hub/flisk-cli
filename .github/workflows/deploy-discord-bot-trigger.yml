@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - "workers/discord-bot-trigger/**"
+      - ".github/workflows/deploy-discord-bot-trigger.yml"
   workflow_dispatch:
   # flisk-sh/secrets starts this after it stores a new token (ADR-0028)
   repository_dispatch:
@@ -24,6 +25,8 @@ jobs:
     uses: flisk-sh/.github/.github/workflows/deploy-worker.yml@1320d44c23cf0c31c4433fe11c563f2404aa3210 # v1.5.0 (+1320d44)
     with:
       url: https://badges.flisk.si
+      # The token is in this environment, which only main can use: people outside the maintainers can write here.
+      environment: build-flisk-si
       directory: workers/discord-bot-trigger
       test: cd workers/discord-bot-trigger && node --test
       database: false
