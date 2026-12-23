@@ -14,8 +14,6 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 - A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
 - `flisk down` kills a `flisk up` supervisor that ignores SIGTERM and no longer prints "Stopped local processes" while it is still running. If it survives SIGKILL, down signals no services, keeps its run record, exits 1 and reports `ok: false` in `--json` (#812).
 
-- `flisk create` now stops before creating the project folder when a program the local project needs (for example Bun) is not installed, and prints how to install it and the command to run again. It used to create the folder, fail in `flisk project --yes` on the same missing program, and leave the empty folder behind. `--dry-run` still prints the plan, and the Docker route and starters are not gated on local programs (#1114).
-
 ## 1.4.88 (2026-12-21)
 
 - Same code as 1.4.87. The release was started twice from one tested release candidate (`release/1.4.87-rc2`), so it went out under two version numbers.
