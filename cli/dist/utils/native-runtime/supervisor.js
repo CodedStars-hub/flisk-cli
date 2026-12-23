@@ -25,10 +25,12 @@ const DEFAULT_RESTART_DELAY_MS = 250;
 const MAX_RESTART_DELAY_MS = 5_000;
 /** How long an exited `docker run` waits for its last stderr line before onExit decides (#530). */
 const EXIT_SETTLE_MS = 1_000;
-/** A process that ran at least this long before exiting crashed "slowly": its restart delay starts over. */
 /** How often startup checks for the next process after one exited before it was ready. */
 const STARTUP_RETRY_POLL_MS = 25;
+/** A process that ran at least this long resets the consecutive quick-crash limit. */
 const QUICK_CRASH_MS = 10_000;
+const CRASH_LOOP_WINDOW_MS = 60_000;
+const CRASH_LOOP_THRESHOLD = 3;
 /**
  * The notice a wrapper such as `bun run` prints when the signal Flisk sent it ends its script (#113). During a stop that is
  * the clean shutdown, not a failure, so the terminal line is dropped. The log keeps it, and a real crash never matches.
@@ -82,6 +84,9 @@ export class NativeSupervisor {
                 plan,
                 startedAt: 0,
                 quickCrashes: 0,
+                restartCount: 0,
+                restartTimestamps: [],
+                crashLooping: false,
                 gaveUp: false,
                 isReady: false,
                 reprobeFailures: 0,
@@ -288,6 +293,7 @@ export class NativeSupervisor {
                 const service = this.services.get(name);
                 if (service.restartTimer)
                     clearTimeout(service.restartTimer);
+                this.stopStabilityTimer(service);
                 this.stopReprobe(service);
                 const pid = service.child?.pid;
                 if (pid && service.child?.exitCode === null && service.child.signalCode === null) {
@@ -367,6 +373,7 @@ export class NativeSupervisor {
     }
     spawn(service) {
         const { plan } = service;
+        this.stopStabilityTimer(service);
         const logPath = nativeLogPath(this.projectRoot, plan.name);
         if (plan.job)
             prepareJobRun(this.projectRoot, plan, this.migratorOutputs);
@@ -479,12 +486,17 @@ export class NativeSupervisor {
             }
             this.onExit(service, child, code, signal);
         });
+        // Publish the new PID and restart metadata even while the identity lookup and readiness probe are pending.
         this.saveState();
     }
     onExit(service, child, code, signal) {
         if (this.stopping || service.child !== child || service.restarting)
             return;
+        if (service.restartTimer)
+            clearTimeout(service.restartTimer);
+        service.restartTimer = undefined;
         this.stopReprobe(service);
+        this.stopStabilityTimer(service);
         service.isReady = false;
         service.lastExitCode = code;
         service.lastExit = { code, signal };
@@ -534,23 +546,45 @@ export class NativeSupervisor {
         // 127 is deterministic: the same command fails the same way on every restart, so fail on the first attempt (#116).
         if (service.lastExitCode === 127) {
             service.gaveUp = true;
+            this.saveState();
             this.events.onNote?.(service.plan.name, `${how}${missing}; the command cannot run as written, so it is not restarted. Fix it, then run flisk up again.`);
             return;
         }
         if (service.quickCrashes >= MAX_QUICK_CRASHES) {
             service.gaveUp = true;
+            this.saveState();
             this.events.onNote?.(service.plan.name, `${how}${missing}; it exited ${MAX_QUICK_CRASHES} times in a row, so it is not restarted. Fix it, then run flisk up again.`);
             return;
         }
-        const delay = restartDelayForCrash(service.quickCrashes, this.options.restartDelayMs);
+        const delay = this.retryDelay(service);
         this.events.onNote?.(service.plan.name, `${how}${missing}; restarting in ${delay / 1000}s`);
-        service.restartTimer = setTimeout(() => this.respawn(service), delay);
+        service.restartTimer = setTimeout(() => this.respawn(service, true), delay);
+    }
+    /** Include crashes after the quick-crash interval when calculating the next retry delay. */
+    retryDelay(service) {
+        const cutoff = Date.now() - CRASH_LOOP_WINDOW_MS;
+        service.restartTimestamps = service.restartTimestamps.filter((time) => time > cutoff);
+        const count = service.plan.container
+            ? service.quickCrashes
+            : Math.max(service.quickCrashes, service.restartTimestamps.length + 1);
+        return restartDelayForCrash(count, this.options.restartDelayMs);
     }
     /** Starts a service again after it exited, and reports when it is ready again. */
-    respawn(service) {
+    respawn(service, crashRetry = false) {
         service.restartTimer = undefined;
         if (this.stopping)
             return;
+        if (crashRetry && !service.plan.container) {
+            const now = Date.now();
+            service.restartCount += 1;
+            service.lastRestartAt = now;
+            service.restartTimestamps = service.restartTimestamps.filter((time) => time > now - CRASH_LOOP_WINDOW_MS);
+            service.restartTimestamps.push(now);
+            if (!service.crashLooping && service.restartTimestamps.length >= CRASH_LOOP_THRESHOLD) {
+                service.crashLooping = true;
+                this.events.onNote?.(service.plan.name, "crash-looping; retrying with backoff");
+            }
+        }
         this.spawn(service);
         const child = service.child;
         void waitForServiceReady(service.plan, {
@@ -562,7 +596,7 @@ export class NativeSupervisor {
             timeoutMs: this.options.readyTimeoutMs,
         }).then(async (isReady) => {
             await service.identityReady;
-            if (!isReady || this.stopping)
+            if (!isReady || this.stopping || service.child !== child || !isChildRunning(child))
                 return;
             service.isReady = true;
             this.saveState();
@@ -577,6 +611,7 @@ export class NativeSupervisor {
      */
     startReprobe(service) {
         this.stopReprobe(service);
+        this.startStabilityTimer(service);
         if (this.stopping ||
             service.plan.healthCheckDisabled ||
             service.plan.job ||
@@ -598,6 +633,32 @@ export class NativeSupervisor {
             clearInterval(service.reprobeTimer);
         service.reprobeTimer = undefined;
     }
+    stopStabilityTimer(service) {
+        if (service.stabilityTimer)
+            clearTimeout(service.stabilityTimer);
+        service.stabilityTimer = undefined;
+    }
+    /** A successful probe alone cannot clear a crash loop. The same child must stay ready for a full window. */
+    startStabilityTimer(service) {
+        if (!service.crashLooping || service.stabilityTimer || !service.isReady || this.stopping)
+            return;
+        const child = service.child;
+        service.stabilityTimer = setTimeout(() => {
+            service.stabilityTimer = undefined;
+            if (this.stopping ||
+                service.restarting ||
+                service.child !== child ||
+                !isChildRunning(child) ||
+                !service.isReady)
+                return;
+            service.crashLooping = false;
+            service.restartTimestamps = [];
+            service.quickCrashes = 0;
+            this.saveState();
+            this.events.onNote?.(service.plan.name, "stable again; crash loop cleared");
+        }, CRASH_LOOP_WINDOW_MS);
+        service.stabilityTimer.unref();
+    }
     async reprobeOnce(service, settings) {
         if (this.stopping || service.restarting || !isChildRunning(service.child))
             return;
@@ -612,6 +673,7 @@ export class NativeSupervisor {
             service.reprobeFailures = 0;
             service.unhealthyReason = undefined;
             service.isReady = true;
+            this.startStabilityTimer(service);
             this.saveState();
             this.events.onNote?.(service.plan.name, "ready again");
             this.resumeDependents(service.plan.name);
@@ -624,6 +686,7 @@ export class NativeSupervisor {
         const reason = reprobeFailureReason(service.plan, service.reprobeFailures);
         service.unhealthyReason = reason;
         service.isReady = false;
+        this.stopStabilityTimer(service);
         this.saveState();
         this.events.onNote?.(service.plan.name, `unhealthy: ${reason}`);
         if (settings.onFailure === "restart" && service.plan.restart) {
@@ -641,7 +704,7 @@ export class NativeSupervisor {
             this.events.onNote?.(service.plan.name, `${reason}; it was unhealthy ${MAX_QUICK_CRASHES} times in a row, so it is not restarted. Fix it, then run flisk up again.`);
             return;
         }
-        const delay = restartDelayForCrash(service.quickCrashes, this.options.restartDelayMs);
+        const delay = this.retryDelay(service);
         this.events.onNote?.(service.plan.name, `unhealthy (${reason}); restarting in ${delay / 1000}s`);
         service.restartTimer = setTimeout(() => {
             service.restartTimer = undefined;
@@ -655,7 +718,7 @@ export class NativeSupervisor {
                     if (pid && isChildRunning(child))
                         await stopProcessGroup(pid, this.options.stopTimeoutMs);
                     if (!this.stopping)
-                        this.respawn(service);
+                        this.respawn(service, true);
                 }
                 finally {
                     // The old process's exit is expected: onExit ignores it while `restarting` is set.

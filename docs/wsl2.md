@@ -96,7 +96,7 @@ The shortest path to a running stack:
 flisk demo
 ```
 
-In WSL2 Ubuntu with Docker running, this clones the starter, installs dependencies, boots the stack, and opens the frontend. On native Windows (or without Docker) it starts the small two-service demo as local processes instead.
+In WSL2 Ubuntu with Docker running, this clones the starter, installs dependencies, boots the stack, and opens the frontend. On native Windows (or without Docker) it starts the three-service demo as local processes instead.
 
 ## Native Windows: what works and what doesn't
 

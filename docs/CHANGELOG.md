@@ -3,7 +3,8 @@
 Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/package/@flisk-sh/flisk?activeTab=versions) and the [binary releases](https://github.com/flisk-sh/releases/releases).
 
 ## Unreleased
-- `flisk upgrade --all --dry-run --json` now reports a failed version lookup in the JSON `errors` list and exits non-zero, matching `flisk upgrade --dry-run --json`. It used to swallow the error, return `latestVersion: null` with `errors: []`, and exit 0, so scripts could not tell the lookup had failed (#1109).
+
+## 1.4.89 (2026-12-22)
 
 - A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
 
