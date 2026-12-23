@@ -40,7 +40,7 @@ function repo(t) {
 function tools(answers = {}) {
   const calls = [];
   const tool = (_root, command, args) => {
-    const name = command === "npm" ? args.at(-1) : command;
+    const name = command === "npm" ? args[2] : command;
     calls.push(name);
     const answer = answers[name];
     return { ok: true, missing: false, output: "", ...(typeof answer === "function" ? answer() : answer) };
@@ -54,20 +54,26 @@ test("the pushed commits come from git's stdin, without deletes and tags", () =>
   assert.deepEqual(pushedHeads(""), []);
 });
 
-test("a commit without a sign-off stops the push; signed, bot and GitHub-merged commits do not", (t) => {
+test("a commit without a sign-off stops the push; a signed one and a bot's do not", (t) => {
   const r = repo(t);
+  r.run("remote", "add", "upstream", "https://github.com/flisk-sh/flisk-cli.git");
   r.write("docs/a.md", "1");
   r.commit("signed", "-s");
   r.write("docs/a.md", "2");
   r.commit("bot", "--author", "x[bot] <x@example.com>");
-  r.write("docs/a.md", "3");
-  r.run("add", "-A");
-  execFileSync("git", ["commit", "-q", "-m", "merged on github"], { cwd: r.dir, env: { ...env, GIT_COMMITTER_NAME: "GitHub", GIT_COMMITTER_EMAIL: "noreply@github.com" } });
   assert.deepEqual(checkPush(r.dir, r.run("rev-parse", "HEAD"), tools().tool).problems, []);
-  r.write("docs/a.md", "4");
-  const { problems } = checkPush(r.dir, r.commit("forgot"), tools().tool);
+  r.write("docs/a.md", "3");
+  const { problems } = checkPush(r.dir, r.commit("forgot", "--author", "Bo <bo@example.com>"), tools().tool);
   assert.equal(problems.length, 1);
   assert.match(problems[0], /1 commit\(s\) without a sign-off:\n.*forgot\n.*git rebase --signoff/s);
+});
+
+test("with only a fork's old main to compare with, other people's commits are not blamed", (t) => {
+  const r = repo(t);
+  r.write("docs/a.md", "1");
+  assert.deepEqual(checkPush(r.dir, r.commit("came with main", "--author", "Bo <bo@example.com>"), tools().tool).problems, []);
+  r.write("docs/a.md", "2");
+  assert.match(checkPush(r.dir, r.commit("mine"), tools().tool).problems[0], /1 commit\(s\)/);
 });
 
 test("the printed sign-off command fixes it", (t) => {
