@@ -83,14 +83,19 @@ export function isLiveProcess(pid) {
         return true;
     }
 }
-async function waitForExit(pid, timeoutMs) {
+/**
+ * Waits until `isLive` reports the process gone. A service is waited on until the kernel has reaped it (`isProcessAlive`), so
+ * nothing is still present under its pid when the stop returns. A supervisor that is not our child may stay a zombie, so
+ * `terminateSupervisorProcess` passes `isLiveProcess`, which counts a zombie as gone.
+ */
+async function waitForExit(pid, timeoutMs, isLive = isProcessAlive) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        if (!isLiveProcess(pid))
+        if (!isLive(pid))
             return true;
         await sleep(100);
     }
-    return !isLiveProcess(pid);
+    return !isLive(pid);
 }
 /** SIGTERM to the process group, SIGKILL after the timeout. */
 export async function stopProcessGroup(pid, timeoutMs = STOP_TIMEOUT_MS, canSignal = async () => true) {
@@ -118,7 +123,7 @@ export async function terminateSupervisorProcess(pid, timeoutMs, platform = proc
             // Gone between the check and the signal.
         }
     }
-    return waitForExit(pid, timeoutMs);
+    return waitForExit(pid, timeoutMs, isLiveProcess);
 }
 /** SIGKILL to a supervisor that did not exit on SIGTERM; its services are stopped by the caller, not by it. */
 function killSupervisorProcess(pid) {
