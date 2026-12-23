@@ -357,6 +357,24 @@ describe("tool policy", () => {
     ).toEqual([]);
   });
 
+  it("rejects an empty allowlist from --tools or FLISK_MCP_TOOLS instead of serving every tool", () => {
+    for (const tools of ["", " ", ",", " , "]) {
+      expect(() => resolveToolPolicy(all, { tools }, {})).toThrow(
+        "--tools is empty: name at least one MCP tool",
+      );
+      expect(() => resolveToolPolicy(all, { readOnly: true, tools }, {})).toThrow(
+        "--tools is empty",
+      );
+      expect(() => resolveToolPolicy(all, {}, { FLISK_MCP_TOOLS: tools })).toThrow(
+        "FLISK_MCP_TOOLS is empty: name at least one MCP tool",
+      );
+    }
+    // The flag still wins over the environment, so a named --tools works with an empty FLISK_MCP_TOOLS.
+    const named = resolveToolPolicy(all, { tools: "status" }, { FLISK_MCP_TOOLS: "" });
+    expect(named?.isAllowed(readTool)).toBe(true);
+    expect(named?.isAllowed(writeTool)).toBe(false);
+  });
+
   it("rejects an unknown tool name in the allowlist and restricts nothing by default", () => {
     expect(() => resolveToolPolicy(all, { tools: "nope" }, {})).toThrow(
       "Unknown MCP tool in the allowlist: nope",
