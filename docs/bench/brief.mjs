@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Writes docs/brief.json: one measured number per brief question (what, who, why, how, where, when).
-//   node bench/brief.mjs
+//   node docs/bench/brief.mjs
 // Read from docs/north-star/result.json (the Compose comparison, with its own date), the npm registry and download API,
 // this repo's e2e journeys and docs/analytics-30d.json (Flisk Analytics for flisk.sh, copied as returned). Nothing is typed in.
 import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const day = new Date().toISOString().slice(0, 10);
 const get = async (u) => { const r = await fetch(u, { headers: { "user-agent": "flisk-cli-bench" } }); if (!r.ok) throw new Error(`${u} answered ${r.status}`); return r.json(); };
 const json = (f) => JSON.parse(readFileSync(join(root, f), "utf8"));
@@ -22,7 +22,7 @@ const out = {
   what: { value: Math.round((ns.baseline / ns.value) * 100) / 100, unit: "x faster than Docker Compose (warm start)", source: "docs/north-star/result.json", measuredAt: ns.measuredAt.slice(0, 10) },
   who: { value: analytics.visitors, unit: "visitors to flisk.sh, 30 days", source: "docs/analytics-30d.json" },
   why: { value: downloads.downloads, unit: "npm downloads, last 30 days", source: "https://api.npmjs.org/downloads/point/last-month/@flisk-sh/flisk" },
-  how: { value: journeys, unit: "end-to-end journeys", source: "bench/brief.mjs" },
+  how: { value: journeys, unit: "end-to-end journeys", source: "docs/bench/brief.mjs" },
   where: { value: Object.keys(npm.versions).length, unit: "versions published on npm", source: "https://registry.npmjs.org/@flisk-sh%2Fflisk" },
   when: { value: analytics.viewsPerVisit, unit: "pageviews per visit on flisk.sh", source: "docs/analytics-30d.json" },
 };

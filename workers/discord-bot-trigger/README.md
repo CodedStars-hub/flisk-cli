@@ -1,22 +1,22 @@
 # Discord bot trigger
 
-A Cloudflare Worker (`flisk-discord-bot-trigger`, maintained by the repository maintainers) that dispatches the [Discord badge bot](../../.github/workflows/discord-founding-role.yml) every **5 hours**, at minute 17 of UTC hours 00, 05, 10, 15 and 20. The timer itself fires once an hour (`crons = ["17 * * * *"]` in `wrangler.toml`), because it also starts Cilytics hourly.
+A Cloudflare Worker (`flisk-discord-bot-trigger`, maintained by the repository maintainers) that dispatches the [Discord badge bot](../../.github/workflows/discord-founding-role.yml) every **5 hours**, at minute 17 of UTC hours 00, 05, 10, 15 and 20. The timer itself fires once an hour (`crons = ["17 * * * *"]` in `wrangler.toml`), because it also starts Cilytics hourly and the badges build every 6 hours (UTC hours 00, 06, 12, 18).
 
 **Active in production:** this Worker is the sole automated trigger for `discord-founding-role.yml` (5 `workflow_dispatch` runs/day, 5 billed GitHub Actions minutes/day because each job is rounded up to a minute). The workflow's own GitHub `schedule` trigger was removed because GitHub's cron did not fire reliably.
 
-Every bot run sends `claims_only=false`, so it handles new claims and runs the tier/belt level sync. Every hour the Worker also starts the [Cilytics](https://cilytics.flisk.si/) collect in `flisk-sh/cilytics`, whose own hourly schedule did not fire either. The Worker only dispatches; the Discord work stays in GitHub Actions, so the Worker stays far from its daily limits.
+Every bot run sends `claims_only=false`, so it handles new claims and runs the tier/belt level sync. Every hour the Worker also starts the [Cilytics](https://cilytics.flisk.si/) collect in `flisk-sh/cilytics`, whose own hourly schedule did not fire either, and the build of [badges.flisk.si](https://badges.flisk.si/) in `flisk-sh/badges`, whose half-hourly schedule fired about every 6.5 hours ([ADR 0016 of flisk-sh/learn](https://github.com/flisk-sh/learn/blob/main/docs/adr/0016-badge-pages-appear-within-the-hour.md)). The Worker only dispatches; the Discord work stays in GitHub Actions, so the Worker stays far from its daily limits.
 
 > To pause or stop the polling, remove the cron trigger in the Cloudflare dashboard or delete the Worker with `npx wrangler@4 delete`.
 
 ## Set up
 
-Deploy from this folder:
+A merge to `main` that touches this folder deploys it ([workflow](../../.github/workflows/deploy-discord-bot-trigger.yml)). To deploy by hand, from this folder:
 
 ```bash
 npx wrangler@4 deploy
 ```
 
-Then create a fine-grained GitHub token limited to `flisk-sh/flisk-cli` and `flisk-sh/cilytics` with **Actions: Read and write**, and store it:
+Then create a fine-grained GitHub token limited to `flisk-sh/flisk-cli`, `flisk-sh/cilytics` and `flisk-sh/badges` with **Actions: Read and write**, and store it:
 
 ```bash
 npx wrangler@4 secret put GITHUB_DISPATCH_TOKEN
