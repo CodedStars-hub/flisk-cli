@@ -141,6 +141,34 @@ const IGNORED_SCAN_DIRS = new Set([
 ]);
 
 /**
+ * Query or fragment parameter names that carry credentials (access_token, reset token, api_key, sig).
+ * Only the names are inspected; values are never returned or logged.
+ */
+const CREDENTIAL_URL_PARAM_NAME_PATTERN =
+  /(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|private[_-]?key|credential)|^(sig|signature|key)$/i;
+
+/**
+ * True when an http(s) URL carries a non-empty credential-named parameter in its query string or
+ * fragment (OAuth implicit flows put `access_token` in the fragment). Unparseable URLs are treated
+ * as carrying one, so they are not exempted.
+ */
+function urlCarriesCredentialParam(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return true;
+  }
+  const params = [
+    ...new URLSearchParams(url.search).entries(),
+    ...new URLSearchParams(url.hash.slice(1)).entries(),
+  ];
+  return params.some(([name, paramValue]) => {
+    return paramValue.length > 0 && CREDENTIAL_URL_PARAM_NAME_PATTERN.test(name);
+  });
+}
+
+/**
  * Checks whether an environment variable value assigned to a public variable
  * looks like a leaked secret or credential.
  *
@@ -205,43 +233,49 @@ export function isSecretLookingValue(rawValue: string, varName?: string): boolea
     return false;
   }
 
-  // 7. Explicit sensitive variable name with token-shaped value
-  if (varName && SENSITIVE_VAR_NAME_PATTERN.test(varName)) {
-    if (scanned.length >= 12 && !BUILD_IDENTIFIER_VAR_PATTERN.test(varName)) {
-      return true;
-    }
-  }
-
-  // 8. URLs without credentials are safe public config
-  if (/^https?:\/\/[^\s]+$/i.test(scanned)) {
+  // 7. URLs without credentials are safe public config (a URL with user:pass@ or a credential-named
+  // query/fragment parameter, such as access_token=, falls through to the sensitive-name check)
+  if (
+    /^https?:\/\/[^\s]+$/i.test(scanned) &&
+    !/^https?:\/\/[^\s/?#]*@/i.test(scanned) &&
+    !urlCarriesCredentialParam(scanned)
+  ) {
     return false;
   }
 
-  // 9. Standard UUIDs are safe identifiers
+  // 8. Standard UUIDs are safe identifiers
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scanned)) {
     return false;
   }
 
-  // 10. Ordinary kebab-case configuration strings (e.g. my-ordinary-public-configuration-value-2026)
-  if (/^[a-z0-9]+(-[a-z0-9]+)+$/i.test(scanned)) {
+  // 9. Ordinary kebab-case configuration strings (e.g. my-ordinary-public-configuration-value-2026).
+  // Every segment must be all letters or all digits; mixed segments (xk9-7f3a-...) stay token-shaped.
+  if (/^(?:[a-z]+|[0-9]+)(?:-(?:[a-z]+|[0-9]+))+$/i.test(scanned)) {
     return false;
   }
 
-  // 11. Common build IDs and version numbers (e.g. build-20261029-abc, v1.4.13)
+  // 10. Common build IDs and version numbers (e.g. build-20261029-abc, v1.4.13)
   if (
     /^(v?[0-9]+\.[0-9]+(\.[0-9]+)?(-[a-z0-9.]+)?|build-[0-9a-z.-]+|rel-[0-9a-z.-]+)$/i.test(scanned)
   ) {
     return false;
   }
 
-  // 12. If variable name indicates build/commit/version/hash, allow hex/hash values
+  // 11. If variable name indicates build/commit/version/hash, allow hex/hash values
   if (varName && BUILD_IDENTIFIER_VAR_PATTERN.test(varName)) {
     return false;
   }
 
-  // 13. Ordinary PascalCase or camelCase feature flag names (e.g. ThisIsAVeryLongFeatureFlagValue2026)
-  if (/^[A-Za-z][A-Za-z0-9]+$/.test(scanned)) {
-    return false;
+  // 12. Sensitive variable name with a token-shaped value: 12+ characters with no whitespace.
+  // Prose (e.g. "Enter your password to continue") is not flagged.
+  if (varName && SENSITIVE_VAR_NAME_PATTERN.test(varName)) {
+    if (
+      scanned.length >= 12 &&
+      !/\s/.test(scanned) &&
+      !BUILD_IDENTIFIER_VAR_PATTERN.test(varName)
+    ) {
+      return true;
+    }
   }
 
   return false;

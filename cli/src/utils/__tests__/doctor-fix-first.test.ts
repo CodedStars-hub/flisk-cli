@@ -63,6 +63,32 @@ describe("rankDoctorFixes", () => {
     expect(fixes).toEqual([]);
   });
 
+  it("shows the pinned install command, not flisk upgrade, for a pinnedFliskVersion mismatch (#1110)", () => {
+    const pinMismatch = fail("Flisk version", {
+      message: "flisk 1.4.86 does not match pinnedFliskVersion 1.4.80 in .flisk/project.json",
+      fix: [
+        "Run: npm install -g @flisk-sh/flisk@1.4.80",
+        "To move the pin deliberately, edit pinnedFliskVersion in .flisk/project.json.",
+      ].join("\n"),
+    });
+    expect(rankDoctorFixes([pinMismatch], "darwin")[0]?.command).toBe(
+      "npm install -g @flisk-sh/flisk@1.4.80",
+    );
+  });
+
+  it("keeps flisk upgrade for a plain outdated CLI and omits a malformed pin (#1110)", () => {
+    const tooOld = fail("Flisk version", {
+      message: "flisk 1.4.80 is older than the 1.4.86 this project requires (minFliskVersion)",
+      fix: "Run: flisk upgrade",
+    });
+    expect(rankDoctorFixes([tooOld], "darwin")[0]?.command).toBe("flisk upgrade");
+    const malformedPin = fail("Flisk version", {
+      message: '.flisk/project.json pinnedFliskVersion "latest" is not a version like "1.3.80"',
+      fix: 'Set pinnedFliskVersion to MAJOR.MINOR.PATCH (for example "1.3.80").',
+    });
+    expect(rankDoctorFixes([malformedPin], "darwin")).toEqual([]);
+  });
+
   it("prints one command per line", () => {
     const lines = formatFixFirst(rankDoctorFixes([diskWarning, runtime], "darwin"));
     expect(lines).toEqual([

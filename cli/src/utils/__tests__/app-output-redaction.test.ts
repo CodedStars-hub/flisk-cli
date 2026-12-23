@@ -281,7 +281,7 @@ describe("flisk up: a failed or timed-out wait", () => {
         queueMicrotask(() => child.emit("exit", 1));
         return child;
       },
-      readLog: () => log,
+      readLog: (_file, offset) => Buffer.from(log).subarray(offset),
       sleep: async (ms) => {
         clock += ms;
       },

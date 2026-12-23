@@ -1,17 +1,20 @@
 import { LOG_SEQ_SUB_MILLISECOND } from "../log-cursors.js";
-import { appendNativeLogLine } from "../native-log.js";
 import { createPrivateKeyLineGuard } from "../secret-redaction.js";
 /** Pipes a service child's stdout and stderr into its log file and the run's event callbacks. */
 export function pipeServiceStreams(name, child, options) {
-    pipeServiceOutput(name, child.stdout, "stdout", options);
-    pipeServiceOutput(name, child.stderr, "stderr", options);
+    // Resolves once both streams have ended and their last lines are queued to the log, so the exit
+    // marker can be written after everything the run printed (#867).
+    return Promise.all([
+        pipeServiceOutput(name, child.stdout, "stdout", options),
+        pipeServiceOutput(name, child.stderr, "stderr", options),
+    ]).then(() => undefined);
 }
 /** Pipes one service stream into its log file and the run's event callbacks. */
 export function pipeServiceOutput(name, stream, kind, options) {
     if (!stream)
-        return;
-    const logPath = options.logPath;
+        return Promise.resolve();
     let pending = "";
+    let isPausedForLog = false;
     let redactionWarningShown = false;
     // One guard per stream: a private key printed over many lines is masked from its BEGIN line to its END line.
     const keyGuard = createPrivateKeyLineGuard();
@@ -36,7 +39,17 @@ export function pipeServiceOutput(name, stream, kind, options) {
                 // NATIVE_LOG_MAX_BYTES, so it cannot grow without bound (#3720).
                 const now = new Date();
                 options.seq.value = Math.max(options.seq.value + 1, now.getTime() * LOG_SEQ_SUB_MILLISECOND);
-                appendNativeLogLine(logPath, `${now.toISOString()} #${options.seq.value} ${safeLine}\n`, options.logSizes);
+                const canContinue = options.logWriter.write(`${now.toISOString()} #${options.seq.value} ${safeLine}\n`);
+                if (!canContinue && !isPausedForLog && stream.pause) {
+                    // The log stream buffer is full: hold this output back until it drains, instead of queueing
+                    // lines in memory without bound. Lines already split from the current chunk still emit.
+                    isPausedForLog = true;
+                    stream.pause();
+                    void options.logWriter.flush().then(() => {
+                        isPausedForLog = false;
+                        stream.resume?.();
+                    });
+                }
             }
             catch {
                 // A full disk must not stop the service; the terminal still shows the line.
@@ -51,9 +64,19 @@ export function pipeServiceOutput(name, stream, kind, options) {
         for (const line of lines)
             emit(line);
     });
-    stream.on("end", () => {
-        if (pending)
-            emit(pending);
-        pending = "";
+    return new Promise((resolve) => {
+        let drained = false;
+        const finish = () => {
+            if (drained)
+                return;
+            drained = true;
+            if (pending)
+                emit(pending);
+            pending = "";
+            resolve();
+        };
+        stream.on("end", finish);
+        stream.on("close", finish);
+        stream.on("error", finish);
     });
 }

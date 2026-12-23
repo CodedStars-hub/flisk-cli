@@ -27,7 +27,8 @@ export const mcpCommand = new Command("mcp")
     "",
     "With both --read-only and --tools, only the named tools that change nothing are served. Each named",
     "tool that --read-only removes is reported on stderr (`up is not read-only; skipped because of",
-    "--read-only`) and the server still starts. An unknown tool name is an error (exit code 1).",
+    '--read-only`) and the server still starts. An unknown tool name, or an empty --tools "", is an',
+    "error (exit code 1).",
 ].join("\n"))
     .action(async (options) => {
     const tools = createFliskTools();
@@ -56,5 +57,8 @@ export const mcpCommand = new Command("mcp")
         void task.finally(() => pending.delete(task));
     });
     await new Promise((resolve) => lines.once("close", resolve));
+    // stdin closed: nobody will read the replies, so abort in-flight calls (and their child processes) instead of
+    // waiting for them to finish or time out.
+    server.close();
     await Promise.allSettled(pending);
 });

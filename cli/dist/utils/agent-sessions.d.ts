@@ -1,5 +1,9 @@
 import * as http from "node:http";
 export declare const AGENT_REQUEST_TIMEOUT_MS = 10000;
+/** IDs accepted by both the CLI and the MCP agent_sessions tool. */
+export declare const AGENT_SESSION_ID_MAX_LENGTH = 128;
+export declare const AGENT_SESSION_ID_PATTERN: RegExp;
+export declare function isAgentSessionId(value: unknown): value is string;
 /** One row of an agent's `GET /sessions` answer. Fields the agent did not send are null. */
 export interface AgentSessionSummary {
     sessionId: string;

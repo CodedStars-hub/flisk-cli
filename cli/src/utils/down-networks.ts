@@ -80,18 +80,30 @@ export function pruneProjectNetworks(
   existingNetworks?: readonly string[],
 ): PruneNetworksResult {
   const existing = new Set(existingNetworks ?? listProjectNetworks(commandRunner));
-  const result: PruneNetworksResult = { removed: [], kept: [] };
-  for (const name of projectNetworkNames(projectName)) {
-    if (!existing.has(name)) continue;
-    try {
-      commandRunner("docker", ["network", "rm", name]);
-      result.removed.push(name);
-    } catch (err) {
-      const stderr = String((err as { stderr?: Buffer | string }).stderr ?? err).trim();
-      result.kept.push({ name, reason: stderr.split(/\r?\n/)[0] ?? "" });
-    }
+  const targets = projectNetworkNames(projectName).filter((name) => existing.has(name));
+  if (targets.length === 0) return { removed: [], kept: [] };
+  try {
+    // One batched rm for every existing project network (#872), so pruning spawns
+    // docker twice in total (ls + rm) however many networks are present.
+    commandRunner("docker", ["network", "rm", ...targets]);
+    return { removed: targets, kept: [] };
+  } catch (err) {
+    // Docker removes the networks it can and reports each refused one on stderr,
+    // printing the removed names on stdout. Keep the removed/kept lists unchanged.
+    const stdout = String((err as { stdout?: Buffer | string }).stdout ?? "");
+    const removed = new Set(parseNetworkNames(stdout).filter((name) => targets.includes(name)));
+    const stderr = String((err as { stderr?: Buffer | string }).stderr ?? err).trim();
+    const lines = stderr.split(/\r?\n/).filter(Boolean);
+    return {
+      removed: targets.filter((name) => removed.has(name)),
+      kept: targets
+        .filter((name) => !removed.has(name))
+        .map((name) => ({
+          name,
+          reason: lines.find((line) => line.includes(name)) ?? lines[0] ?? "",
+        })),
+    };
   }
-  return result;
 }
 
 export interface PruneNetworksPlan {
