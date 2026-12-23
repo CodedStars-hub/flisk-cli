@@ -9,6 +9,8 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 - The MCP `agent_sessions` tool now accepts and validates the same session IDs as the CLI, including leading underscores, and rejects dotted or oversized IDs before starting the CLI (#1207).
 
+- The MCP `tool_add` tool now checks optional resource names with the same validator as `resource_create`, rejecting invalid names before launching the CLI and publishing the name constraints in its input schema (#1211).
+
 ## 1.4.89 (2026-12-22)
 
 - A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
