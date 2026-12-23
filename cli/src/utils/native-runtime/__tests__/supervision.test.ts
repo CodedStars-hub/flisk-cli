@@ -38,6 +38,9 @@ const baseService = (over: Partial<RunningService> = {}): RunningService => ({
   plan: basePlan(),
   startedAt: 0,
   quickCrashes: 0,
+  restartCount: 0,
+  restartTimestamps: [],
+  crashLooping: false,
   reprobeFailures: 0,
   gaveUp: false,
   isReady: false,
@@ -302,6 +305,33 @@ describe("restartSupervisedService", () => {
     const { host, notes } = fakeHost(service, { refreshPlan: () => "an output vanished" });
     await restartSupervisedService(host, "api", "r5");
     expect(notes).toContain("restart kept the previous plan: an output vanished");
+  });
+
+  it("resets crash-loop detection on manual restart while retaining the automatic restart count", async () => {
+    const service = baseService({
+      crashLooping: true,
+      restartCount: 4,
+      lastRestartAt: Date.now(),
+      restartTimestamps: [1, 2, 3, 4],
+      quickCrashes: 2,
+      lastExitCode: 1,
+    });
+    const { host } = fakeHost(service, {
+      spawn: () => {
+        service.child = { exitCode: null, signalCode: null } as ChildProcess;
+      },
+    });
+    expect(await restartSupervisedService(host, "api", "reset-loop")).toMatchObject({
+      state: "ready",
+    });
+    expect(service).toMatchObject({
+      crashLooping: false,
+      restartCount: 4,
+      lastRestartAt: undefined,
+      restartTimestamps: [],
+      quickCrashes: 0,
+      lastExitCode: 1,
+    });
   });
 
   it("fails fast instead of timing out when the restarted service went quiet after a startup error", async () => {

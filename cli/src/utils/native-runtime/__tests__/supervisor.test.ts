@@ -1,13 +1,14 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempDir, makeResource } from "../../../test-support/index.js";
+import { processStartTime } from "../../process-identity.js";
 import { planNativeRun } from "../plan.js";
 import { STARTUP_ERROR_REASON } from "../startup-error.js";
-import { nativeRunStatePath, readNativeRunState } from "../state.js";
+import { nativeRunStatePath, nativeServiceStates, readNativeRunState } from "../state.js";
 import { NativeSupervisor } from "../supervisor.js";
 
 const NODE = JSON.stringify(process.execPath);
@@ -60,6 +61,117 @@ describe("NativeSupervisor seam", () => {
 
     await supervisor.stop();
     expect(existsSync(nativeRunStatePath(root))).toBe(false);
+  });
+});
+
+describe("crash loops after readiness (#999)", () => {
+  it("tracks late crashes, increases backoff and only clears the loop after stable readiness", async () => {
+    const root = createTempDir();
+    const port = await freePort();
+    writeFileSync(
+      join(root, "api.mjs"),
+      `
+      import { createServer } from "node:http";
+      createServer((req, res) => {
+        res.end("ok");
+        if (req.url === "/crash") setTimeout(() => process.exit(1), 20);
+      }).listen(Number(process.env.PORT));
+    `,
+    );
+    const plan = planNativeRun(
+      [
+        nativeService(root, "api", {
+          command: `${NODE} api.mjs`,
+          port,
+          healthCheckPath: "/health",
+        }),
+      ],
+      {},
+      root,
+    );
+    const notes: string[] = [];
+    let holdIdentity = false;
+    let releaseIdentity = () => {};
+    const pendingIdentity = new Promise<void>((resolve) => {
+      releaseIdentity = resolve;
+    });
+    const supervisor = new NativeSupervisor(
+      root,
+      plan.services,
+      {
+        onNote: (_name, message) => notes.push(message),
+      },
+      {
+        restartDelayMs: 10,
+        startTimeOf: async (pid) => {
+          if (holdIdentity) await pendingIdentity;
+          return processStartTime(pid);
+        },
+      },
+    );
+    supervisors.push(supervisor);
+    expect(await supervisor.start()).toEqual([]);
+
+    // Simulate a 12-second lifetime on each attempt while running real child processes and probes.
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
+    const realTimeout = globalThis.setTimeout;
+    // Exercise the full stability timer without adding a minute to the test suite.
+    const timer = vi
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation(((
+        callback: (...args: unknown[]) => void,
+        delay?: number,
+        ...args: unknown[]
+      ) => realTimeout(callback, delay === 60_000 ? 1500 : delay, ...args)) as typeof setTimeout);
+    try {
+      for (let count = 1; count <= 3; count += 1) {
+        offset += 12_000;
+        holdIdentity = count === 3;
+        await fetch(`http://localhost:${port}/crash`);
+        if (holdIdentity) {
+          await vi.waitFor(() => {
+            expect(readNativeRunState(root)?.services.api).toMatchObject({
+              restartCount: count,
+              lastExitCode: 1,
+              lastRestartAt: expect.any(Number),
+              crashLooping: true,
+              ready: false,
+            });
+          });
+          releaseIdentity();
+        }
+        await vi.waitFor(() => {
+          expect(readNativeRunState(root)?.services.api).toMatchObject({
+            restartCount: count,
+            lastExitCode: 1,
+            ready: true,
+          });
+        });
+      }
+      expect(notes).toContain("exited with code 1; restarting in 0.01s");
+      expect(notes).toContain("exited with code 1; restarting in 0.02s");
+      expect(notes).toContain("exited with code 1; restarting in 0.04s");
+      expect(readNativeRunState(root)?.services.api?.crashLooping).toBe(true);
+      expect(nativeServiceStates(root, ["api"]).api).toMatchObject({
+        status: "error",
+        reason: "crash-looping",
+        exitCode: 1,
+      });
+      expect((await fetch(`http://localhost:${port}/health`)).ok).toBe(true);
+      await vi.waitFor(
+        () => {
+          expect(nativeServiceStates(root, ["api"]).api?.status).toBe("ready");
+        },
+        { timeout: 4000 },
+      );
+      expect(readNativeRunState(root)?.services.api?.restartCount).toBe(3);
+    } finally {
+      releaseIdentity();
+      timer.mockRestore();
+      clock.mockRestore();
+    }
   });
 });
 

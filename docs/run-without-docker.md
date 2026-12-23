@@ -116,9 +116,9 @@ A missing service `.env` is ignored. So `"PORT_API": "${API_PORT:-4000}"` picks 
 ## What `flisk up` does
 
 - **Order.** It starts services in `dependsOn` order. A service starts once every service it depends on is ready. Ready means the health URL answers; without `healthCheckPath`, that the port accepts connections; without a port, that the process is still running after a second. It waits up to 60 seconds per service.
-- **Stays honest.** A ready process keeps being probed with the same signal every `healthCheck.interval` seconds (default 5). After `healthCheck.retries` consecutive failures (default 3) `flisk status`, `--unhealthy`, `flisk logs --unhealthy` and MCP `status` report `unhealthy` with the reason; one success makes it `ready` again. `healthCheck.onFailure: "restart"` restarts it under the same five-restart limit, and `healthCheck: false` disables re-probing.
-- **Logs.** Each line of output is prefixed with the service name. Lines are also written, with a timestamp, to `.flisk/native/logs/<service>.log`, which is what `flisk logs` reads.
-- **Restarts.** A process that exits is started again after 1 second, then 2, 4, 8. After five quick exits in a row Flisk stops restarting it and says so. Set `"restart": "no"` for a one-shot job.
+- **Stays honest.** A ready process keeps being probed with the same signal every `healthCheck.interval` seconds (default 5). After `healthCheck.retries` consecutive failures (default 3) `flisk status`, `--unhealthy`, `flisk logs --unhealthy` and MCP `status` report `unhealthy` with the reason. A successful probe restores readiness unless a crash loop is still active. `healthCheck.onFailure: "restart"` restarts it under the same restart policy, and `healthCheck: false` disables re-probing.
+- **Logs.** Each line of output is prefixed with the service name. Lines are also written, with a timestamp, to `.flisk/native/logs/<service>.log`, which is what `flisk logs` reads. Current-run logs warn about an automatic restart in the last 60 seconds or an active crash loop and suggest `flisk logs --service <name> --run previous` to see the previous process's output.
+- **Restarts.** Automatic retries start after 250 ms, doubling up to 5 seconds for repeated crashes. After eight consecutive quick exits (less than 10 seconds each) Flisk stops retrying. Three automatic retries within 60 seconds mark a service as crash-looping, even if its replacement process answers its health check. `flisk status --strict`, `flisk wait` and `flisk up --wait` fail while a crash loop is active. A new process that stays ready for 60 seconds, or a manual `flisk restart`, clears the crash-loop condition. Set `"restart": "no"` for a one-shot job.
 - **Checks before it starts.** It refuses to start when a command's program is not installed, a port is already in use (it names the process that holds it), two services share a port, or a `dependsOn` name is not a service with a command.
 - **Nothing generated.** It writes `.flisk/project.json` the first time, plus `.flisk/native/` for logs and the process list (that folder ignores itself in git). No Dockerfile, Compose file, Tiltfile, Vite or TypeScript config.
 
@@ -143,7 +143,7 @@ A service that needs a key for local development (an auth secret, an encryption 
 | `flisk up --only web` | Starts `web` and what it depends on. |
 | `flisk up --json` | Prints one JSON line when every service is ready, with `"runtime": "native"` and each service's URL. |
 | `flisk down` | Stops every service, dependents first, and frees the ports. |
-| `flisk status` | Shows each service as ready, restarting, or not running. |
+| `flisk status` | Shows each service's state, automatic restart count and last exit code, including crash loops. |
 | `flisk restart api` | Stops `api` and starts it again with its current `command`, `env` and `dependsOn`, waiting for its health check; `flisk restart` alone restarts every service in `dependsOn` order. Both ask the running `flisk up` to do it. |
 | `flisk logs --service api --tail 50` | Recent output, merged across services in time order. `--since 5m` works too. |
 | `flisk doctor` | Checks only what the services need: their programs are installed, their `dependsOn` and ports are valid, and running services answer. It does not check Docker, Compose, Tilt or the gateway ports. |

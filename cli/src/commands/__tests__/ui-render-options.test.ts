@@ -23,7 +23,7 @@ vi.mock("../../utils/errors.js", async (importOriginal) => {
   return { ...actual, requireProjectRoot: requireProjectRootMock };
 });
 
-import { uiCommand } from "../ui.js";
+import { uiCommand } from "../ui-command.js";
 
 interface UIRootProps {
   animated?: boolean;

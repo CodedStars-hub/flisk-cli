@@ -245,7 +245,7 @@ describe("runNativeDemo", () => {
     });
     expect(code).toBe(0);
     expect(errors.join("\n")).toContain(
-      "Running the small demo as local processes (--no-docker was passed)",
+      "Running the demo as local processes (--no-docker was passed)",
     );
 
     const [command, args, options] = vi.mocked(spawn).mock.calls[0] ?? [];
@@ -257,7 +257,7 @@ describe("runNativeDemo", () => {
     expect(web).toMatchObject({ port: 3000, env: { API_URL: "http://localhost:4000" } });
 
     expect(open).toHaveBeenCalledWith("http://localhost:3000");
-    expect(stage.update).toHaveBeenCalledWith({ servicesReady: 2 });
+    expect(stage.update).toHaveBeenCalledWith({ servicesReady: 3 });
     const phases = vi
       .mocked(stage.update)
       .mock.calls.map(([patch]) => (patch as { phases?: { id: string; status: string }[] }).phases)
@@ -269,7 +269,7 @@ describe("runNativeDemo", () => {
     ]);
     expect(stage.finish).toHaveBeenCalledWith({
       urls: [],
-      summary: "2 app services · local processes · no Docker",
+      summary: "3 app services · local processes · no Docker",
       hint: "",
       version: "1.2.3",
     });
@@ -278,6 +278,7 @@ describe("runNativeDemo", () => {
     expect(logs).toEqual([
       "http://localhost:3000",
       "http://localhost:4000/api/menu",
+      `Your menu is ${join(dir, "data/menu.json")}: edit it and the page changes.`,
       `Stop it with \`flisk down\` in ${dir}.`,
     ]);
   });

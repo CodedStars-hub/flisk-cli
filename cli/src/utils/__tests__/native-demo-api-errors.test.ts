@@ -47,7 +47,7 @@ describe("demo menu API errors", () => {
     expect(await reply.json()).toEqual({
       error: "not found",
       code: "not_found",
-      hint: "This API answers GET /health and GET /api/menu.",
+      hint: "This API answers GET /health, GET /api/menu, GET and POST /api/orders, POST /api/kitchen/next and POST /api/orders/<id>/ready.",
     });
   });
 });

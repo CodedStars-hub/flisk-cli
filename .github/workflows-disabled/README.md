@@ -20,13 +20,15 @@ The files currently live in `.github/workflows/` are:
 - `contributor-merged.yml` — Thank-you note when a community PR is merged.
 - `discord-founding-role.yml` — Discord founding role bot.
 - `discord-seat-restore.yml` — Restore founding Discord seats.
-- `fork-ci-notice.yml` — Fork PR CI approval notice comment (never checks out fork code; #467).
+- `example-images.yml` — Builds changed example images on a push to main, in case a PR merged before its build finished.
 - `gel.yml` — GEL.
-- `pr-readiness.yml` — One comment per PR saying whether it is ready to merge (#464).
-- `pr-area-labels.yml` — PR area labels from changed paths. It also requests a
-  review from `sb123sb123` for JavaScript/TypeScript PRs; that is pre-existing
-  behaviour from before the re-enable, preserved as-is.
+- `main-autofix.yml` — Rebuilds a stale `cli/dist` after a push to main and opens a pull request with the result.
+- `release-token-check.yml` — Every Monday, makes the flisk-gel App tokens the release jobs need and opens one issue when it cannot.
+- `pr-bot.yml` — One job for the small PR bots, skipping bot authors: the fork PR CI approval notice (never checks out
+  fork code; #467), one comment per PR saying whether it is ready to merge (#464), and area labels from changed paths,
+  which also requests a review from `sb123sb123` for JavaScript/TypeScript PRs.
 - `deploy-app-builder-mcp.yml` — Deploy the Build Me an App worker (build.flisk.si, mcp.flisk.sh) when a merge touches `workers/app-builder-mcp/`.
+- `deploy-discord-bot-trigger.yml` — Deploy the hourly timer worker when a merge touches `workers/discord-bot-trigger/`.
 - `publish-cli-image.yml` — Publish CLI image.
 - `publish-mcp-registry.yml` — MCP Registry listing.
 - `rattle-toolchain.yml` — Bootstrap, publish and pin the Rattle toolchain that `--language rattle` images download.

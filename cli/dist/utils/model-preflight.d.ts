@@ -1,17 +1,26 @@
 import type { DiscoveredResource } from "../types/index.js";
 export declare const DEFAULT_MODEL_PULL_RETRIES = 3;
 export declare const DEFAULT_MODEL_PULL_DELAY_MS = 5000;
+export declare const DEFAULT_MODEL_PULL_CONCURRENCY = 3;
+/** One deadline for all pulls of a run, not one per attempt. */
+export declare const DEFAULT_MODEL_PULL_DEADLINE_MS = 600000;
 export interface ModelPullExecResult {
     status: number | null;
     stdout?: string;
     stderr?: string;
     error?: Error;
 }
-export type ModelPullExec = (command: string, args: string[]) => ModelPullExecResult;
+export type ModelPullExec = (command: string, args: string[], timeoutMs?: number) => ModelPullExecResult | Promise<ModelPullExecResult>;
 export type ModelPullSleep = (ms: number) => Promise<void>;
 export interface ModelPullOptions {
     maxAttempts?: number;
     retryDelayMs?: number;
+    /** Pulls running at the same time in `runModelPreflight` (default 3). */
+    concurrency?: number;
+    /** Total time for all pulls and retries in ms (default 600000). */
+    deadlineMs?: number;
+    /** Absolute `Date.now()` time after which no attempt starts; set by `runModelPreflight`. */
+    deadlineAt?: number;
     exec?: ModelPullExec;
     sleep?: ModelPullSleep;
     lookupEnv?: (name: string) => string | undefined;
@@ -68,7 +77,14 @@ export declare function collectRequiredModels(resources: readonly DiscoveredReso
  */
 export declare function pullModelWithRetries(model: string, options?: ModelPullOptions): Promise<ModelPullResult>;
 /**
- * Runs preflight pulls for all given models in sequence.
- * Halts on first failure after retries are exhausted and returns the failing model details.
+ * Lists the models Docker Model Runner already holds, using one `docker model list --json`.
+ * Returns an empty set when the command fails or prints something unexpected, so the
+ * caller then pulls every model as before.
+ */
+export declare function listLocalModels(exec?: ModelPullExec): Promise<Set<string>>;
+/**
+ * Runs preflight pulls for all given models, skipping models already present locally.
+ * Up to `concurrency` pulls run at once and all attempts share one deadline. After a
+ * failure no new pull starts; the first failing model in list order is reported.
  */
 export declare function runModelPreflight(models: readonly string[], options?: ModelPullOptions): Promise<ModelPreflightResult>;

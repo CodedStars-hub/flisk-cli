@@ -68,8 +68,14 @@ PRISMA_CLI_STASH_DIR_NAME = ".flisk-prisma-cli"
 ROOT_USER = "root"
 BUN_USER = RUNTIME
 
-PRISMA_GENERATE_COMMAND = "bunx prisma generate"
-PRISMA_GENERATE_RUN = "RUN " + PRISMA_GENERATE_COMMAND + "\n"
+# `bun run` starts the Prisma CLI installed in node_modules and never downloads one, unlike `bunx`, which fetches prisma@latest
+# when the CLI is missing. A service that declares only @prisma/client gets the CLI at the client's version first.
+PRISMA_GENERATE_COMMAND = "bun run prisma generate"
+PRISMA_GENERATE_RUN = (
+    "# Generate with the CLI in node_modules; add it at the installed @prisma/client's version when the service does not declare it\n"
+    + "RUN --mount=type=cache,target=/cache/bun,sharing=shared if [ ! -e " + PRISMA_BIN_REL_PATH + " ]; then PRISMA_VERSION=$(sed -n 's/.*\"version\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' " + PRISMA_CLIENT_PACKAGE_REL_PATH + "/package.json | head -n 1) && [ -n \"$PRISMA_VERSION\" ] && BUN_TMPDIR=/tmp BUN_INSTALL=/tmp/bun-install timeout 150 bun add --no-save --exact prisma@\"$PRISMA_VERSION\" --cache-dir=/cache/bun || exit 1; fi; "
+    + PRISMA_GENERATE_COMMAND + "\n"
+)
 PRISMA_MIGRATE_DEPLOY_SUBCOMMAND = "migrate deploy"
 PRISMA_GENERATE_SUBCOMMAND = "generate"
 

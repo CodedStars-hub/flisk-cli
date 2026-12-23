@@ -24,6 +24,7 @@ export const LEGACY = /(^|[^a-z0-9])tdk|topology development kit/i;
 // files, not exceptions to a rule), so they are not checked for staleness.
 export const SKIPPED = [
 	{ re: /(^|\/)CHANGELOG\.md$/, reason: "the changelog records what the old names were" },
+	{ re: /^docs\/changelog\.d\/(?!README)/, reason: "entries of the next changelog section" },
 	{ re: /^\.claude\/worktrees\//, reason: "other agents' working copies of this repo, not part of it" },
 	{
 		re: /^cli\/(Tiltfile|discovery|engine|ext|specs)(\/|$)/,

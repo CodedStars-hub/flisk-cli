@@ -5,7 +5,9 @@ RUN mkdir -p /job && chown node:node /job
 USER node
 WORKDIR /job
 # Prisma 6; Prisma 7 moved the datasource URL into prisma.config.ts.
-RUN npm install --no-audit --no-fund github:prisma/prisma#125ba793a84b226a4fdb9eb89d525413237d3bdf
+COPY --chown=node:node package.json package-lock.json ./
+# `prisma version` downloads the engines the skipped install script would have fetched, so the job needs no network at run time.
+RUN npm ci --ignore-scripts --no-audit --no-fund && npx --no-install prisma version
 COPY --chown=node:node prisma ./prisma
 # Flisk's DATABASE_URL is already Prisma-style (?schema=public), so it is used as is.
 # One-shot job: it has no server to probe and exits when the migration finishes, so the image disables the inherited check.

@@ -45,7 +45,8 @@ export function loadJobs(workflowsDir) {
 		const workflow =
 			YAML.parse(readFileSync(path.join(workflowsDir, file), "utf8")) ?? {};
 		const triggers = triggersOf(workflow);
-		const hasConcurrency = Boolean(workflow.concurrency?.group);
+		// A job may carry its own group instead, so a run whose job is skipped never cancels one that is working.
+		const workflowConcurrency = Boolean(workflow.concurrency?.group);
 		for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
 			jobs.push({
 				workflow: file,
@@ -54,7 +55,7 @@ export function loadJobs(workflowsDir) {
 				reusable: typeof job.uses === "string",
 				hasTimeout: job["timeout-minutes"] !== undefined,
 				triggers,
-				hasConcurrency,
+				hasConcurrency: workflowConcurrency || Boolean(job.concurrency?.group),
 			});
 		}
 	}

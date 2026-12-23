@@ -504,6 +504,42 @@ describe("flisk logs (in-process)", () => {
       });
     });
 
+    it("warns about recent restarts even when the latest process is ready (#999)", async () => {
+      const now = Date.now();
+      nativeRuntime.readNativeRunState.mockReturnValue({
+        pid: process.pid,
+        startedAt: new Date(now - 120_000).toISOString(),
+        services: {
+          api: { ready: true, restartCount: 1, lastExitCode: 1, lastRestartAt: now - 1_000 },
+          frontend: { ready: true, restartCount: 2, lastExitCode: 1, lastRestartAt: now - 90_000 },
+        },
+      });
+      nativeRuntime.nativeServiceStates.mockReturnValue({
+        api: { status: "ready" },
+        frontend: { status: "ready" },
+      });
+      nativeRuntime.readNativeLogLines.mockReturnValue([line("api", "ready again", "3")]);
+      const result = await runLogs([]);
+      expect(result.stdout).toContain("ready again");
+      expect(result.stderr).toContain("api restarted 1 time (last exit code: 1)");
+      expect(result.stderr).toContain("flisk logs --service api --run previous");
+      expect(result.stderr).not.toContain("frontend restarted");
+      const json = await runLogs(["--json"]);
+      expect(parseEnvelope(json.stdout).data.restarts).toEqual([
+        {
+          name: "api",
+          restartCount: 1,
+          lastExitCode: 1,
+          crashLooping: false,
+          next: "flisk logs --service api --run previous",
+        },
+      ]);
+      const other = await runLogs(["--json", "--service", "frontend"]);
+      expect(parseEnvelope(other.stdout).data).not.toHaveProperty("restarts");
+      const previous = await runLogs(["--json", "--service", "api", "--run", "previous"]);
+      expect(parseEnvelope(previous.stdout).data).not.toHaveProperty("restarts");
+    });
+
     it("rejects a numeric --run id that no selected service recorded, naming the runs that exist", async () => {
       const result = await runLogs(["--json", "--service", "api", "--run", "999"]);
       const envelope = parseEnvelope(result.stdout);
