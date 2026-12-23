@@ -4,6 +4,11 @@
 import { resourcesEnvelope } from "../../../commands/resources.js";
 import { RESOURCE_CREATE_TYPE_VALUES } from "../../../types/index.js";
 import {
+  AGENT_SESSION_ID_MAX_LENGTH,
+  AGENT_SESSION_ID_PATTERN,
+  isAgentSessionId,
+} from "../../../utils/agent-sessions.js";
+import {
   collectSidecarDependents,
   isGeneratedComposeContainer,
   resolveRestartCliTimeoutMs,
@@ -77,8 +82,18 @@ export const agentSessionsArgs = argSpec(
     }),
     option("--session-id", {
       arg: "sessionId",
-      as: "name",
-      description: "Session ID to read; omit it to list all sessions",
+      as: "raw",
+      coerce: (value) => {
+        if (!isAgentSessionId(value)) {
+          throw new FliskError(
+            `Invalid session id ${JSON.stringify(value)}: use 1-128 letters, digits, - or _.`,
+          );
+        }
+        return value;
+      },
+      schema: { pattern: AGENT_SESSION_ID_PATTERN.source, maxLength: AGENT_SESSION_ID_MAX_LENGTH },
+      description:
+        "Session ID to read (1-128 letters, digits, - or _); omit it to list all sessions",
     }),
     "--json",
   ],
@@ -251,9 +266,11 @@ export const toolAddArgs = argSpec(
     positional("tool-and-name", {
       arg: "name",
       // The spec argument is variadic (tool words plus name); this row binds only its second value.
-      as: "name",
+      as: "raw",
+      coerce: (value) => creatableResourceName(value),
+      schema: { pattern: KEBAB_CASE_REGEX.source, maxLength: MAX_RESOURCE_NAME_LENGTH },
       description:
-        "Resource name (default per tool, for example web, server, db); a name already in use is refused",
+        "Resource name (kebab-case; default per tool, for example web, server, db); a name already in use is refused",
     }),
     "--json",
     option("--stack", { as: "name", description: "Stack to assign the resource to" }),
