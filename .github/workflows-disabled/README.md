@@ -28,6 +28,7 @@ The files currently live in `.github/workflows/` are:
   fork code; #467), one comment per PR saying whether it is ready to merge (#464), and area labels from changed paths,
   which also requests a review from `sb123sb123` for JavaScript/TypeScript PRs.
 - `deploy-app-builder-mcp.yml` — Deploy the Build Me an App worker (build.flisk.si, mcp.flisk.sh) when a merge touches `workers/app-builder-mcp/`.
+- `deploy-discord-bot-trigger.yml` — Deploy the hourly timer worker when a merge touches `workers/discord-bot-trigger/`.
 - `publish-cli-image.yml` — Publish CLI image.
 - `publish-mcp-registry.yml` — MCP Registry listing.
 - `rattle-toolchain.yml` — Bootstrap, publish and pin the Rattle toolchain that `--language rattle` images download.

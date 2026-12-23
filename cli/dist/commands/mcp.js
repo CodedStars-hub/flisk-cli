@@ -56,5 +56,8 @@ export const mcpCommand = new Command("mcp")
         void task.finally(() => pending.delete(task));
     });
     await new Promise((resolve) => lines.once("close", resolve));
+    // stdin closed: nobody will read the replies, so abort in-flight calls (and their child processes) instead of
+    // waiting for them to finish or time out.
+    server.close();
     await Promise.allSettled(pending);
 });
