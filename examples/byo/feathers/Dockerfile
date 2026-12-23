@@ -3,7 +3,7 @@ RUN mkdir -p /app && chown node:node /app
 USER node
 WORKDIR /app
 COPY --chown=node:node package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --ignore-scripts --omit=dev
 COPY --chown=node:node server.js ./
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 CMD nc -z 127.0.0.1 ${PORT:-3000} || exit 1
 CMD ["node", "server.js"]

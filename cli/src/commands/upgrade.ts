@@ -1328,6 +1328,7 @@ export function createUpgradeCommand(): Command {
 
       let latestVersion: string | null = null;
       let binaryRelease: BinaryRelease | null = null;
+      let gitDefaultRef: string | null = null;
 
       if (installInfo.method === "binary" && installInfo.path) {
         if (!options.dryRun) {
@@ -1399,17 +1400,19 @@ export function createUpgradeCommand(): Command {
 
         try {
           execFileSync("git", ["fetch", "origin"], { cwd: installInfo.path, stdio: "pipe" });
+          const defaultRef = resolveGitDefaultRef(installInfo.path);
+          gitDefaultRef = defaultRef;
           const localHash = execFileSync("git", ["rev-parse", "HEAD"], {
             cwd: installInfo.path,
             encoding: "utf-8",
           }).trim();
-          const remoteHash = execFileSync("git", ["rev-parse", "origin/main"], {
+          const remoteHash = execFileSync("git", ["rev-parse", defaultRef], {
             cwd: installInfo.path,
             encoding: "utf-8",
           }).trim();
 
           if (localHash === remoteHash && !options.force) {
-            console.log(chalk.green("\n✅ Already up to date with origin/main!"));
+            console.log(chalk.green(`\n✅ Already up to date with ${defaultRef}!`));
             console.log(chalk.gray(`   Current: ${localHash.substring(0, 7)}`));
             console.log(chalk.gray("\n   Tip: Use --force to pull and rebuild anyway"));
             process.exit(0);
@@ -1461,7 +1464,9 @@ export function createUpgradeCommand(): Command {
           }
           if (installInfo.method === "git") {
             console.log(
-              chalk.gray("   Action: fetch origin, update from origin/HEAD, rebuild, and relink"),
+              chalk.gray(
+                `   Action: fetch origin, update from ${gitDefaultRef ?? "origin/HEAD"}, rebuild, and relink`,
+              ),
             );
           } else if (installInfo.method === "binary" && binaryRelease) {
             console.log(

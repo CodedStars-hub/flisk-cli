@@ -62,7 +62,7 @@ function buildServer() {
     'echo',
     {
       title: 'Echo',
-      description: 'Echo a message back',
+      description: "Use this tool to receive a message back. It takes a message as input and returns the same message.",
       inputSchema: { message: z.string() },
       // Hints for clients: this tool only reads, deletes nothing, answers the same input the same way and reaches nothing outside this server.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

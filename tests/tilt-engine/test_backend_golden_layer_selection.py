@@ -82,6 +82,10 @@ def test_migrator_uses_the_shared_l2_purger_and_pinned_prisma(tmp_path):
     assert 'bun add --production --no-save --exact prisma@"$PRISMA_VERSION"' in dockerfile
     assert "node_modules/@prisma/client/package.json" in dockerfile
     assert "COPY --from=l3_production_purger" in dockerfile
+    # Both installs keep their lifecycle scripts (native modules, Prisma engines) and say so for SonarCloud docker:S6505.
+    install_lines = [l for l in dockerfile.splitlines() if "bun install --production" in l or "bun add --production" in l]
+    assert len(install_lines) == 2, install_lines
+    assert all("# NOSONAR S6505:" in l for l in install_lines), install_lines
 
 
 def test_selection_uses_the_service_folder_check():

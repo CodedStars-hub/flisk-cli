@@ -28,6 +28,14 @@ test("hasFileOrPathMention detects repo paths and filenames while ignoring URLs"
   assert.equal(hasFileOrPathMention("Update CONTRIBUTING.md with the 5 bullets."), true);
   assert.equal(hasFileOrPathMention("See https://github.com/flisk-sh/flisk-cli/issues/236 only."), false);
   assert.equal(hasFileOrPathMention("General idea with no file pointer at all."), false);
+  assert.equal(hasFileOrPathMention("See ./docs/guide.md and ../cli/src/up.ts"), true);
+});
+
+test("hasFileOrPathMention stays fast on a long run of dotted path segments", () => {
+  const body = ` ${".a/".repeat(5000)}}`;
+  const started = Date.now();
+  assert.equal(hasFileOrPathMention(body), false);
+  assert.ok(Date.now() - started < 1000, "path regex backtracks catastrophically");
 });
 
 test("hasAcceptanceCriteria and hasDifficultyLabel detect issue hygiene signals", () => {

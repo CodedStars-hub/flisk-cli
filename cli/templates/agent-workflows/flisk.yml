@@ -14,9 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # The generated files must match service.json.
+      # The generated files are git-ignored, so a fresh checkout has none: generate them from service.json (this fails
+      # on an invalid manifest), then check that they match. The CLI version is pinned; `flisk upgrade` moves it.
+      - name: Generate the Flisk files
+        run: npx -y @flisk-sh/flisk@__FLISK_VERSION__ config regenerate
+
       - name: Check the generated Flisk files
-        run: npx -y @flisk-sh/flisk config verify --json
+        run: npx -y @flisk-sh/flisk@__FLISK_VERSION__ config verify --json
 
       # Generated env files hold values; a tracked one is almost always a mistake.
       - name: No env files or private keys in git

@@ -20,6 +20,8 @@ export interface McpTool {
   name: string;
   /** Former names that tools/call still accepts, so older agent configs keep working; tools/list shows only `name`. */
   aliases?: readonly string[];
+  /** Human-readable name shown by MCP clients. */
+  title?: string;
   description: string;
   inputSchema: Record<string, unknown>;
   annotations?: McpToolAnnotations;
@@ -210,8 +212,9 @@ export function createMcpServer(
         return reply(message.id, {});
       case "tools/list":
         return reply(message.id, {
-          tools: tools.map(({ name, description, inputSchema, annotations }) => ({
+          tools: tools.map(({ name, title, description, inputSchema, annotations }) => ({
             name,
+            ...(title ? { title } : {}),
             description,
             inputSchema,
             ...(annotations ? { annotations } : {}),

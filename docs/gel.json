@@ -59,7 +59,28 @@
     "site-files": "report",
     "legal-pages": "report",
     "crawl-trap": "report",
-    "agent-surface": "report"
+    "agent-surface": "report",
+    "mcp-server": "report",
+    "os-command-path": "report",
+    "js-regex-backtracking": "report",
+    "directory-policy": "report",
+    "conflict-markers": "report",
+    "docker-hardening": "report",
+    "workflow-global-install": "report",
+    "workflow-job-permissions": "report",
+    "bidi-chars": "report",
+    "html-sanitization": "report",
+    "privacy-page": "report",
+    "hardcoded-ip": "report",
+    "shell-install-scripts": "report",
+    "cleartext-url": "report",
+    "insecure-random": "report",
+    "docker-env-secret": "report",
+    "public-tmp-dir": "report",
+    "sri-integrity": "report",
+    "docker-pip-binary": "report",
+    "vite-client-types": "report",
+    "endowment": "report"
   },
   "report_reasons": {
     "frozen-install": "4 CI installs (npm install on windows and in flisk-import, bun add for Stryker) and 7 template/example package.json files have no lockfile; each needs a CI change that only a green run can prove",
@@ -80,6 +101,7 @@
       "📝 PR test summary",
       "📦 Pack CLI and published package smoke test",
       "📦 Package Smoke Test",
+      "🐳 Changed example images build",
       "🔎 Published npm Package Audit",
       "🔒 Dependency Audit",
       "🛠️ Workflow Audit",
@@ -166,7 +188,6 @@
       "tests/e2e/resource-types/bring-your-own/verify-byo-mixed.sh": 6,
       "tests/e2e/resource-types/bring-your-own/verify-byo-ports.sh": 10,
       "tests/e2e/resource-types/bring-your-own/verify-byo-providers.sh": 10,
-      "tests/e2e/resource-types/combined/run.sh": 5,
       "tests/e2e/resource-types/common.sh": 10,
       "tests/e2e/resource-types/migrator/run.sh": 15,
       "tests/e2e/resource-types/worker/run.sh": 8,
@@ -235,5 +256,23 @@
       "cli/src/utils/machine-output.ts": 1,
       "scripts/benchmark/cli-startup.mjs": 1
     }
+  },
+  "docker_hardening": {
+    "baseline": {
+      "examples/byo/angular-cli/Dockerfile": 1,
+      "examples/byo/create-astro/Dockerfile": 1,
+      "examples/byo/create-better-t-stack/Dockerfile": 1,
+      "examples/byo/create-mastra/Dockerfile": 1,
+      "examples/byo/create-nuxt/Dockerfile": 1,
+      "examples/byo/create-react-router/Dockerfile": 1,
+      "examples/byo/docusaurus/Dockerfile": 1,
+      "examples/byo/ember/Dockerfile": 1,
+      "examples/byo/rsbuild/Dockerfile": 1,
+      "examples/byo/solid-start/Dockerfile": 1,
+      "examples/byo/sveltekit/Dockerfile": 1
+    }
+  },
+  "mcp_server": {
+    "url": "https://build.flisk.si/mcp"
   }
 }
