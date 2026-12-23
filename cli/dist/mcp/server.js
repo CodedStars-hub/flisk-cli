@@ -135,8 +135,9 @@ export function createMcpServer(allTools, info, policy) {
                 return reply(message.id, {});
             case "tools/list":
                 return reply(message.id, {
-                    tools: tools.map(({ name, description, inputSchema, annotations }) => ({
+                    tools: tools.map(({ name, title, description, inputSchema, annotations }) => ({
                         name,
+                        ...(title ? { title } : {}),
                         description,
                         inputSchema,
                         ...(annotations ? { annotations } : {}),

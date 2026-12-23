@@ -1,7 +1,6 @@
 import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { Command } from "commander";
 import { Box, render, Text, useApp, useInput, useStdin, useStdout } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DetailPanel, HelpPanel, TabBar, TUIHeader } from "../components/index.js";
@@ -9,7 +8,6 @@ import { TABS } from "../components/TabBar.js";
 import { createTUITheme, fitTuiSegments, TUIThemeContext, useTUITheme, } from "../components/ui-theme.js";
 import { fetchAgentOverview } from "../utils/agent-sessions.js";
 import { clearDiscoveryCache } from "../utils/discovery-context.js";
-import { errorFactories, requireProjectRoot } from "../utils/errors.js";
 import { formatCount } from "../utils/formatting.js";
 import { readSavedHostPortPlan } from "../utils/host-port-config.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
@@ -20,7 +18,6 @@ import { clearMetadataCache, discoverResources, discoverStacks, getResourceMetad
 import { singleFlight } from "../utils/single-flight.js";
 import { createStatusMessageController } from "../utils/status-message.js";
 import { getListRowFromMouseY, getTerminalRuleWidth } from "../utils/terminal-layout.js";
-import { isTiltAvailable } from "../utils/tilt.js";
 import { loadTiltEvents, TiltEventsLoadError } from "../utils/tilt-events.js";
 import { getTiltPollingPort } from "../utils/tilt-startup.js";
 import { formatUiKeyHint } from "../utils/ui-keymap.js";
@@ -290,6 +287,9 @@ export const TUIApp = ({ animated = true }) => {
             });
         }
         if (activeTab === "config") {
+            if (selectedServiceData) {
+                return [];
+            }
             return filteredServices.map((s) => {
                 const stackPrefix = s.stack && s.stack !== "unknown" ? `${s.stack}/` : "";
                 const stackLabel = s.stack ? ` [${s.stack}]` : "";
@@ -353,6 +353,9 @@ export const TUIApp = ({ animated = true }) => {
             }
         }
         else if (activeTab === "config") {
+            if (hasSelectedService) {
+                return;
+            }
             setSelectedService(item.value);
             statusMessage.show(`Viewing config for: ${item.value}`, 2000);
         }
@@ -697,24 +700,9 @@ export const TUIApp = ({ animated = true }) => {
                                     , { color: segment.color, bold: segment.bold, children: segment.text }, index))) }) }))] })] }))] }));
 };
 const TUIRoot = ({ animated, highContrast, }) => (_jsx(TUIThemeContext.Provider, { value: createTUITheme(Boolean(highContrast)), children: _jsx(TUIApp, { animated: animated }) }));
-export const uiCommand = new Command("ui")
-    .description("Terminal dashboard to watch and manage your stacks and services")
-    .alias("interactive")
-    .option("-v, --verbose", "Enable verbose output", false)
-    .option("--no-animations", "Disable animations")
-    .option("--high-contrast", "Enable high contrast mode")
-    .addHelpText("after", "\nExamples:\n  flisk ui\n  flisk ui --high-contrast\n  flisk ui --no-animations")
-    .action(async (options) => {
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        errorFactories.interactiveTerminalRequired("flisk ui").exit();
-    }
-    const tiltAvailable = await isTiltAvailable();
-    if (!tiltAvailable) {
-        errorFactories.tiltNotInstalled().exit();
-    }
-    requireProjectRoot();
+export function renderUi(options) {
     // The app has no Static content, so its live layout starts at row 1 in the alternate screen.
     render(_jsx(TUIRoot, { animated: options.animations, highContrast: options.highContrast }), {
         alternateScreen: true,
     });
-});
+}

@@ -43,7 +43,7 @@ Your versions and numbers will differ.
 | `○` | Skipped. For example, the Bun check waits until you are inside a project. |
 | `✗` | A problem you must fix before `flisk up` will work. |
 
-When something must be fixed, doctor lists one command per problem under `Fix first`, most blocking first. Warnings never go there: their commands are listed under `Warnings`, and a run with only warnings ends with `⚠ Doctor passed with 1 warning.` and exit code 0.
+When something must be fixed, doctor lists one command per problem under `Fix first`, most blocking first. Warnings never go there: their commands are listed under `Warnings`, and a run with only warnings ends with `⚠ Doctor passed with 1 warning.` and exit code 0. With any `✗`, for example when Docker or Tilt is missing, it ends with exit code 1.
 
 ## What just happened
 
@@ -65,5 +65,7 @@ Run flisk doctor, explain every warning and error in plain words, and fix what y
 ## Stuck?
 
 - **`flisk: command not found`:** run `npm install -g @flisk-sh/flisk`, then open a new terminal.
+- **`Docker is not installed`:** install it, then run `flisk doctor` again. The short lesson [Install Docker and check it](https://learn.flisk.si/courses/docker/install-and-check) shows how.
 - **`Docker daemon is not running`:** start Docker Desktop (or your Docker engine) and run `flisk doctor` again.
+- **`Tilt CLI not found`:** run the install command that doctor prints, then open a new terminal. If it is still not found, see [Fix the common Tilt errors](https://learn.flisk.si/courses/tilt/fix-common-errors). To install it step by step, see [Install Tilt and check it](https://learn.flisk.si/courses/tilt/install-and-check).
 - **Two Flisk installs warning:** keep one. Remove the others or run `flisk upgrade`.

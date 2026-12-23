@@ -123,9 +123,9 @@ run_install() {
   # Use timeout with explicit concurrency limit
   timeout "$INSTALL_TIMEOUT_SECONDS" \
     bun install $args \
-    --concurrent-tasks "$BUN_INSTALL_CONCURRENCY" \
+    --network-concurrency "$BUN_INSTALL_CONCURRENCY" \
     --concurrent-scripts "$BUN_INSTALL_CONCURRENCY" \
-    $MIN_RELEASE_AGE_FLAG $BUN_CACHE_FLAG $BUN_VERBOSE_FLAG >"$BUN_INSTALL_LOG" 2>&1
+    $MIN_RELEASE_AGE_FLAG $BUN_CACHE_FLAG $BUN_VERBOSE_FLAG >"$BUN_INSTALL_LOG" 2>&1 # NOSONAR S6505: the image build needs lifecycle scripts (native modules); --concurrent-scripts bounds them
   local code=$?
   set -e
   return $code

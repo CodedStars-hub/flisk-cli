@@ -40,6 +40,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "abcdef1234567\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "abcdef1234567\n";
         return "";
       });
@@ -53,6 +54,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "abcdef1234567\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "abcdef1234567\n";
         return "";
       });
@@ -67,6 +69,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "aaaaaaa111111\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "bbbbbbb222222\n";
         return "";
       });
@@ -75,7 +78,43 @@ describe("upgradeCommand action handler", () => {
       expect(res.status).toBe(0);
       expect(res.stdout).toContain("Release channel: git (origin)");
       expect(res.stdout).toContain("Updates available:");
-      expect(res.stdout).toContain("Action: fetch origin, update from origin/HEAD");
+      expect(res.stdout).toContain("Action: fetch origin, update from origin/main");
+    });
+
+    it("compares against origin/master in preflight when the default branch is master", async () => {
+      m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
+        if (args[0] === "fetch") return "";
+        if (args[0] === "symbolic-ref") return "origin/master\n";
+        if (args[0] === "rev-parse" && args[1] === "HEAD") return "abcdef1234567\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/master") return "abcdef1234567\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/main") {
+          throw new Error("fatal: ambiguous argument 'origin/main'");
+        }
+        return "";
+      });
+
+      const res = await runUpgrade([]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Already up to date with origin/master!");
+    });
+
+    it("names origin/master in the dry run plan when the default branch is master", async () => {
+      m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
+        if (args[0] === "fetch") return "";
+        if (args[0] === "symbolic-ref") return "origin/master\n";
+        if (args[0] === "rev-parse" && args[1] === "HEAD") return "aaaaaaa111111\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/master") return "bbbbbbb222222\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/main") {
+          throw new Error("fatal: ambiguous argument 'origin/main'");
+        }
+        return "";
+      });
+
+      const res = await runUpgrade(["--dry-run"]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Updates available:");
+      expect(res.stdout).toContain("Action: fetch origin, update from origin/master");
+      expect(res.stderr).not.toContain("Could not check git remote");
     });
 
     it("warns and continues when git remote check fails", async () => {
@@ -94,6 +133,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "aaaaaaa111111\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "bbbbbbb222222\n";
         if (args[0] === "status" && args[1] === "--porcelain") return " M cli/src/foo.ts";
         return "";

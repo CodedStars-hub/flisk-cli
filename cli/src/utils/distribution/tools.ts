@@ -31,6 +31,7 @@ const NON_JS_LANGUAGES = new Set([
   "python",
   "go",
   "rust",
+  "rattle",
   "java",
   "ruby",
   "php",

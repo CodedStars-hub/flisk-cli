@@ -57,6 +57,7 @@ export function createFliskTools(run = runFliskCli, up = defaultUpDeps) {
         const toolHandler = spec.run(deps);
         return {
             name: spec.name,
+            ...(spec.title ? { title: spec.title } : {}),
             ...(spec.aliases ? { aliases: spec.aliases } : {}),
             description: `${spec.description} CLI equivalent: \`${MCP_CLI_EQUIVALENTS[spec.name] ?? "unknown"}\`.`,
             inputSchema: spec.inputSchema,

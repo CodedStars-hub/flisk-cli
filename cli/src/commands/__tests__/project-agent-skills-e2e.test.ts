@@ -16,6 +16,8 @@ describe("flisk project writes the agent skills", () => {
     root = mkdtempSync(join(tmpdir(), "flisk-project-skills-"));
     const out = runFlisk(["project", "--yes"], root);
     expect(out).toContain("Added agent skills");
+    // The workflow runs on every push and PR, so the output names it (#1001).
+    expect(out).toContain("Added .github/workflows/flisk.yml");
     expect(existsSync(join(root, ".claude", "skills", "flisk-build", "SKILL.md"))).toBe(true);
     expect(existsSync(join(root, ".agents", "skills", "flisk-build", "SKILL.md"))).toBe(true);
     expect(existsSync(join(root, "AGENTS.md"))).toBe(true);

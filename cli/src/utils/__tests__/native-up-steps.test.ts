@@ -281,6 +281,25 @@ describe("nativeUpStaticPreflight", () => {
 });
 
 describe("nativeUpExistingRun", () => {
+  it("fails a repeated up when a selected local service is crash-looping", async () => {
+    runtime.readNativeRunState.mockReturnValue({
+      pid: 999_999,
+      services: {
+        api: { ready: true, crashLooping: true, lastExitCode: 1, restartCount: 3 },
+        web: { ready: true },
+      },
+    });
+    runtime.isProcessAlive.mockReturnValue(true);
+    const emit = vi.fn();
+    const run = runFor({ emit });
+    await expect(nativeUpExistingRun(run)).rejects.toBeInstanceOf(ExitCalled);
+    expect(emit.mock.calls[0]?.[0]).toMatchObject({
+      ok: false,
+      alreadyRunning: true,
+      failures: [{ name: "api", reason: "crash-looping", exitCode: 1 }],
+    });
+    expect(runtime.stopNativeRun).not.toHaveBeenCalled();
+  });
   it("reports a live run, marks the run finished and starts nothing", async () => {
     runtime.readNativeRunState.mockReturnValue({ pid: 999_999 });
     runtime.isProcessAlive.mockReturnValue(true);
@@ -579,6 +598,43 @@ describe("nativeUpStart", () => {
     nativeUpGuards(run);
     return run;
   };
+
+  it("fails startup when an early service becomes crash-looping before the other services finish starting", async () => {
+    const root = createTempDir();
+    const stateDir = join(root, ".flisk", "native");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(
+      join(stateDir, "run.json"),
+      JSON.stringify({
+        pid: process.pid,
+        services: {
+          api: {
+            pid: process.pid,
+            ready: true,
+            restartCount: 3,
+            lastExitCode: 1,
+            crashLooping: true,
+          },
+          web: { pid: process.pid, ready: true },
+        },
+      }),
+    );
+    runtime.supervisorStart.mockResolvedValue([]);
+    const emit = vi.fn();
+    const exit = vi.fn();
+    const run = supervisedRun({
+      projectRoot: root,
+      emit,
+      exit: exit as unknown as (code: number) => never,
+    });
+    await nativeUpStart(run);
+    expect(emit.mock.calls[0]?.[0]).toMatchObject({
+      ok: false,
+      failures: [{ name: "api", reason: "crash-looping", exitCode: 1 }],
+    });
+    expect(runtime.supervisorStop).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
 
   it("reports failed starts with the service's last lines, stops and exits 1", async () => {
     const root = createTempDir();

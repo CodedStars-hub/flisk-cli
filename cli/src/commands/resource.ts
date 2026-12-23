@@ -1560,7 +1560,7 @@ export const resourceCommand = addProjectOption(
     "--frameworks",
     "List registered frameworks for the resource type and exit (--type frontend, --type backend, --type database, --type queue, --type storage, --type mail, --type payment)",
   )
-  .option("--language <id>", "Backend language: bun (default), python, go, rust, node")
+  .option("--language <id>", "Backend language: bun (default), python, go, rust, node, rattle")
   .option(
     "-s, --stack <stack>",
     `Stack to assign resource to (default: "${DEFAULT_STACK_NAME}" for a new project)`,

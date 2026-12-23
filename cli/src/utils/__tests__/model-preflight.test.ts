@@ -312,6 +312,7 @@ describe("runModelPreflight", () => {
   it("pulls all required models in sequence", async () => {
     const pulledModels: string[] = [];
     const exec: ModelPullExec = vi.fn().mockImplementation((_cmd, args) => {
+      if (args[1] === "list") return { status: 1, stderr: "no list" };
       pulledModels.push(args[2] as string);
       return { status: 0, stdout: "ok" };
     });
@@ -320,6 +321,7 @@ describe("runModelPreflight", () => {
     const result = await runModelPreflight(["ai/smollm2", "ai/granite-embedding-multilingual"], {
       exec,
       sleep,
+      concurrency: 1,
     });
 
     expect(result).toEqual({
@@ -332,6 +334,7 @@ describe("runModelPreflight", () => {
 
   it("stops immediately and reports the failing model when retries are exhausted", async () => {
     const exec: ModelPullExec = vi.fn().mockImplementation((_cmd, args) => {
+      if (args[1] === "list") return { status: 1, stderr: "no list" };
       const model = args[2] as string;
       if (model === "ai/smollm2") {
         return { status: 0, stdout: "ok" };
@@ -345,7 +348,7 @@ describe("runModelPreflight", () => {
 
     const result = await runModelPreflight(
       ["ai/smollm2", "ai/granite-embedding-multilingual", "ai/qwen3:8B"],
-      { exec, sleep },
+      { exec, sleep, concurrency: 1 },
     );
 
     expect(result).toEqual({
@@ -355,6 +358,97 @@ describe("runModelPreflight", () => {
       error: "writing blob: remove incomplete file: no such file or directory",
     });
     // Third model (ai/qwen3:8B) should not have been called
-    expect(exec).toHaveBeenCalledTimes(4); // 1 for smollm2 + 3 for granite
+    expect(exec).toHaveBeenCalledTimes(5); // 1 list + 1 for smollm2 + 3 for granite
+  });
+});
+
+describe("runModelPreflight with models already present", () => {
+  const listing = JSON.stringify([
+    { id: "a", tags: ["docker.io/ai/smollm2:latest"] },
+    { id: "b", tags: ["ai/qwen3:8B"] },
+  ]);
+
+  it("does not pull a model that docker model list already reports (#884)", async () => {
+    const calls: string[][] = [];
+    const exec: ModelPullExec = (_cmd, args) => {
+      calls.push(args);
+      return args[1] === "list" ? { status: 0, stdout: listing } : { status: 0, stdout: "ok" };
+    };
+    const result = await runModelPreflight(["ai/smollm2", "ai/qwen3:8B", "ai/other"], { exec });
+    expect(result).toEqual({ ok: true, pulled: ["ai/other"] });
+    expect(calls.filter((a) => a[1] === "pull")).toEqual([["model", "pull", "ai/other"]]);
+    expect(calls.filter((a) => a[1] === "list")).toHaveLength(1);
+  });
+
+  it("pulls every model when the list output is not JSON", async () => {
+    const exec: ModelPullExec = vi
+      .fn()
+      .mockImplementation((_cmd, args) =>
+        args[1] === "list" ? { status: 0, stdout: "not json" } : { status: 0, stdout: "ok" },
+      );
+    const result = await runModelPreflight(["ai/smollm2"], { exec });
+    expect(result).toEqual({ ok: true, pulled: ["ai/smollm2"] });
+  });
+});
+
+describe("runModelPreflight concurrency and deadline (#884)", () => {
+  it("pulls missing models concurrently up to the limit", async () => {
+    let active = 0;
+    let peak = 0;
+    const exec: ModelPullExec = async (_cmd, args) => {
+      if (args[1] === "list") return { status: 0, stdout: "[]" };
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 10));
+      active--;
+      return { status: 0, stdout: "ok" };
+    };
+    const models = ["ai/a", "ai/b", "ai/c", "ai/d", "ai/e"];
+    const result = await runModelPreflight(models, { exec, concurrency: 2 });
+    expect(result).toEqual({ ok: true, pulled: models });
+    expect(peak).toBe(2);
+  });
+
+  it("does not block the event loop while a pull runs", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 2);
+    const exec: ModelPullExec = async (_cmd, args) => {
+      if (args[1] === "list") return { status: 0, stdout: "[]" };
+      await new Promise((r) => setTimeout(r, 30));
+      return { status: 0, stdout: "ok" };
+    };
+    await runModelPreflight(["ai/a"], { exec });
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(2);
+  });
+
+  it("stops retrying once the shared deadline has passed", async () => {
+    let now = 1_000;
+    const dateNow = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const timeouts: Array<number | undefined> = [];
+      const exec: ModelPullExec = (_cmd, args, timeoutMs) => {
+        if (args[1] === "list") return { status: 0, stdout: "[]" };
+        timeouts.push(timeoutMs);
+        now += 400;
+        return { status: 1, stderr: "boom" };
+      };
+      const sleep: ModelPullSleep = async () => {};
+      const result = await runModelPreflight(["ai/a"], {
+        exec,
+        sleep,
+        deadlineMs: 1000,
+        maxAttempts: 10,
+      });
+      expect(result.ok).toBe(false);
+      // 400 ms per attempt against a 1000 ms deadline: three attempts, then stop.
+      expect(timeouts).toEqual([1000, 600, 200]);
+      if (!result.ok) {
+        expect(result.attempts).toBe(3);
+        expect(result.error).toContain("deadline");
+      }
+    } finally {
+      dateNow.mockRestore();
+    }
   });
 });
