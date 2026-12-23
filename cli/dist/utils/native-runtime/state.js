@@ -180,7 +180,7 @@ export function nativeServiceStates(projectRoot, services, options = {}) {
                     name,
                     service.ready
                         ? { status: "ready", reason: NATIVE_UNSUPERVISED_REASON }
-                        : withExitCode({ status: "pending", reason: NATIVE_UNSUPERVISED_REASON }),
+                        : { status: "pending", reason: NATIVE_UNSUPERVISED_REASON },
                 ];
             }
             return [
