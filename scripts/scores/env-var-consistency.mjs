@@ -33,6 +33,7 @@ const SKIPPED = [
 	},
 	{ re: /^openspec\//, reason: "proposals and archived changes describe past and future designs, not the current code" },
 	{ re: /(^|\/)CHANGELOG\.md$/, reason: "the changelog records names that no longer exist" },
+	{ re: /^docs\/changelog\.d\/(?!README)/, reason: "entries of the next changelog section" },
 	{ re: /^docs\/benchmarks\/results\//, reason: "recorded results" },
 	{ re: /^docs\/contributing\/translations\//, reason: "translations repeat the English page, which is compared" },
 	{

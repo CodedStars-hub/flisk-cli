@@ -62,4 +62,5 @@ def frontend_build_plan(package_json_path):
         if not value.startswith(_IMAGE_CONFIG_DIR):
             return _default_plan()
 
-    return {'build_cmd': 'bunx vite build' + extra_args, 'typecheck': True, 'typecheck_cmd': 'bunx tsc --noEmit'}
+    # `bun run` starts the Vite installed in node_modules; `bunx` would download an unpinned one when it is missing.
+    return {'build_cmd': 'bun run vite build' + extra_args, 'typecheck': True, 'typecheck_cmd': 'bunx tsc --noEmit'}

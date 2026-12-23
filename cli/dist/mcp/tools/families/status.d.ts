@@ -14,7 +14,7 @@ export declare const doctorArgs: import("../../spec-args.js").ArgSpec;
  */
 export declare const doctorRun: ({ run }: {
     run: RunFlisk;
-}) => (args: Record<string, unknown>) => Promise<McpToolResult>;
+}) => (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
 /** The `status` tool's arguments, bound to the `flisk status` spec. */
 export declare const statusArgs: import("../../spec-args.js").ArgSpec;
 /** `flisk status --json`, narrowed by `unhealthy` and `stack` the way the CLI does. */

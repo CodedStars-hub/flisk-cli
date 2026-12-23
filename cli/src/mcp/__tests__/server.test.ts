@@ -419,3 +419,118 @@ describe("mcp server unknown arguments", () => {
     expect((res.result as ToolCallResult).isError).toBe(false);
   });
 });
+
+describe("mcp server cancellation", () => {
+  it("aborts the signal of an in-flight call when the client sends notifications/cancelled", async () => {
+    let seen: AbortSignal | undefined;
+    const slow: McpTool = {
+      ...echo,
+      name: "slow",
+      handler: (_args, signal) => {
+        seen = signal;
+        return new Promise(() => {});
+      },
+    };
+    const cancelServer = createMcpServer([slow], { name: "flisk", version: "1.0.0" });
+    void cancelServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "slow", arguments: {} },
+      }),
+    );
+    const reply = await cancelServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 7 },
+      }),
+    );
+    expect(reply).toBeNull();
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it("aborts every in-flight call when the client closes stdin (close)", async () => {
+    const signals: AbortSignal[] = [];
+    const slow: McpTool = {
+      ...echo,
+      name: "slow",
+      handler: (_args, signal) => {
+        if (signal) signals.push(signal);
+        // Like a real tool: it stops when its signal aborts.
+        return new Promise((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+        );
+      },
+    };
+    const closeServer = createMcpServer([slow], { name: "flisk", version: "1.0.0" });
+    const first = closeServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "slow", arguments: {} },
+      }),
+    );
+    const second = closeServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "slow", arguments: {} },
+      }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    closeServer.close();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    // The aborted calls send no reply: stdout is the protocol channel and nobody is reading it any more.
+    expect(await first).toBeNull();
+    expect(await second).toBeNull();
+  });
+
+  it("keeps a numeric id and a string id apart, and a repeated id does not overwrite the first call", async () => {
+    const signals: Record<string, AbortSignal> = {};
+    const slow: McpTool = {
+      ...echo,
+      name: "slow",
+      handler: (args, signal) => {
+        if (signal) signals[String(args.tag)] = signal;
+        return new Promise(() => {});
+      },
+    };
+    const idServer = createMcpServer([slow], { name: "flisk", version: "1.0.0" });
+    const call = (id: number | string, tag: string) =>
+      idServer.handleLine(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: "slow", arguments: { tag } },
+        }),
+      );
+    void call(1, "numeric");
+    void call("1", "string");
+    void call(5, "first");
+    void call(5, "second");
+    await new Promise((resolve) => setImmediate(resolve));
+    await idServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: "1" },
+      }),
+    );
+    expect(signals.string?.aborted).toBe(true);
+    expect(signals.numeric?.aborted).toBe(false);
+    await idServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 5 },
+      }),
+    );
+    expect(signals.first?.aborted).toBe(true);
+    expect(signals.second?.aborted).toBe(true);
+  });
+});

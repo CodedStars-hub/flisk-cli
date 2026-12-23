@@ -235,6 +235,20 @@ describe("startUp", () => {
     expect(r.isError).toBe(true);
     expect(JSON.stringify(r.data)).toContain("Could not start flisk up");
   });
+  it("stops the started up and returns at once when its call is cancelled", async () => {
+    const { deps, child } = fakeUp({ logs: [""] });
+    // No real process group is signalled: the fake child has no pid, so the kill is the mock below.
+    const kill = vi.fn();
+    Object.assign(child, { pid: undefined, kill });
+    const controller = new AbortController();
+    // The first wait ends by cancelling the call, as a notifications/cancelled or a closed stdin would.
+    deps.sleep = async () => controller.abort();
+    const r = await startUp({ waitSeconds: 60 }, deps, controller.signal);
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.data)).toContain("cancelled");
+    expect(kill).toHaveBeenCalledWith("SIGTERM");
+    expect(child.unref).not.toHaveBeenCalled();
+  });
   it("returns started + a polling hint, and detaches, when nothing happens within the window", async () => {
     const { deps, child, logFile } = fakeUp({ logs: [""] });
     const r = await startUp({ waitSeconds: 3 }, deps);

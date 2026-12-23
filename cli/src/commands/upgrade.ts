@@ -210,9 +210,15 @@ export function detectAllInstallations(): InstallInfo[] {
     if (install.method === "unknown" || !install.path) continue;
     let key = install.path;
     try {
-      if (install.method === "binary") key = realpathSync(install.path);
+      // A global npm/bun install is a PATH symlink to the real file, and the
+      // running install reports that real file, so resolve links before
+      // deduping or one install counts twice (#1107).
+      if (install.method === "binary" || install.method === "npm" || install.method === "bun") {
+        key = realpathSync(install.path);
+      }
     } catch {}
-    unique.set(`${install.method}:${key}`, install);
+    const mapKey = `${install.method}:${key}`;
+    if (!unique.has(mapKey)) unique.set(mapKey, install);
   }
   return [...unique.values()];
 }
