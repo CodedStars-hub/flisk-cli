@@ -497,6 +497,64 @@ describe("detectInstallation and detectInstallationForPath", () => {
 });
 
 describe("detectAllInstallations", () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "flisk-detect-all-test-"));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  function makeNpmInstall(prefix: string): { linkBin: string; realBin: string } {
+    const realBin = join(
+      tempDir,
+      prefix,
+      "lib",
+      "node_modules",
+      "@flisk-sh",
+      "flisk",
+      "cli",
+      "bin",
+      "flisk.js",
+    );
+    mkdirSync(dirname(realBin), { recursive: true });
+    writeFileSync(realBin, "#!/usr/bin/env node");
+    const linkBin = join(tempDir, prefix, "bin", "flisk");
+    mkdirSync(dirname(linkBin), { recursive: true });
+    symlinkSync(realBin, linkBin);
+    return { linkBin, realBin };
+  }
+
+  it("counts a single npm install once when PATH holds its symlink (#1107)", () => {
+    const { linkBin, realBin } = makeNpmInstall("clean-npm");
+    const origArgv1 = process.argv[1];
+    process.argv[1] = realBin;
+    try {
+      m.findAllOnPathMock.mockReturnValueOnce([linkBin]);
+      const all = upgrade.detectAllInstallations();
+      expect(all).toEqual([{ method: "npm", path: realpathSync(realBin) }]);
+    } finally {
+      process.argv[1] = origArgv1;
+    }
+  });
+
+  it("keeps two npm prefixes as two installations (#1107)", () => {
+    const first = makeNpmInstall("old-npm");
+    const second = makeNpmInstall("clean-npm");
+    const origArgv1 = process.argv[1];
+    process.argv[1] = first.realBin;
+    try {
+      m.findAllOnPathMock.mockReturnValueOnce([first.linkBin, second.linkBin]);
+      const all = upgrade.detectAllInstallations();
+      expect(all).toHaveLength(2);
+      expect(all.map((install) => install.method)).toEqual(["npm", "npm"]);
+    } finally {
+      process.argv[1] = origArgv1;
+    }
+  });
+
   it("deduplicates multiple binary entries and ignores unknown", () => {
     m.findOnPathMock.mockReturnValue(null);
     m.findAllOnPathMock.mockReturnValueOnce([

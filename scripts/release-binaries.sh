@@ -243,14 +243,9 @@ EOF
   # Releases are hosted separately from source, so their tags cannot drive
   # GitHub's built-in notes or contributor attribution. Build the preview from
   # the source changelog and merged PRs since the previous binary release.
-  changelog_body="$(awk '
-    /^## Unreleased[[:space:]]*$/ { in_unreleased = 1; next }
-    /^## / && in_unreleased { exit }
-    in_unreleased { print }
-  ' "${ROOT_DIR}/docs/CHANGELOG.md")"
-  # The changelog's "Unreleased" section is only rolled into a version heading when the
-  # post-release bump can be pushed to main. While that is rejected (protected branch) it
-  # keeps its old entries, so leave out any line the previous release already published.
+  changelog_body="$(node "${ROOT_DIR}/scripts/changelog.mjs" notes)"
+  # Entries leave docs/changelog.d/ only when the post-release bump reaches main. Until then they
+  # are still there, so leave out any line the previous release already published.
   # Compare against several recent releases, not just the last one: a line dropped from one
   # release's notes must not look new again in the next.
   previous_notes_file="$(mktemp)"

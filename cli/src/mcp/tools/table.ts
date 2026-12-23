@@ -81,7 +81,9 @@ export interface FliskToolSpec {
   description: string;
   inputSchema: Record<string, unknown>;
   annotations: McpToolAnnotations;
-  run: (deps: FliskToolDeps) => (args: Record<string, unknown>) => Promise<McpToolResult>;
+  run: (
+    deps: FliskToolDeps,
+  ) => (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
 }
 
 /** Local-only reads: they inspect the project or the running stack and change nothing. */

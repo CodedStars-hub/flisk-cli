@@ -3,7 +3,7 @@ FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d
 RUN mkdir -p /work && chown node:node /work
 USER node
 WORKDIR /work
-RUN npx --yes sv@latest create app --template minimal --types ts --no-add-ons --no-install </dev/null
+RUN npx --ignore-scripts --yes sv@latest create app --template minimal --types ts --no-add-ons --no-install </dev/null
 WORKDIR /work/app
 # The scaffolder writes no lockfile, so there is nothing for `npm ci` to install from.
 RUN npm install --ignore-scripts
