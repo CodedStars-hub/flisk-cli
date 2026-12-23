@@ -77,3 +77,10 @@ test("the home page carries the Flisk analytics beacon for build.flisk.si", asyn
   assert.match(await res.text(), /<script defer data-domain="build\.flisk\.si" src="https:\/\/flisk\.sh\/a\.js"><\/script>/);
 });
 
+
+test("the home page loads the shared Flisk header and footer, and its CSP lets them run", async () => {
+  const res = await worker.fetch(new Request("https://build.flisk.si/"), {}, { waitUntil() {} });
+  assert.match(res.headers.get("content-security-policy"), /script-src [^;]*\shttps:(\s|;|$)/);
+  const html = await res.text();
+  for (const name of ["bar", "footer"]) assert.ok(html.includes(`<script src="https://flisk.si/assets/${name}.js" defer></script>`), name);
+});

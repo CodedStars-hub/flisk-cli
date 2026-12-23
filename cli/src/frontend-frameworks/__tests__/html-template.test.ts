@@ -41,6 +41,12 @@ describe("createFrontendHtmlFile", () => {
 
     expect(file.content).toContain('<script type="module" src="/src/main.tsx"></script>');
   });
+
+  it("keeps the shared Flisk header and footer out of the user's own app", () => {
+    const file = createFrontendHtmlFile("demo", '<div id="app"></div>', "/src/main.ts");
+
+    expect(file.content).not.toContain("flisk.si");
+  });
 });
 
 describe("provider index.html output is unchanged", () => {
