@@ -195,6 +195,39 @@ describe("toTextResult", () => {
 });
 
 describe("startUp", () => {
+  it.each([
+    ["a negative number", -1],
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["a string", "30"],
+    ["null", null],
+  ])("refuses %s as waitSeconds before starting anything", async (_name, waitSeconds) => {
+    const { deps } = fakeUp({ logs: [""] });
+    deps.spawnUp = vi.fn(deps.spawnUp);
+    await expect(startUp({ waitSeconds }, deps)).rejects.toThrow(
+      "waitSeconds must be a number of seconds from 0 to 60",
+    );
+    expect(deps.spawnUp).not.toHaveBeenCalled();
+  });
+
+  it("names the waitForReady maximum when it refuses waitSeconds", async () => {
+    const { deps } = fakeUp({ logs: [""] });
+    deps.spawnUp = vi.fn(deps.spawnUp);
+    await expect(startUp({ waitSeconds: -5, waitForReady: true }, deps)).rejects.toThrow(
+      "waitSeconds must be a number of seconds from 0 to 600",
+    );
+    expect(deps.spawnUp).not.toHaveBeenCalled();
+  });
+
+  it("refuses a waitForReady that is not a boolean before starting anything", async () => {
+    const { deps } = fakeUp({ logs: [""] });
+    deps.spawnUp = vi.fn(deps.spawnUp);
+    await expect(startUp({ waitForReady: "yes" }, deps)).rejects.toThrow(
+      "waitForReady must be a boolean",
+    );
+    expect(deps.spawnUp).not.toHaveBeenCalled();
+  });
+
   it("keeps a successful result when the log cannot be removed", async () => {
     const { deps } = fakeUp({
       logs: ['{"schemaVersion":1,"data":{"ok":true},"errors":[]}'],
@@ -379,16 +412,15 @@ describe("startUp", () => {
     );
   });
 
-  it("rejects a relative project path and clamps a negative wait window", async () => {
+  it("rejects a relative project path and accepts a wait window above the maximum", async () => {
     const relative = fakeUp({ logs: [""] });
     await expect(startUp({ projectPath: "relative" }, relative.deps)).rejects.toThrow(
       "projectPath must be an absolute path",
     );
 
-    const negative = fakeUp({ logs: [""] });
-    const result = await startUp({ waitSeconds: -5 }, negative.deps);
+    const long = fakeUp({ logs: ['{"schemaVersion":1,"data":{"ok":true},"errors":[]}'] });
+    const result = await startUp({ waitSeconds: 3600 }, long.deps);
     expect(result.isError).toBe(false);
-    expect(JSON.stringify(result.data)).toContain('"started":true');
   });
 });
 
