@@ -84,10 +84,10 @@ run_bun_install_with_retry() {
   while [[ ${attempt} -le ${max_attempts} ]]; do
     set +e
     if [[ -n "${npmrc_path}" ]]; then
-      env "${install_env[@]}" NPM_CONFIG_USERCONFIG="${npmrc_path}" bun install
+      env "${install_env[@]}" NPM_CONFIG_USERCONFIG="${npmrc_path}" bun install --ignore-scripts
       exit_code=$?
     else
-      env "${install_env[@]}" bun install
+      env "${install_env[@]}" bun install --ignore-scripts
       exit_code=$?
     fi
     set -e

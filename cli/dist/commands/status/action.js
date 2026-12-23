@@ -45,6 +45,18 @@ export function formatServiceUsage(usage, platform) {
         : `${usage.processes} ${usage.processes === 1 ? "process" : "processes"}`;
     return `usage: ${usage.cpuPercent.toFixed(1)}% CPU, ${formatBytes(usage.rssBytes)} RSS, ${processes}`;
 }
+/** Restart telemetry is available for local processes, including services that have never restarted. */
+function restartInfo(state) {
+    return {
+        restartCount: state?.restartCount ?? 0,
+        lastExitCode: state?.lastExitCode ?? state?.exitCode ?? null,
+        crashLooping: state?.crashLooping ?? false,
+    };
+}
+function formatRestartInfo(state) {
+    const { restartCount, lastExitCode } = restartInfo(state);
+    return `restarts: ${restartCount}, last exit code: ${lastExitCode ?? "—"}`;
+}
 /** A service whose state says a run reaches it: a stopped or unchecked one does not count as running. */
 function hasRunState(state) {
     return state?.status === "ready" || state?.status === "pending" || state?.status === "error";
@@ -100,12 +112,17 @@ export async function statusAction(options, command) {
                 // An inferred dev server is not a one-shot job. Its old ready flag cannot mean it finished successfully.
                 if (states?.[service.name]?.status === "ready" &&
                     (recorded?.pid === undefined || !isProcessAlive(recorded.pid))) {
-                    states[service.name] = { status: "pending", reason: "restarting" };
+                    states[service.name] = {
+                        ...states[service.name],
+                        status: "pending",
+                        reason: "restarting",
+                    };
                 }
                 // A run on record whose supervisor is gone means the service is stopped; a live pid whose identity cannot be
                 // confirmed leaves the check, not the service, undecided (#5131).
                 const inferredStatus = states?.[service.name]?.status ??
                     (runState === null || !isProcessAlive(runState.pid) ? "stopped" : "unknown");
+                const inferredState = states?.[service.name];
                 // The run on record holds the port and address `flisk up` actually assigned; the script's --port is only a hint.
                 const inferredPort = recorded?.port ?? inferredProject.service.config?.port ?? null;
                 const inferredUrl = recorded?.url ?? (inferredPort === null ? null : `http://localhost:${inferredPort}`);
@@ -120,7 +137,7 @@ export async function statusAction(options, command) {
                 if (!options.json) {
                     showStep("Flisk Status\n");
                     console.log(chalk.bold("Runtime:"), "local processes (no Docker, no Tilt)");
-                    console.log(`  ${inferredStatus === "ready" ? "✓" : "…"} ${service.name} ${inferredStatus}\n`);
+                    console.log(`  ${inferredStatus === "ready" ? "✓" : inferredStatus === "error" ? "✗" : "…"} ${service.name} ${inferredStatus}${inferredState?.reason ? ` (${inferredState.reason})` : ""} (${formatRestartInfo(inferredState)})\n`);
                     if (options.usage && process.platform === "win32") {
                         showDetail("Usage is not available on Windows; every service reports usage: null.");
                     }
@@ -147,6 +164,8 @@ export async function statusAction(options, command) {
                                 // The one address a local process answers on; null when no port is on record (#5131).
                                 url: inferredUrl,
                                 status: inferredStatus,
+                                ...(inferredState?.reason ? { statusReason: inferredState.reason } : {}),
+                                ...restartInfo(inferredState),
                                 ...(options.usage
                                     ? {
                                         usage: inferredUsage?.[inferredProject.service.name] ?? null,
@@ -473,6 +492,9 @@ export async function statusAction(options, command) {
                         // A local process has no container and no ingress route: the one address it answers on is `url` (#5131).
                         ...(nativeStates ? { url: ports.directUrl, extraPorts: ports.extraPorts } : ports),
                         status: serviceStates?.[resource.name]?.status ?? "unknown",
+                        ...(nativeProject && isNativeService(resource)
+                            ? restartInfo(serviceStates?.[resource.name])
+                            : {}),
                         ...(isHealthCheckOptional(resource.config) ? { healthCheckRequired: false } : {}),
                         ...(serviceStates?.[resource.name]?.reason
                             ? { statusReason: serviceStates[resource.name]?.reason }
@@ -651,7 +673,8 @@ export async function statusAction(options, command) {
                     const optionalTag = isOptionalHealth && state.status !== "ready"
                         ? ` ${chalk.dim("[healthCheck.required: false]")}`
                         : "";
-                    showDetail(`${mark} ${resource.name}${urlPart}${extraPart}  ${noOwnProcess ? chalk.dim("no process of its own") : state.status}${state.reason ? ` (${state.reason})` : ""}${optionalTag}${usagePart}`, 6);
+                    const restartPart = nativeProject && isNativeService(resource) ? ` (${formatRestartInfo(state)})` : "";
+                    showDetail(`${mark} ${resource.name}${urlPart}${extraPart}  ${noOwnProcess ? chalk.dim("no process of its own") : state.status}${state.reason ? ` (${state.reason})` : ""}${restartPart}${optionalTag}${usagePart}`, 6);
                 }
             }
         }

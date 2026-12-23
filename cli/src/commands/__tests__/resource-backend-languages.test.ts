@@ -96,9 +96,16 @@ const BUN_BASELINE: Record<string, string> = {
 };
 
 describe("backend language registry", () => {
-  it("keeps Bun the default and registers exactly bun, go, node, python, rust", () => {
+  it("keeps Bun the default and registers exactly bun, go, node, python, rattle, rust", () => {
     expect(DEFAULT_BACKEND_LANGUAGE).toBe("bun");
-    expect(Object.keys(BACKEND_LANGUAGES).sort()).toEqual(["bun", "go", "node", "python", "rust"]);
+    expect(Object.keys(BACKEND_LANGUAGES).sort()).toEqual([
+      "bun",
+      "go",
+      "node",
+      "python",
+      "rattle",
+      "rust",
+    ]);
   });
 
   it("keeps the service schema open to every registered language", () => {

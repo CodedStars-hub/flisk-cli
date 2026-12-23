@@ -198,7 +198,7 @@ describe("backend framework inventory", () => {
     const runtimeOwningLanguages = Object.values(BACKEND_LANGUAGES)
       .filter((language) => language.createFiles)
       .map((language) => language.id);
-    expect(runtimeOwningLanguages.sort()).toEqual(["go", "node", "python", "rust"]);
+    expect(runtimeOwningLanguages.sort()).toEqual(["go", "node", "python", "rattle", "rust"]);
 
     for (const languageId of runtimeOwningLanguages) {
       for (const entry of listBackendFrameworks(languageId)) {

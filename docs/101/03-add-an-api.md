@@ -78,5 +78,5 @@ Use Flisk to add a backend service called orders-api to a stack called shop, wit
 ## Stuck?
 
 - **`Not in a Flisk project`:** run the command from inside `my-shop`.
-- **Other languages:** add `--language python`, `go`, `rust`, or `node`. The default is Bun.
+- **Other languages:** add `--language python`, `go`, `rust`, `node` or `rattle`. The default is Bun.
 - **Other frameworks:** list them with `flisk resource --type backend --frameworks`.

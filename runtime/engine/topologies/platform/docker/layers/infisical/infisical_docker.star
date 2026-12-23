@@ -28,6 +28,11 @@ load("../../../../tilt/generators/infisical/path_manager.star", _Paths="PathMana
 ENTRYPOINT_PATH = "/entrypoint.sh"
 ENTRYPOINT_SOURCE = "shared-platform-engineering/docker-templates/infisical-entrypoint.sh"
 
+# Credentials the container gets when it starts (Compose `environment` / `env_file`, `docker run -e`), never from the image. An ENV
+# line for them only ever stored an empty string: the Dockerfile declares no ARG with these names, and the entrypoint
+# treats unset and empty the same.
+RUNTIME_ONLY_ENV_KEYS = ["INFISICAL_TOKEN", "INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET"]
+
 # =============================================================================
 # Runtime Secret Injection (L4 Runtime Layers)
 # =============================================================================
@@ -59,8 +64,12 @@ def _runtime_setup(resource_name, secret_path=None, resource_type="backend", com
         command=command,
     )
     
-    # Extract environment variables from the config
-    env_vars = config["docker_compose"]["environment"]
+    # The image's share of the environment: the credentials stay with the container
+    env_vars = {
+        key: value
+        for key, value in config["docker_compose"]["environment"].items()
+        if key not in RUNTIME_ONLY_ENV_KEYS
+    }
     
     parts = []
     

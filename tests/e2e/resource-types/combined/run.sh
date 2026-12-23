@@ -23,19 +23,19 @@ RESOURCES=("$AGENT" "$WORKER")
 
 both_listed() { common_listed "$AGENT" agent && common_listed "$WORKER" worker; }
 worker_container() { docker ps -aq --filter "name=${PROJECT}-.*-$WORKER-" | head -1; }
-worker_logged_start() { local c; c="$(worker_container)"; [ -n "$c" ] && docker logs "$c" 2>&1 | grep -q "$WORKER worker started"; }
-agent_ready() { [ "$(traefik_request "$AGENT" /ready -o /dev/null -w '%{http_code}')" = "200" ]; }
+worker_logged_start() { local c; c="$(worker_container)"; [[ -n "$c" ]] && docker logs "$c" 2>&1 | grep -q "$WORKER worker started"; }
+agent_ready() { [[ "$(traefik_request "$AGENT" /ready -o /dev/null -w '%{http_code}')" = "200" ]]; }
 
 X1() { # one project, the agent and the worker scaffolded into it
   log "X1 scaffold an agent and a worker in one project"
   rm -rf "$DIR"; mkdir -p "$DIR"
   (cd "$DIR" && git init -q .)
   run "scaffold-project" project --yes
-  [ "$RC" -eq 0 ] || die "flisk project --yes exited $RC"
+  [[ "$RC" -eq 0 ]] || die "flisk project --yes exited $RC"
   run "scaffold-$AGENT" resource "$AGENT" --type agent --stack "$STACK" --yes
-  [ "$RC" -eq 0 ] || die "flisk resource $AGENT --type agent exited $RC"
+  [[ "$RC" -eq 0 ]] || die "flisk resource $AGENT --type agent exited $RC"
   run "scaffold-$WORKER" resource "$WORKER" --type worker --stack "$STACK" --yes
-  [ "$RC" -eq 0 ] || die "flisk resource $WORKER --type worker exited $RC"
+  [[ "$RC" -eq 0 ]] || die "flisk resource $WORKER --type worker exited $RC"
 }
 
 X2() { # flisk up, then both resources are listed with their types

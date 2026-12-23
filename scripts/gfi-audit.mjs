@@ -10,7 +10,7 @@ export const DEFAULT_MAX_SHARE = 25;
 
 const URL_RE = /https?:\/\/\S+/gi;
 const REPO_PATH_RE =
-  /(?:^|[\s`('"\[])(?:\.?[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+(?:\.[A-Za-z0-9]{1,8}|\/)?(?=$|[\s`)'"\],:;?!])/m;
+  /(?:^|[\s`('"\[])(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+(?:\.[A-Za-z0-9]{1,8}|\/)?(?=$|[\s`)'"\],:;?!])/m;
 const KNOWN_FILE_RE =
   /(?:^|[\s`('"\[])(?:(?:[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|sh|yml|yaml|toml|py|star|txt|ps1|css|html))|Tiltfile|Dockerfile|Makefile)(?=$|[\s`)'"\],:;?!])/m;
 const ACCEPTANCE_RE = /(?:acceptance criteria|^[-*]\s*\[[ xX]\]|^##\s*(?:expected|after)\b)/im;
