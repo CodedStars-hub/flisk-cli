@@ -13,7 +13,7 @@ covered by tests. See section 12.
 | | |
 |---|---|
 | Base commit | `ac3b153` (`fix(resource): reserve ports across concurrent creates (#4023) (#4502)`) |
-| Branch | `bench/agent-recovery` |
+| Branch | `docs/bench/agent-recovery` |
 | Final commit | the head of the draft PR |
 | Machine | macOS (Darwin 25.5.0), Apple silicon, local PostgreSQL binaries (`initdb`, `postgres`, `psql`) |
 | Runtime tested | Flisk **native** (services with `command`, no Docker, no Tilt). Docker/Tilt mode was **not tested** (see section 11) |

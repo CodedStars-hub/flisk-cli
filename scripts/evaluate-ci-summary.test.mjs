@@ -124,31 +124,38 @@ describe("CI summary and fork notice workflow contracts (#467)", () => {
 		);
 	});
 
-	it("fork-ci-notice.yml never checks out or executes fork code", () => {
+	it("pr-bot.yml never checks out or executes fork code", () => {
 		const raw = readFileSync(
-			path.join(REPO_ROOT, ".github", "workflows", "fork-ci-notice.yml"),
+			path.join(REPO_ROOT, ".github", "workflows", "pr-bot.yml"),
 			"utf8",
 		);
 		const workflow = YAML.parse(raw);
 		for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
 			for (const step of job.steps ?? []) {
-				assert.ok(
-					!String(step.uses ?? "").startsWith("actions/checkout"),
-					`fork-ci-notice.yml job "${jobId}" must not use actions/checkout`,
+				if (!String(step.uses ?? "").startsWith("actions/checkout")) continue;
+				// The readiness script runs from the default branch; the PR head is never checked out.
+				assert.equal(
+					step.with?.ref,
+					"${{ github.event.repository.default_branch }}",
+					`pr-bot.yml job "${jobId}" may check out the default branch only`,
 				);
+				assert.equal(step.with?.["persist-credentials"], false);
 			}
 		}
-		assert.ok(workflow.concurrency?.group, "fork-ci-notice.yml must declare concurrency");
-		assert.ok(workflow.permissions, "fork-ci-notice.yml must declare top-level permissions");
+		assert.ok(workflow.jobs.bot.concurrency?.group, "pr-bot.yml must declare job concurrency");
+		assert.equal(workflow.jobs.bot.concurrency["cancel-in-progress"], true);
+		assert.ok(workflow.permissions, "pr-bot.yml must declare top-level permissions");
 	});
 
-	it("fork-ci-notice.yml restricts existing-notice lookup to github-actions[bot] comments", () => {
+	it("pr-bot.yml restricts existing fork-notice lookup to github-actions[bot] comments", () => {
 		const raw = readFileSync(
-			path.join(REPO_ROOT, ".github", "workflows", "fork-ci-notice.yml"),
+			path.join(REPO_ROOT, ".github", "workflows", "pr-bot.yml"),
 			"utf8",
 		);
 		const workflow = YAML.parse(raw);
-		const runScript = String(workflow.jobs.notice.steps[0].run ?? "");
+		const noticeStep = workflow.jobs.bot.steps.find((step) => step.name === "Sync fork CI waiting notice comment");
+		assert.ok(noticeStep, "pr-bot.yml must keep the fork CI notice step");
+		const runScript = String(noticeStep.run ?? "");
 
 		const markerMatch = runScript.match(/MARKER="([^"]+)"/);
 		const botMatch = runScript.match(/BOT_LOGIN="([^"]+)"/);

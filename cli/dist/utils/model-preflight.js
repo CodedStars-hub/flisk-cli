@@ -1,8 +1,11 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 export const DEFAULT_MODEL_PULL_RETRIES = 3;
 export const DEFAULT_MODEL_PULL_DELAY_MS = 5000;
+export const DEFAULT_MODEL_PULL_CONCURRENCY = 3;
+/** One deadline for all pulls of a run, not one per attempt. */
+export const DEFAULT_MODEL_PULL_DEADLINE_MS = 600_000;
 /**
  * Resolves a model reference from service.json, evaluating Compose variable expansions
  * such as `${NAME}`, `${NAME:-default}`, or `${NAME-default}` against the environment lookup.
@@ -51,18 +54,37 @@ export function collectRequiredModels(resources, lookupEnv = (name) => process.e
     }
     return [...models];
 }
-function defaultExec(command, args) {
-    const res = spawnSync(command, args, {
-        encoding: "utf-8",
-        timeout: 600_000,
-        stdio: ["ignore", "pipe", "pipe"],
+function defaultExec(command, args, timeoutMs = DEFAULT_MODEL_PULL_DEADLINE_MS) {
+    return new Promise((resolve) => {
+        let stdout = "";
+        let stderr = "";
+        let settled = false;
+        const finish = (result) => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(result);
+        };
+        const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+        const timer = setTimeout(() => {
+            child.kill();
+            finish({
+                status: null,
+                stdout,
+                stderr,
+                error: new Error(`${command} ${args.slice(0, 2).join(" ")} timed out after ${timeoutMs}ms`),
+            });
+        }, timeoutMs);
+        child.stdout?.setEncoding("utf-8").on("data", (chunk) => {
+            stdout += chunk;
+        });
+        child.stderr?.setEncoding("utf-8").on("data", (chunk) => {
+            stderr += chunk;
+        });
+        child.on("error", (error) => finish({ status: null, stdout, stderr, error }));
+        child.on("close", (status) => finish({ status, stdout, stderr }));
     });
-    return {
-        status: res.status,
-        stdout: res.stdout ?? "",
-        stderr: res.stderr ?? "",
-        error: res.error,
-    };
 }
 function defaultSleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,9 +101,17 @@ export async function pullModelWithRetries(model, options = {}) {
     const sleep = options.sleep ?? defaultSleep;
     let lastError = "";
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const remaining = options.deadlineAt === undefined ? undefined : options.deadlineAt - Date.now();
+        if (remaining !== undefined && remaining <= 0) {
+            lastError = `${lastError ? `${lastError}; ` : ""}model pull deadline reached`;
+            return { ok: false, model, attempts: attempt - 1, error: lastError };
+        }
         options.onAttempt?.({ model, attempt, maxAttempts });
         try {
-            const res = exec("docker", ["model", "pull", model]);
+            const pullArgs = ["model", "pull", model];
+            const res = await (remaining === undefined
+                ? exec("docker", pullArgs)
+                : exec("docker", pullArgs, remaining));
             if (res.status === 0 && !res.error) {
                 options.onSuccess?.({ model, attempt });
                 return { ok: true, model, attempts: attempt };
@@ -119,10 +149,10 @@ function normalizeModelName(name) {
  * Returns an empty set when the command fails or prints something unexpected, so the
  * caller then pulls every model as before.
  */
-export function listLocalModels(exec = defaultExec) {
+export async function listLocalModels(exec = defaultExec) {
     const local = new Set();
     try {
-        const res = exec("docker", ["model", "list", "--json"]);
+        const res = await exec("docker", ["model", "list", "--json"], 60_000);
         if (res.status !== 0 || res.error)
             return local;
         const parsed = JSON.parse(res.stdout ?? "");
@@ -143,25 +173,36 @@ export function listLocalModels(exec = defaultExec) {
     return local;
 }
 /**
- * Runs preflight pulls for all given models in sequence, skipping models already present
- * locally. Halts on first failure after retries are exhausted and returns the failing model.
+ * Runs preflight pulls for all given models, skipping models already present locally.
+ * Up to `concurrency` pulls run at once and all attempts share one deadline. After a
+ * failure no new pull starts; the first failing model in list order is reported.
  */
 export async function runModelPreflight(models, options = {}) {
-    const pulled = [];
-    const local = models.length > 0 ? listLocalModels(options.exec) : new Set();
-    for (const model of models) {
-        if (local.has(normalizeModelName(model)))
-            continue;
-        const res = await pullModelWithRetries(model, options);
-        if (!res.ok) {
-            return {
-                ok: false,
-                failedModel: res.model,
-                attempts: res.attempts,
-                error: res.error,
-            };
+    const local = models.length > 0 ? await listLocalModels(options.exec) : new Set();
+    const missing = models.filter((model) => !local.has(normalizeModelName(model)));
+    const deadlineAt = options.deadlineAt ?? Date.now() + (options.deadlineMs ?? DEFAULT_MODEL_PULL_DEADLINE_MS);
+    const limit = Math.max(1, Math.floor(options.concurrency ?? DEFAULT_MODEL_PULL_CONCURRENCY));
+    const results = new Array(missing.length);
+    let next = 0;
+    let didFail = false;
+    const worker = async () => {
+        while (!didFail && next < missing.length) {
+            const index = next++;
+            const res = await pullModelWithRetries(missing[index], { ...options, deadlineAt });
+            results[index] = res;
+            if (!res.ok)
+                didFail = true;
         }
-        pulled.push(model);
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, missing.length) }, worker));
+    const failure = results.find((r) => r && !r.ok);
+    if (failure && !failure.ok) {
+        return {
+            ok: false,
+            failedModel: failure.model,
+            attempts: failure.attempts,
+            error: failure.error,
+        };
     }
-    return { ok: true, pulled };
+    return { ok: true, pulled: [...missing] };
 }
