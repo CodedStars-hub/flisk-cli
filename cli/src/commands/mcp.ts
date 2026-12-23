@@ -36,7 +36,8 @@ export const mcpCommand = new Command("mcp")
       "",
       "With both --read-only and --tools, only the named tools that change nothing are served. Each named",
       "tool that --read-only removes is reported on stderr (`up is not read-only; skipped because of",
-      "--read-only`) and the server still starts. An unknown tool name is an error (exit code 1).",
+      '--read-only`) and the server still starts. An unknown tool name, or an empty --tools "", is an',
+      "error (exit code 1).",
     ].join("\n"),
   )
   .action(async (options: { readOnly?: boolean; tools?: string }) => {
