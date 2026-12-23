@@ -19,7 +19,7 @@ import { redactProjectText } from "../../../utils/secret-redaction.js";
 import { withUpFailureCodes } from "../../../utils/up-failure-codes.js";
 import type { McpToolResult } from "../../server.js";
 import { argSpec, mcpArg, option, positional } from "../../spec-args.js";
-import { toToolResult } from "../run.js";
+import { killProcessTree, toToolResult } from "../run.js";
 import { flag, projectPath } from "../shared.js";
 
 /** What the supervising `flisk up` has on record while it is still starting the local processes of a project. */
@@ -192,7 +192,15 @@ export function buildUpArgs(args: Record<string, unknown>): string[] {
 export async function startUp(
   args: Record<string, unknown>,
   deps: UpDeps = defaultUpDeps,
+  signal?: AbortSignal,
 ): Promise<McpToolResult> {
+  // A cancelled or abandoned call (notifications/cancelled, or stdin closed) starts nothing and stops waiting at once.
+  const cancelled = (): McpToolResult =>
+    withUpState(
+      toToolResult({ exitCode: null, stdout: "", stderr: "flisk up was cancelled" }),
+      "failed",
+    );
+  if (signal?.aborted) return cancelled();
   const argv = buildUpArgs(args);
   const cwd = projectPath(args.projectPath);
   const logFile = deps.logFile(cwd ?? process.cwd());
@@ -222,6 +230,13 @@ export async function startUp(
   let log = "";
   let envelope: string | undefined;
   for (;;) {
+    if (signal?.aborted) {
+      // The start is still on its own process group: stop it with what it started, rather than leave it running.
+      if (exited === undefined) killProcessTree(child);
+      // Nothing is reported for a cancelled start, so its log is removed like the other failure paths do.
+      removeLog(logFile);
+      return cancelled();
+    }
     if (spawnError) {
       removeLog(logFile);
       return toToolResult({
@@ -358,5 +373,5 @@ export async function startUp(
 /** `up` does not go through the CLI-runner: startUp drives its own detached child and needs the up dependencies. */
 export const upRun =
   ({ up }: { up: UpDeps }) =>
-  (args: Record<string, unknown>) =>
-    startUp(args, up);
+  (args: Record<string, unknown>, signal?: AbortSignal) =>
+    startUp(args, up, signal);

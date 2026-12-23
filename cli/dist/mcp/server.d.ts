@@ -19,7 +19,8 @@ export interface McpTool {
     description: string;
     inputSchema: Record<string, unknown>;
     annotations?: McpToolAnnotations;
-    handler: (args: Record<string, unknown>) => Promise<McpToolResult>;
+    /** `signal` aborts when the client cancels the request or closes stdin; a tool should stop its work then. */
+    handler: (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
 }
 export interface McpToolResult {
     /** The JSON-serializable result, sent once as structuredContent. */
@@ -42,6 +43,8 @@ export declare function unknownArgumentsMessage(inputSchema: Record<string, unkn
 export interface McpServer {
     /** Handle one line from the client; returns the line to send back, or null for notifications. */
     handleLine(line: string): Promise<string | null>;
+    /** Abort every in-flight tool call, for example when the client closed stdin. */
+    close(): void;
 }
 /** An icon a client may show next to the server (MCP Implementation.icons). */
 export interface McpIcon {
