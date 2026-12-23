@@ -743,27 +743,112 @@ export async function getLatestVersion(options: { quiet?: boolean } = {}): Promi
  * so npm and bun refuse to install @flisk-sh/flisk next to it (EEXIST) and the upgrade dies
  * before it starts. The removal is best effort: the package is often not installed at all.
  */
-function removeLegacyInstallation(manager: "npm" | "bun"): void {
-  const command =
-    manager === "npm" ? `npm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
+function removeLegacyInstallation(
+  manager: "npm" | "bun",
+  target?: { npmPrefix?: string; bunInstallDir?: string },
+): void {
   try {
-    execSync(command, { stdio: ["ignore", "ignore", "ignore"], timeout: 60000 });
+    if (manager === "npm") {
+      if (target?.npmPrefix) {
+        execFileSync(
+          findOnPath("npm") ?? "npm",
+          ["uninstall", "-g", "--prefix", target.npmPrefix, LEGACY_PACKAGE],
+          { stdio: ["ignore", "ignore", "ignore"], timeout: 60000 },
+        );
+      } else {
+        execSync(`npm uninstall -g ${LEGACY_PACKAGE}`, {
+          stdio: ["ignore", "ignore", "ignore"],
+          timeout: 60000,
+        });
+      }
+      return;
+    }
+    if (target?.bunInstallDir) {
+      execFileSync(findOnPath("bun") ?? "bun", ["remove", "-g", LEGACY_PACKAGE], {
+        stdio: ["ignore", "ignore", "ignore"],
+        timeout: 60000,
+        env: { ...process.env, BUN_INSTALL: target.bunInstallDir },
+      });
+    } else {
+      execSync(`bun remove -g ${LEGACY_PACKAGE}`, {
+        stdio: ["ignore", "ignore", "ignore"],
+        timeout: 60000,
+      });
+    }
   } catch {
     // Not installed under the old name, or the manager is missing. Nothing to remove.
   }
 }
 
+function formatNpmInstallCommand(prefix?: string): string {
+  if (!prefix) return "npm install -g @flisk-sh/flisk@latest";
+  const quoted = /\s/.test(prefix) ? `"${prefix}"` : prefix;
+  return `npm install -g --prefix ${quoted} @flisk-sh/flisk@latest`;
+}
+
+/** Resolve the npm prefix for a detected npm installation path, or null if unknown. */
+export function npmPrefixForInstallPath(installPath: string): string | null {
+  let resolved = installPath;
+  try {
+    resolved = realpathSync(installPath);
+  } catch {}
+  for (const marker of [
+    "/lib/node_modules/",
+    "\\lib\\node_modules\\",
+    "/node_modules/",
+    "\\node_modules\\",
+  ]) {
+    const idx = resolved.indexOf(marker);
+    if (idx > 0) return resolved.slice(0, idx);
+  }
+  const parent = dirname(installPath);
+  if (parent.endsWith("/bin") || parent.endsWith("\\bin")) {
+    return dirname(parent);
+  }
+  return null;
+}
+
+/** Resolve the BUN_INSTALL directory for a detected bun installation path, or null if unknown. */
+export function bunInstallDirForPath(installPath: string): string | null {
+  let resolved = installPath;
+  try {
+    resolved = realpathSync(installPath);
+  } catch {}
+  for (const marker of ["/.bun/", "\\.bun\\"]) {
+    const idx = resolved.indexOf(marker);
+    if (idx > 0) return `${resolved.slice(0, idx)}${marker.slice(0, -1)}`;
+  }
+  const parent = dirname(installPath);
+  if (parent.endsWith("/bin") || parent.endsWith("\\bin")) {
+    return dirname(parent);
+  }
+  return null;
+}
+
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeViaNpm(): Promise<boolean> {
-  const spinner = startSpinner("Upgrading via npm...");
+export async function upgradeViaNpm(prefix?: string): Promise<boolean> {
+  const spinner = startSpinner(
+    prefix ? `Upgrading via npm (${prefix})...` : "Upgrading via npm...",
+  );
+  const retryCmd = formatNpmInstallCommand(prefix);
 
   try {
-    removeLegacyInstallation("npm");
-    execSync("npm install -g @flisk-sh/flisk@latest", {
-      stdio: ["inherit", "inherit", "pipe"],
-      timeout: 120000,
-    });
-    spinner.succeed("Upgraded successfully via npm");
+    removeLegacyInstallation("npm", prefix ? { npmPrefix: prefix } : undefined);
+    if (prefix) {
+      execFileSync(
+        findOnPath("npm") ?? "npm",
+        ["install", "-g", "--prefix", prefix, "@flisk-sh/flisk@latest"],
+        { stdio: ["inherit", "inherit", "pipe"], timeout: 120000 },
+      );
+    } else {
+      execSync("npm install -g @flisk-sh/flisk@latest", {
+        stdio: ["inherit", "inherit", "pipe"],
+        timeout: 120000,
+      });
+    }
+    spinner.succeed(
+      prefix ? `Upgraded successfully via npm (${prefix})` : "Upgraded successfully via npm",
+    );
     return true;
   } catch (err: unknown) {
     const errorStderr =
@@ -775,7 +860,7 @@ export async function upgradeViaNpm(): Promise<boolean> {
     logVerbose("npm upgrade error", err);
     spinner.fail(`npm upgrade failed: ${getErrorMessage(err)}`);
     console.log(chalk.yellow("\nTo retry manually, install the latest published npm release:"));
-    console.log(chalk.cyan("   npm install -g @flisk-sh/flisk@latest"));
+    console.log(chalk.cyan(`   ${retryCmd}`));
 
     const errorCode =
       err && typeof err === "object" && "code" in err
@@ -803,22 +888,35 @@ export async function upgradeViaNpm(): Promise<boolean> {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeViaBun(): Promise<boolean> {
-  const spinner = startSpinner("Upgrading via bun...");
+export async function upgradeViaBun(bunInstallDir?: string): Promise<boolean> {
+  const spinner = startSpinner(
+    bunInstallDir ? `Upgrading via bun (${bunInstallDir})...` : "Upgrading via bun...",
+  );
 
   try {
-    removeLegacyInstallation("bun");
+    removeLegacyInstallation("bun", bunInstallDir ? { bunInstallDir } : undefined);
     execFileSync(findOnPath("bun") ?? "bun", ["install", "-g", "@flisk-sh/flisk@latest"], {
       stdio: "inherit",
       timeout: 120000,
+      ...(bunInstallDir ? { env: { ...process.env, BUN_INSTALL: bunInstallDir } } : {}),
     });
-    spinner.succeed("Upgraded successfully via bun");
+    spinner.succeed(
+      bunInstallDir
+        ? `Upgraded successfully via bun (${bunInstallDir})`
+        : "Upgraded successfully via bun",
+    );
     return true;
   } catch (err: unknown) {
     logVerbose("bun upgrade error", err);
     spinner.fail(`Bun upgrade failed: ${getErrorMessage(err)}`);
     console.log(chalk.yellow("\nTo retry manually, install the latest published Bun release:"));
-    console.log(chalk.cyan("   bun install -g @flisk-sh/flisk@latest"));
+    console.log(
+      chalk.cyan(
+        bunInstallDir
+          ? `   BUN_INSTALL="${bunInstallDir}" bun install -g @flisk-sh/flisk@latest`
+          : "   bun install -g @flisk-sh/flisk@latest",
+      ),
+    );
     return false;
   }
 }
@@ -856,11 +954,27 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
   let success = true;
   const completed = new Set<string>();
   for (const install of installations) {
+    const npmPrefix =
+      install.method === "npm" && install.path ? npmPrefixForInstallPath(install.path) : null;
+    const bunDir =
+      install.method === "bun" && install.path ? bunInstallDirForPath(install.path) : null;
     const key =
-      install.method === "npm" || install.method === "bun"
-        ? install.method
-        : `${install.method}:${install.path}`;
-    if (completed.has(key)) continue;
+      install.method === "npm"
+        ? `npm:${npmPrefix ?? "default"}`
+        : install.method === "bun"
+          ? `bun:${bunDir ?? "default"}`
+          : `${install.method}:${install.path}`;
+    if (completed.has(key)) {
+      if ((install.method === "npm" && !npmPrefix) || (install.method === "bun" && !bunDir)) {
+        console.warn(
+          chalk.yellow(
+            `\nCould not determine ${install.method} target directory for ${install.path}; skipping automatic upgrade.`,
+          ),
+        );
+        success = false;
+      }
+      continue;
+    }
     completed.add(key);
     if (install.method === "git" && install.path) {
       console.log(chalk.cyan(`\nUpdating git install at ${install.path}`));
@@ -887,11 +1001,23 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
         success = (await upgradeViaBinary(install.path, release)) && success;
       }
     } else if (install.method === "npm") {
-      console.log(chalk.cyan("\nUpdating the npm installation..."));
-      success = (await upgradeViaNpm()) && success;
+      console.log(
+        chalk.cyan(
+          npmPrefix
+            ? `\nUpdating the npm installation at ${npmPrefix}...`
+            : "\nUpdating the npm installation...",
+        ),
+      );
+      success = (await upgradeViaNpm(npmPrefix ?? undefined)) && success;
     } else if (install.method === "bun") {
-      console.log(chalk.cyan("\nUpdating the Bun installation..."));
-      success = (await upgradeViaBun()) && success;
+      console.log(
+        chalk.cyan(
+          bunDir
+            ? `\nUpdating the Bun installation at ${bunDir}...`
+            : "\nUpdating the Bun installation...",
+        ),
+      );
+      success = (await upgradeViaBun(bunDir ?? undefined)) && success;
     } else if (install.method === "homebrew" || install.method === "scoop") {
       console.log(chalk.yellow(`\n${install.path}: ${managedUpgradeMessage(install)}`));
     }
