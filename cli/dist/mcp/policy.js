@@ -4,7 +4,10 @@ import { FliskError } from "../utils/errors.js";
 function isTruthy(value) {
     return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
-/** The read-only switch and the allowlist names, from the flags or, when a flag is absent, the environment. */
+/**
+ * The read-only switch and the allowlist names, from the flags or, when a flag is absent, the environment. `listed` is
+ * true when an allowlist was given at all, even one with no names in it, so `--tools ""` is not read as no allowlist.
+ */
 function policyInput(options, env) {
     const readOnly = options.readOnly ?? isTruthy(env.FLISK_MCP_READ_ONLY);
     const rawList = options.tools ?? env.FLISK_MCP_TOOLS;
@@ -12,7 +15,7 @@ function policyInput(options, env) {
         .split(",")
         .map((name) => name.trim())
         .filter(Boolean);
-    return { readOnly, names };
+    return { readOnly, names, listed: rawList !== undefined };
 }
 /**
  * The tools named in the allowlist that read-only mode removes because they can change something. Read-only and
@@ -32,13 +35,25 @@ export function toolsSkippedByReadOnly(tools, options, env = process.env) {
 /**
  * Builds the policy for `flisk mcp --read-only` and `--tools a,b`; the environment variables FLISK_MCP_READ_ONLY and
  * FLISK_MCP_TOOLS apply when the flag is absent. Read-only keeps only tools annotated `readOnlyHint`; an allowlist keeps only
- * the named tools; both together keep the read-only tools that are named. Returns null when nothing is restricted.
+ * the named tools; both together keep the read-only tools that are named. Returns null when nothing is restricted. An
+ * allowlist with no names (`--tools ""`) or an unknown name is an error.
  */
 export function resolveToolPolicy(tools, options, env = process.env) {
-    const { readOnly, names } = policyInput(options, env);
+    const { readOnly, names, listed } = policyInput(options, env);
+    const known = new Set(tools.map((tool) => tool.name));
+    // An empty `--tools ""` (or FLISK_MCP_TOOLS="") used to restrict nothing and serve every tool, the opposite of what
+    // an allowlist is for. Refuse it, as an unknown name is refused, rather than guess between all tools and none.
+    if (listed && names.length === 0) {
+        const source = options.tools !== undefined ? "--tools" : "FLISK_MCP_TOOLS";
+        throw new FliskError(`${source} is empty: name at least one MCP tool, separated by commas`, [
+            `For example --tools status,logs,doctor. Available tools: ${[...known].join(", ")}`,
+            source === "--tools"
+                ? "Leave out --tools to serve every tool"
+                : "Unset FLISK_MCP_TOOLS to serve every tool",
+        ]);
+    }
     if (!readOnly && names.length === 0)
         return null;
-    const known = new Set(tools.map((tool) => tool.name));
     const unknown = names.filter((name) => !known.has(name));
     if (unknown.length > 0) {
         throw new FliskError(`Unknown MCP tool in the allowlist: ${unknown.join(", ")}`, [
