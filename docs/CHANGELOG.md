@@ -3,24 +3,11 @@
 Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/package/@flisk-sh/flisk?activeTab=versions) and the [binary releases](https://github.com/flisk-sh/releases/releases).
 
 ## Unreleased
-
 - `flisk networks` and `flisk down` now fail on a corrupt `.flisk/project.json` with the parse error and exit 1, instead of falling back to a folder-derived project name or reporting "Nothing is running". With `--json` both return `data: null` and a `CONFIG_INVALID` error, matching `status`, `stacks` and `resources` (#978).
 
 - The MCP `agent_sessions` tool now accepts and validates the same session IDs as the CLI, including leading underscores, and rejects dotted or oversized IDs before starting the CLI (#1207).
 
 - The MCP `tool_add` tool now checks optional resource names with the same validator as `resource_create`, rejecting invalid names before launching the CLI and publishing the name constraints in its input schema (#1211).
-
-- `flisk mcp` aborts in-flight tool calls when the client sends `notifications/cancelled` or closes stdin, and kills their `flisk` child processes, so the server exits promptly instead of running the call to completion or its timeout (#890).
-
-- `flisk upgrade --all` no longer counts a single global `npm` or `bun` install twice. Install detection resolves the PATH symlink to the real `cli/bin/flisk.js` file before deduplicating, so the running install and its symlink collapse to one entry in the text list and in `data.installations` for `--json`, while two separate prefixes still count as two installations (#1107).
-
-- `flisk doctor`'s public-env secret check no longer flags plain URLs or prose (such as `VITE_PASSWORD_RESET_URL=https://...` or `NEXT_PUBLIC_PASSWORD_HINT=Enter your password`) just because the variable name contains `PASSWORD`, `SECRET` or `ACCESS_TOKEN`. A sensitive name now flags only 12+ character values with no spaces, unless they are plain URLs, UUIDs or ordinary kebab-case words; credentialed URLs (`user:pass@`) and URLs with a credential-named query or fragment parameter (such as `access_token=`) are still flagged (#818).
-
-- `flisk upgrade` run through `npx` no longer misclassifies the ephemeral `~/.npm/_npx/...` cache path as a permanent global npm installation. It reports the `npx` method and tells the user to run `npx @flisk-sh/flisk@latest`, or install globally deliberately with `npm install -g @flisk-sh/flisk@latest` (#1115).
-
-- `findOnPath` caches the path of each program it finds, so repeated lookups of `docker`, `tilt` or `bun` in one run stop re-scanning every PATH directory (#865). Each cached hit is re-checked with one file check, so a program removed during the run is looked up again. A miss is still scanned on each call, and `doctor --fix` clears the cache after its repairs, so a tool it installs is found even in an earlier PATH directory.
-
-- `flisk up` reuses the machine preflight's Docker check for the Tilt check instead of running `docker ps` a second time (#861).
 
 ## 1.4.89 (2026-12-22)
 
