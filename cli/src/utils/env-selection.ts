@@ -140,7 +140,7 @@ export function readEnvFileValues(path: string): Map<string, string> {
       ["Check the permissions of the env file"],
     );
   }
-  return parseEnv(content);
+  return parseEnv(content, { source: path });
 }
 
 /** The platform keys the file is missing, so the run would start without them. */
