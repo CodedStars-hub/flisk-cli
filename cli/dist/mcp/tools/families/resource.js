@@ -199,8 +199,10 @@ export const toolAddArgs = argSpec(["tool", "add"], [
     positional("tool-and-name", {
         arg: "name",
         // The spec argument is variadic (tool words plus name); this row binds only its second value.
-        as: "name",
-        description: "Resource name (default per tool, for example web, server, db); a name already in use is refused",
+        as: "raw",
+        coerce: (value) => creatableResourceName(value),
+        schema: { pattern: KEBAB_CASE_REGEX.source, maxLength: MAX_RESOURCE_NAME_LENGTH },
+        description: "Resource name (kebab-case; default per tool, for example web, server, db); a name already in use is refused",
     }),
     "--json",
     option("--stack", { as: "name", description: "Stack to assign the resource to" }),
