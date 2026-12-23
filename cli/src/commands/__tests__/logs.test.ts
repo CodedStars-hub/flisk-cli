@@ -581,7 +581,7 @@ describe("flisk logs --unhealthy", () => {
       .mockResolvedValueOnce(ok(`${logLine("boom")}\n`));
     const { envelope, code } = await run("--unhealthy");
     expect(code).toBeNull();
-    expect(envelope.data).toMatchObject({ lines: [{ text: "boom" }] });
+    expect(envelope.data).toMatchObject({ services: ["api"], lines: [{ text: "boom" }] });
     const args = tilt.runTilt.mock.calls[1]?.[1] as string[];
     expect(args.slice(args.indexOf("--") + 1)).toEqual(["api"]);
   });
@@ -591,7 +591,8 @@ describe("flisk logs --unhealthy", () => {
       .mockResolvedValueOnce(resources("api", "db", "web"))
       .mockResolvedValueOnce(states(["api", "error", "none"], ["db", "error", "none"]))
       .mockResolvedValueOnce(ok(""));
-    await run("--unhealthy", "--service", "db", "web");
+    const { envelope } = await run("--unhealthy", "--service", "db", "web");
+    expect(envelope.data).toMatchObject({ services: ["db"] });
     const args = tilt.runTilt.mock.calls[2]?.[1] as string[];
     expect(args.slice(args.indexOf("--") + 1)).toEqual(["db"]);
     logsCommand.setOptionValue("service", undefined);
@@ -602,6 +603,17 @@ describe("flisk logs --unhealthy", () => {
     const { envelope } = await run("--unhealthy");
     expect(envelope.data).toMatchObject({ lines: [], unhealthy: [] });
     expect(tilt.runTilt).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports no failing service in JSON when the named --service is healthy", async () => {
+    tilt.runTilt
+      .mockResolvedValueOnce(resources("api", "db"))
+      .mockResolvedValueOnce(states(["api", "ok", "ok"], ["db", "error", "none"]));
+    const { envelope, code } = await run("--unhealthy", "--service", "api");
+    expect(code).toBeNull();
+    expect(envelope.data).toMatchObject({ services: [], lines: [], unhealthy: [] });
+    expect(tilt.runTilt).toHaveBeenCalledTimes(2);
+    logsCommand.setOptionValue("service", undefined);
   });
 
   it("prints a plain sentence in human mode when everything is healthy", async () => {

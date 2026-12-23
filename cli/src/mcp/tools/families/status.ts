@@ -42,9 +42,10 @@ function buildDoctorArgs(args: Record<string, unknown>): string[] {
  */
 export const doctorRun =
   ({ run }: { run: RunFlisk }) =>
-  async (args: Record<string, unknown>): Promise<McpToolResult> => {
+  async (args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> => {
     const cliRun = await run(buildDoctorArgs(args), {
       cwd: projectPath(args.projectPath),
+      signal,
     });
     const result = toToolResult(cliRun);
     const data = (result.data as { data?: { ready?: boolean } | null } | null)?.data;

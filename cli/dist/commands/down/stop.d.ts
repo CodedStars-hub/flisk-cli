@@ -1,9 +1,15 @@
 import { type CheckoutDatabaseDrop } from "../../utils/checkout-database-purge.js";
 import { type ComposeFallbackResult, planProjectNetworkPrune, pruneProjectNetworks } from "../../utils/down-cleanup.js";
 import { FliskError } from "../../utils/errors.js";
+import { type JsonError } from "../../utils/json-output.js";
 import { type NativeStopResult } from "../../utils/native-runtime.js";
 import { type PurgeResult } from "../../utils/project-purge.js";
 import { pruneSupersededTiltImages } from "../../utils/tilt-images.js";
+/**
+ * The failure `down` reports when a `flisk up` supervisor survived SIGKILL: the run is not stopped, so the JSON result
+ * is not ok and the exit status is 1 (set by the caller).
+ */
+export declare function supervisorSurvivalError(stopped: NativeStopResult): JsonError;
 /** The human summary of a native stop: what stopped, a stale record, and live processes left alone because they were not proven Flisk's. */
 export declare function printNativeStop(stopped: NativeStopResult, scope: "folder" | "project"): void;
 /**

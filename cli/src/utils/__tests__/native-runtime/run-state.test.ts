@@ -74,6 +74,7 @@ describe("native run state and identity checks", () => {
     function harness(table: Record<number, string | undefined>, bootTime = NOW - 3_600_000) {
       const signalled: number[] = [];
       const terminated: number[] = [];
+      const killed: number[] = [];
       const deps = {
         isAlive: (pid: number) => pid in table,
         startTimeOf: async (pid: number) => table[pid],
@@ -83,9 +84,13 @@ describe("native run state and identity checks", () => {
         },
         terminateSupervisor: async (pid: number) => {
           terminated.push(pid);
+          return true;
+        },
+        killSupervisor: (pid: number) => {
+          killed.push(pid);
         },
       };
-      return { deps, signalled, terminated };
+      return { deps, signalled, terminated, killed };
     }
 
     function writeState(root: string, state: Record<string, unknown>): void {

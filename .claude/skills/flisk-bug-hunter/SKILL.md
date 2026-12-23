@@ -80,7 +80,7 @@ For each bucket:
 - **Prefer a warning when real projects might already have the value.** A rule inferred from the Docker tier was too strict twice (enum values, and `..` in a build path that `flisk import` writes itself) and broke the compose-import journey. Check what `flisk import` and the examples write before you refuse something.
 - Add a unit test next to the check, a CLI test when the behaviour is visible in output (`cli/src/commands/__tests__/`, with `runFlisk` and `createTempDir` from `test-support`), and the case in the chaos catalogue so it cannot return.
 - **Deliberate-break check:** put the bug back and see the new test fail. `bin/flisk.js` runs `cli/dist-bundle` when it exists, so swapping one file in `cli/dist` proves nothing; rebuild instead.
-- Add a CHANGELOG line under "Unreleased", a `docs/troubleshooting.md` entry for any new check name (the `doctor-check-docs` ratchet drops otherwise), and update `docs/reference/machine-readable-cli.md` when a `--json` shape changes.
+- Add a changelog file in `docs/changelog.d/` (not a line in `docs/CHANGELOG.md`), a `docs/troubleshooting.md` entry for any new check name (the `doctor-check-docs` ratchet drops otherwise), and update `docs/reference/machine-readable-cli.md` when a `--json` shape changes.
 
 ## 8. Verify like CI does
 

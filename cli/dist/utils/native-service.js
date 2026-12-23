@@ -41,6 +41,13 @@ export function isNativeService(resource) {
     return declaresCommand(resource.config);
 }
 /**
+ * True for an SDK: a library registered from an existing package (`flisk resource <name> --type sdk`). It has no process,
+ * image or port, so `flisk up` never starts it and it takes no part in the runtime decision.
+ */
+export function isSdkResource(resource) {
+    return (resource.config?.appType ?? resource.type) === "sdk";
+}
+/**
  * The field a service's non-secret config is read from: `params`, or the deprecated `envVars` when `params` is
  * absent. The generated container env file reads it the same way
  * (runtime/engine/topologies/tilt/resources/orchestrator/generators/env.star).
@@ -120,8 +127,9 @@ export function serviceLabel(manifest) {
  */
 export function resolveRuntimeMode(selected, all = selected) {
     const native = all.filter(isNativeService).map((resource) => resource.name);
-    if (selected.some(isNativeService) &&
-        selected.every((resource) => isNativeService(resource) || isNativeContainerService(resource))) {
+    const runnable = selected.filter((resource) => !isSdkResource(resource));
+    if (runnable.some(isNativeService) &&
+        runnable.every((resource) => isNativeService(resource) || isNativeContainerService(resource))) {
         return { mode: "native", mixed: [] };
     }
     return { mode: "container", mixed: native };
@@ -175,8 +183,9 @@ export function formatImageOnlyRuntimeRefusal(imageNames, nativeNames) {
  * empty project is not native.
  */
 export function isNativeProject(resources) {
-    return (resources.some(isNativeService) &&
-        resources.every((resource) => isNativeService(resource) || isNativeContainerService(resource)));
+    const runnable = resources.filter((resource) => !isSdkResource(resource));
+    return (runnable.some(isNativeService) &&
+        runnable.every((resource) => isNativeService(resource) || isNativeContainerService(resource)));
 }
 /**
  * True when a project runs its services as local processes: at least one service declares a

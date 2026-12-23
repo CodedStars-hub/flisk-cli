@@ -4,7 +4,7 @@ RUN apk add --no-cache git
 RUN mkdir -p /work && chown node:node /work
 USER node
 WORKDIR /work
-RUN npx --yes ember-cli@latest new flisk-ember-app --blueprint @ember/app-blueprint --skip-git --skip-npm
+RUN npx --ignore-scripts --yes ember-cli@latest new flisk-ember-app --blueprint @ember/app-blueprint --skip-git --skip-npm
 WORKDIR /work/flisk-ember-app
 # The scaffolder writes no lockfile, so there is nothing for `npm ci` to install from.
 RUN npm install --ignore-scripts
