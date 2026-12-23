@@ -14,7 +14,14 @@ const inferred = vi.hoisted(() => ({
   inferredStateRoot: vi.fn(() => "/inferred-root"),
 }));
 const native = vi.hoisted(() => ({
-  stopNativeRun: vi.fn(async () => ({ wasRunning: true, services: ["web", "api"] })),
+  stopNativeRun: vi.fn(
+    async (): Promise<{
+      wasRunning: boolean;
+      services: string[];
+      supervisorPid?: number;
+      supervisorSurvived?: boolean;
+    }> => ({ wasRunning: true, services: ["web", "api"] }),
+  ),
 }));
 const json = vi.hoisted(() => ({ emitted: [] as unknown[] }));
 const checkout = vi.hoisted(() => ({ exportCheckoutEnv: vi.fn() }));
@@ -127,7 +134,11 @@ vi.mock("../../../utils/native-runtime.js", async (importOriginal) => ({
   ...native,
 }));
 vi.mock("../../../utils/json-output.js", () => ({
-  createJsonEmitter: () => (data: unknown) => void json.emitted.push(data),
+  createJsonEmitter:
+    () =>
+    (data: unknown, errors: unknown[] = []) => {
+      json.emitted.push(errors.length > 0 ? { ...(data as object), errors } : data);
+    },
 }));
 vi.mock("../../../utils/checkout-id.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/checkout-id.js")>()),
@@ -262,6 +273,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  process.exitCode = undefined;
   if (stdinTty) Object.defineProperty(process.stdin, "isTTY", stdinTty);
 });
 
@@ -295,9 +307,50 @@ describe("stopInferredProject", () => {
     ]);
     expect(printed).toEqual([]);
   });
+
+  it("does not report success when a flisk up supervisor survives SIGKILL", async () => {
+    inferred.inferNodeProject.mockReturnValue({ kind: "node" });
+    native.stopNativeRun.mockResolvedValue({
+      wasRunning: true,
+      services: [],
+      supervisorPid: 4321,
+      supervisorSurvived: true,
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await expect(stopInferredProject({ json: true })).resolves.toBe(true);
+    expect(process.exitCode).toBe(1);
+    expect(json.emitted).toEqual([
+      {
+        ok: false,
+        runtime: "native",
+        idle: false,
+        inferred: true,
+        stopped: [],
+        errors: [
+          {
+            code: "DOWN_FAILED",
+            message:
+              "flisk up (pid 4321) is still running after SIGKILL; the local run is not stopped.",
+            suggestions: ["Stop that process yourself, then run flisk down again."],
+          },
+        ],
+      },
+    ]);
+  });
 });
 
 describe("printNativeStop", () => {
+  it("says the run is not stopped when its supervisor survived SIGKILL", () => {
+    const printed: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((text) => printed.push(String(text)));
+    printNativeStop(
+      { wasRunning: true, services: [], supervisorPid: 4321, supervisorSurvived: true },
+      "project",
+    );
+    expect(printed.join("\n")).toContain("Not stopped: flisk up (pid 4321)");
+    expect(printed.join("\n")).not.toContain("Stopped local processes");
+  });
+
   it("names the stopped local processes", () => {
     const printed: string[] = [];
     vi.spyOn(console, "log").mockImplementation((text) => printed.push(String(text)));

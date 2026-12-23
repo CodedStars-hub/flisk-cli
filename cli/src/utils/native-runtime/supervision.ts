@@ -90,13 +90,38 @@ export function signalGroup(
   }
 }
 
-async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
+/**
+ * True while the process runs. A zombie (exited, not yet reaped by its parent) counts as gone: its services are stopped and
+ * nothing is left to signal. On Linux `kill(pid, 0)` still succeeds for a zombie, so the state in /proc is read as well.
+ */
+export function isLiveProcess(pid: number): boolean {
+  if (!isProcessAlive(pid)) return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The state follows the command name, which is wrapped in parentheses and may contain spaces.
+    const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+    return state !== "Z" && state !== "X";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Waits until `isLive` reports the process gone. A service is waited on until the kernel has reaped it (`isProcessAlive`), so
+ * nothing is still present under its pid when the stop returns. A supervisor that is not our child may stay a zombie, so
+ * `terminateSupervisorProcess` passes `isLiveProcess`, which counts a zombie as gone.
+ */
+async function waitForExit(
+  pid: number,
+  timeoutMs: number,
+  isLive: (pid: number) => boolean = isProcessAlive,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (!isProcessAlive(pid)) return true;
+    if (!isLive(pid)) return true;
     await sleep(100);
   }
-  return !isProcessAlive(pid);
+  return !isLive(pid);
 }
 
 /** SIGTERM to the process group, SIGKILL after the timeout. */
@@ -115,8 +140,10 @@ export interface NativeStopDeps {
   isAlive: (pid: number) => boolean;
   startTimeOf: ProcessStartTimeReader;
   bootTimeMs: () => number;
-  /** SIGTERM to the supervising `flisk up`, then wait for it to stop its services. */
-  terminateSupervisor: (pid: number, timeoutMs: number) => Promise<void>;
+  /** SIGTERM to the supervising `flisk up`, then wait for it to stop its services. Resolves true when it exited in time. */
+  terminateSupervisor: (pid: number, timeoutMs: number) => Promise<boolean>;
+  /** SIGKILL to a supervising `flisk up` that is still alive after `terminateSupervisor`. */
+  killSupervisor: (pid: number) => void;
   /** SIGTERM, then SIGKILL, to a service's process group (its process tree on Windows). */
   stopGroup: (pid: number, startTime: string) => Promise<void>;
 }
@@ -132,7 +159,7 @@ export async function terminateSupervisorProcess(
   timeoutMs: number,
   platform: NodeJS.Platform = process.platform,
   killTree: (pid: number) => void = killWindowsTree,
-): Promise<void> {
+): Promise<boolean> {
   if (platform === "win32") {
     killTree(pid);
   } else {
@@ -142,14 +169,24 @@ export async function terminateSupervisorProcess(
       // Gone between the check and the signal.
     }
   }
-  await waitForExit(pid, timeoutMs);
+  return waitForExit(pid, timeoutMs, isLiveProcess);
+}
+
+/** SIGKILL to a supervisor that did not exit on SIGTERM; its services are stopped by the caller, not by it. */
+function killSupervisorProcess(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // Gone between the check and the signal.
+  }
 }
 
 const defaultStopDeps: NativeStopDeps = {
-  isAlive: isProcessAlive,
+  isAlive: isLiveProcess,
   startTimeOf: (pid) => processStartTime(pid),
   bootTimeMs,
   terminateSupervisor: (pid, timeoutMs) => terminateSupervisorProcess(pid, timeoutMs),
+  killSupervisor: killSupervisorProcess,
   stopGroup: (pid, startTime) =>
     stopProcessGroup(pid, STOP_TIMEOUT_MS, async () => (await processStartTime(pid)) === startTime),
 };
@@ -162,6 +199,8 @@ export interface NativeStopResult {
   stale?: boolean;
   /** Live processes on record that could not be proven to be Flisk's (a run.json from before start times were saved): not signalled. */
   unverified?: Array<{ name: string; pid: number }>;
+  /** The supervising `flisk up` was still alive after SIGKILL: no service is signalled (`services` is empty) and the run record is kept. */
+  supervisorSurvived?: boolean;
 }
 
 /**
@@ -226,8 +265,30 @@ export async function stopNativeRun(
         : undefined,
     ),
   );
+  let supervisorSurvived = false;
   if (state.pid !== process.pid && (await isOurs("flisk up", state.pid, state.pidStartTime))) {
-    await deps.terminateSupervisor(state.pid, timeoutMs);
+    const exited = await deps.terminateSupervisor(state.pid, timeoutMs);
+    // A supervisor that ignored SIGTERM is killed, after its identity is checked again, so the stop cannot hit a reused pid.
+    if (
+      !exited &&
+      deps.isAlive(state.pid) &&
+      (await deps.startTimeOf(state.pid)) === state.pidStartTime
+    ) {
+      deps.killSupervisor(state.pid);
+      const deadline = Date.now() + timeoutMs;
+      while (deps.isAlive(state.pid) && Date.now() < deadline) await sleep(100);
+      supervisorSurvived = deps.isAlive(state.pid);
+    }
+  }
+  // A supervisor that survived SIGKILL still owns its services and may restart them, so nothing is signalled and the record is kept.
+  if (supervisorSurvived) {
+    return {
+      wasRunning: ours > 0,
+      services: [],
+      supervisorPid: state.pid,
+      ...(unverified.length > 0 ? { unverified } : {}),
+      supervisorSurvived: true,
+    };
   }
   // The supervisor already stopped dependents first when it could; what is left has no order on record, so stop it together.
   await Promise.all(
@@ -241,7 +302,8 @@ export async function stopNativeRun(
       }
     }),
   );
-  forget();
+  // A supervisor that survived SIGKILL keeps its record, so a later `down` can try again.
+  if (!supervisorSurvived) forget();
   if (ours === 0 && reused > 0 && unverified.length === 0) {
     return { wasRunning: false, stale: true, services: [] };
   }
@@ -250,6 +312,7 @@ export async function stopNativeRun(
     services: checks.filter((service) => service !== undefined).map((service) => service.name),
     supervisorPid: state.pid,
     ...(unverified.length > 0 ? { unverified } : {}),
+    ...(supervisorSurvived ? { supervisorSurvived: true } : {}),
   };
 }
 

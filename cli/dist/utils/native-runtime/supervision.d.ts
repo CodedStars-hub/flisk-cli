@@ -22,6 +22,11 @@ export declare function shellInvocation(command: string, platform?: NodeJS.Platf
  * kill reaches only the shell (cmd.exe) and leaves the service it started running, so the whole process tree is ended instead.
  */
 export declare function signalGroup(pid: number, signal: NodeJS.Signals, platform?: NodeJS.Platform, killTree?: (pid: number) => void): void;
+/**
+ * True while the process runs. A zombie (exited, not yet reaped by its parent) counts as gone: its services are stopped and
+ * nothing is left to signal. On Linux `kill(pid, 0)` still succeeds for a zombie, so the state in /proc is read as well.
+ */
+export declare function isLiveProcess(pid: number): boolean;
 /** SIGTERM to the process group, SIGKILL after the timeout. */
 export declare function stopProcessGroup(pid: number, timeoutMs?: number, canSignal?: () => Promise<boolean>): Promise<void>;
 /** What `stopNativeRun` uses to look at and stop processes; tests pass a fake process table. */
@@ -29,8 +34,10 @@ export interface NativeStopDeps {
     isAlive: (pid: number) => boolean;
     startTimeOf: ProcessStartTimeReader;
     bootTimeMs: () => number;
-    /** SIGTERM to the supervising `flisk up`, then wait for it to stop its services. */
-    terminateSupervisor: (pid: number, timeoutMs: number) => Promise<void>;
+    /** SIGTERM to the supervising `flisk up`, then wait for it to stop its services. Resolves true when it exited in time. */
+    terminateSupervisor: (pid: number, timeoutMs: number) => Promise<boolean>;
+    /** SIGKILL to a supervising `flisk up` that is still alive after `terminateSupervisor`. */
+    killSupervisor: (pid: number) => void;
     /** SIGTERM, then SIGKILL, to a service's process group (its process tree on Windows). */
     stopGroup: (pid: number, startTime: string) => Promise<void>;
 }
@@ -40,7 +47,7 @@ export interface NativeStopDeps {
  * the shells (cmd.exe) of its services, whose pipes close, but not the processes those shells started, which then run on with
  * no parent to find them by. So on Windows the supervisor's whole process tree is ended, services included.
  */
-export declare function terminateSupervisorProcess(pid: number, timeoutMs: number, platform?: NodeJS.Platform, killTree?: (pid: number) => void): Promise<void>;
+export declare function terminateSupervisorProcess(pid: number, timeoutMs: number, platform?: NodeJS.Platform, killTree?: (pid: number) => void): Promise<boolean>;
 export interface NativeStopResult {
     wasRunning: boolean;
     services: string[];
@@ -52,6 +59,8 @@ export interface NativeStopResult {
         name: string;
         pid: number;
     }>;
+    /** The supervising `flisk up` was still alive after SIGKILL: no service is signalled (`services` is empty) and the run record is kept. */
+    supervisorSurvived?: boolean;
 }
 /**
  * Stops the native run recorded for this project: asks the supervising `flisk up` to stop its services, then stops any service
