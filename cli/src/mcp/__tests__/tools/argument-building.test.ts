@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 /// <reference types="vite/client" />
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSpawnMock } from "./test-support.js";
 
 beforeEach(() => {
@@ -400,7 +400,7 @@ describe("argument building", () => {
     ]);
     expect(toolAddArgs.build({ tool: "Next.js" })).toEqual(["tool", "add", "nextjs", "--json"]);
     expect(() => toolAddArgs.build({ tool: "react", name: "--evil" })).toThrow(
-      /name must be a name/,
+      /Resource name "--evil" is not valid/,
     );
     expect(resourceCreateArgs.build({ name: "api", type: "backend", local: true })).toEqual([
       "resource",
@@ -487,6 +487,44 @@ describe("argument building", () => {
     [{ name: "bot", durability: "" }, "durability must be a name"],
   ])("rejects resource_create arguments %j", (args, message) => {
     expect(() => resourceCreateArgs.build(args)).toThrow(message);
+  });
+
+  it.each([
+    "MY_APP",
+    "my_app",
+    "my.app",
+    "-api",
+    "api-",
+    "con",
+    "x".repeat(MAX_RESOURCE_NAME_LENGTH + 1),
+    "",
+  ])("rejects invalid tool_add resource name %j before running the CLI", async (name) => {
+    const run = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
+    const tool = createFliskTools(run).find((t) => t.name === "tool_add");
+    expect(() => toolAddArgs.build({ tool: "react", name })).toThrow(
+      validateResourceName(name).error,
+    );
+    await expect(tool?.handler({ tool: "react", name })).rejects.toThrow(
+      validateResourceName(name).error,
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("publishes tool_add's optional resource name constraint", () => {
+    const tool = createFliskTools().find((t) => t.name === "tool_add");
+    expect(tool?.inputSchema).toMatchObject({
+      properties: {
+        name: { pattern: KEBAB_CASE_REGEX.source, maxLength: MAX_RESOURCE_NAME_LENGTH },
+      },
+    });
+    expect(tool?.inputSchema.required).not.toContain("name");
+    expect(toolAddArgs.build({ tool: "react", name: "my-app" })).toEqual([
+      "tool",
+      "add",
+      "react",
+      "my-app",
+      "--json",
+    ]);
   });
 
   it("rejects a bad resource_create name with the CLI's own message and rule", () => {
