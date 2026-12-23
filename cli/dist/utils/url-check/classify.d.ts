@@ -13,8 +13,6 @@ export type UrlFailureCause =
  | "port-not-listening"
 /** The service's container or process stopped. */
  | "container-exited"
-/** The resource is Disabled in Tilt (for example, started without its opt-in profile). */
- | "resource-disabled"
 /** The service's latest log lines say an environment variable it needs is not set. */
  | "missing-env"
 /** No response within the probe timeout. */

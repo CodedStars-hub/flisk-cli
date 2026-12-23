@@ -2,8 +2,6 @@ import type { UrlProbe } from "./classify.js";
 import type { UrlCheck, UrlTarget } from "./targets.js";
 /** What the diagnosis may learn about a service after its URL failed. Each lookup is optional and may return null. */
 export interface UrlDiagnosisDeps {
-    /** True when the service's resource is Disabled in Tilt (`disableStatus.state === "Disabled"`). */
-    isDisabled?: (service: string) => Promise<boolean | null>;
     /** True when the service's container or process has exited. */
     hasExited?: (service: string) => Promise<boolean | null>;
     /** The service's recent log text. */
@@ -40,8 +38,6 @@ export declare function checkPrintedUrls(targets: readonly UrlTarget[], options?
 export declare function formatUrlFailures(checks: readonly UrlCheck[]): string[];
 /** The distinct next commands of the failed checks, in order, for the error's suggestions. */
 export declare function urlFailureSuggestions(checks: readonly UrlCheck[]): string[];
-/** True when the Tilt resource is Disabled (`disableStatus.state === "Disabled"`), read from `tilt get uiresources -o json`. */
-export declare function tiltResourceIsDisabled(uiResourcesJson: string, service: string): boolean | null;
 /** True when the Tilt resource of a service has exited (`runtimeStatus: error`), read from `tilt get uiresources -o json`. */
 export declare function tiltResourceHasExited(uiResourcesJson: string, service: string): boolean | null;
 /**

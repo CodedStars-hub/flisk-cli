@@ -188,15 +188,6 @@ export function describeUrlFailure(target, failure) {
                 message: `${service} exited after it started, so nothing answers this URL`,
                 nextCommand: logs,
             };
-        case "resource-disabled": {
-            const profile = target.profiles?.[0];
-            return {
-                message: `${service} is Disabled in Tilt, so its container and route were not started`,
-                nextCommand: profile
-                    ? `flisk down && flisk up --profile ${profile}`
-                    : `check ${service}'s service.json profiles, then run: flisk down && flisk up`,
-            };
-        }
         case "port-not-listening":
             return {
                 message: `Traefik has the route but got no answer from ${service} (Traefik's own HTTP ${failure.status ?? 502}): likely nothing listens on ${target.port ? `port ${target.port}` : "the declared port"}, or the app listens only on 127.0.0.1`,

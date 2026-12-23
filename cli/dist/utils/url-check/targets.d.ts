@@ -6,8 +6,6 @@ export interface UrlTarget {
     url: string;
     /** The service's declared port, named in the port-not-listening message. */
     port?: number;
-    /** Opt-in profiles from `service.json` so a Disabled-resource hint preserves `--profile`. */
-    profiles?: string[];
 }
 /** The per-URL result `flisk up` prints and carries in `flisk up --json` (`data.urls`). */
 export interface UrlCheck {

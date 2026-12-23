@@ -1,6 +1,5 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { profilesOf } from "../profiles.js";
 import { isHealthCheckOptional } from "../service-manifest.js";
 import { resolveServiceUrl } from "../service-urls.js";
 import { printedHealthUrl } from "./classify.js";
@@ -17,15 +16,10 @@ export function buildPrintedUrlTargets(resources, ingressPort, deferred = new Se
         if (!url)
             continue;
         const port = resource.config?.port;
-        const profiles = profilesOf(resource);
-        const meta = {
-            ...(port ? { port } : {}),
-            ...(profiles.length > 0 ? { profiles } : {}),
-        };
-        targets.push({ service: resource.name, url, ...meta });
+        targets.push({ service: resource.name, url, ...(port ? { port } : {}) });
         const healthUrl = printedHealthUrl(resource, url);
         if (healthUrl)
-            targets.push({ service: resource.name, url: healthUrl, ...meta });
+            targets.push({ service: resource.name, url: healthUrl, ...(port ? { port } : {}) });
     }
     return targets;
 }

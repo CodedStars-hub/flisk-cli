@@ -46,7 +46,7 @@ import { findAvailablePort } from "../utils/port-assignment.js";
 import { createPortClaimer } from "../utils/port-claims.js";
 import { formatPortFallbackNotice } from "../utils/port-fallback-notice.js";
 import { findPortContainer, findPortOccupant } from "../utils/port-occupant.js";
-import { applyProfiles, declaredProfiles, describeSkipped, profilesOf, } from "../utils/profiles.js";
+import { applyProfiles, declaredProfiles, describeSkipped, } from "../utils/profiles.js";
 import { findForeignContainerOwners, upOwnerRefusal } from "../utils/project-owner.js";
 import { readProjectJson } from "../utils/project-reader.js";
 import { projectNameAt, recordProjectRoot } from "../utils/project-registry.js";
@@ -82,7 +82,7 @@ import { evaluateTiltReadiness, getDisabledHealthResourceNames, getOptionalHealt
 import { serviceTimings } from "../utils/up-timings.js";
 import { defaultUpWaitDeps, failedWaitMessages, fetchUnhealthyReport, formatUnhealthyLogTails, parseWaitTimeout, unhealthyLogTails, upAndWait, withServiceHealthReport, withUnhealthyLogs, } from "../utils/up-wait.js";
 import { unhealthyWaitServiceNames, upWaitServiceHealth, } from "../utils/up-wait-health.js";
-import { buildPrintedUrlTargets, checkPrintedUrls, formatUrlFailures, healthUrlOf, printedHealthUrl, tiltResourceHasExited, tiltResourceIsDisabled, urlFailureSuggestions, } from "../utils/url-check.js";
+import { buildPrintedUrlTargets, checkPrintedUrls, formatUrlFailures, healthUrlOf, printedHealthUrl, tiltResourceHasExited, urlFailureSuggestions, } from "../utils/url-check.js";
 import { enableDiscoveredStacks, writeDefaultProjectConfig } from "./project.js";
 export function formatUpSuccess(port, options = {}) {
     const { appUrls = [], serviceHealth = [], showLogsHint = serviceHealth.length > 0 } = options;
@@ -711,11 +711,6 @@ export async function checkStackUrls(tiltPort, resources, ingressPort, deferred,
     let uiResources;
     const checks = await (deps.check ?? checkPrintedUrls)(targets, {
         diagnosis: {
-            isDisabled: async (name) => {
-                uiResources ??= tiltGetUiResources(tiltPort);
-                const json = await uiResources;
-                return json ? tiltResourceIsDisabled(json, name) : null;
-            },
             hasExited: async (name) => {
                 uiResources ??= tiltGetUiResources(tiltPort);
                 const json = await uiResources;
@@ -1742,32 +1737,6 @@ async function containerTiltPortScan(run) {
     });
 }
 /**
- * Returns the requested `--profile` names whose services in `servicesToStart` are missing or Disabled in the running
- * Tilt UIResources snapshot (`tilt get uiresources -o json`). Returns an empty list when every profiled service is
- * already active.
- */
-export function findMissingProfilesOnRunningTilt(servicesToStart, requestedProfiles, uiResourcesJson) {
-    if (requestedProfiles.length === 0)
-        return [];
-    const requestedSet = new Set(requestedProfiles);
-    const profiledServices = servicesToStart.filter((r) => profilesOf(r).some((p) => requestedSet.has(p)));
-    if (profiledServices.length === 0)
-        return [];
-    if (!uiResourcesJson)
-        return [...requestedSet];
-    const missing = new Set();
-    for (const resource of profiledServices) {
-        const disabled = tiltResourceIsDisabled(uiResourcesJson, resource.name);
-        if (disabled !== false) {
-            for (const p of profilesOf(resource)) {
-                if (requestedSet.has(p))
-                    missing.add(p);
-            }
-        }
-    }
-    return [...new Set(requestedProfiles)].filter((p) => missing.has(p));
-}
-/**
  * Attach to the Tilt this project already runs: --env-file is refused, --json waits for real readiness and reports
  * it (a Tilt a failed `flisk up` left running is a failure, not "healthy"), and the human path takes one snapshot.
  */
@@ -1785,16 +1754,6 @@ async function containerAttachRunning(run) {
             run.fail("ENV_FILE_ALREADY_RUNNING", message);
         }
         const runningPort = decision.ports[0] ?? run.watchedPort;
-        let prefetchedSnapshot;
-        if (options.profile && options.profile.length > 0) {
-            prefetchedSnapshot = await tiltGetUiResources(runningPort);
-            const missingProfiles = findMissingProfilesOnRunningTilt(run.servicesToStart, options.profile, prefetchedSnapshot);
-            if (missingProfiles.length > 0) {
-                const label = missingProfiles.length === 1 ? "profile" : "profiles";
-                const message = `A Tilt is already running on port ${runningPort} without ${label} ${missingProfiles.join(", ")}. Run \`flisk down\` first, or pass --force to replace the running stack.`;
-                run.fail("TILT_ALREADY_RUNNING", message);
-            }
-        }
         const tiltUrl = `http://localhost:${runningPort}`;
         const parsedWaitTimeout = emit && typeof options.waitTimeout !== "undefined"
             ? parseWaitTimeout(options.waitTimeout)
@@ -1874,7 +1833,7 @@ async function containerAttachRunning(run) {
             return;
         }
         // Attached: one look is enough. A stack that is still building is running; one with a failed resource is not.
-        const snapshot = prefetchedSnapshot !== undefined ? prefetchedSnapshot : await tiltGetUiResources(runningPort);
+        const snapshot = await tiltGetUiResources(runningPort);
         // The same health filters as the --json wait, so a service with its health check disabled, or whose probe cannot run,
         // does not fail the attached run while --json calls the stack healthy.
         const current = snapshot
