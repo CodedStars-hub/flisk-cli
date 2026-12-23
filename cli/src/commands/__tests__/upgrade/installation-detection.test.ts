@@ -408,7 +408,9 @@ describe("detectInstallation and detectInstallationForPath", () => {
         path: realpathSync(root),
       });
       // Running the checkout with node: the script path decides, so it must be git too.
-      expect(upgrade.classifyRunningInstall("/usr/bin/node", realpathSync(script), "linux")).toEqual({
+      expect(
+        upgrade.classifyRunningInstall("/usr/bin/node", realpathSync(script), "linux"),
+      ).toEqual({
         method: "git",
         path: realpathSync(root),
       });
