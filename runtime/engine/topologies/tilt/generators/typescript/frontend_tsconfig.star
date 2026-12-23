@@ -21,6 +21,25 @@ if _is_verbose:
 # Frontend TSConfig Generator
 # =============================================================================
 
+def _uses_vite(resource_path):
+    """
+    True when the service's package.json lists vite. A compilerOptions.types list stops TypeScript loading any other
+    type package, so without "vite/client" here `import.meta.env` does not exist and `tsc --noEmit` fails with TS2339
+    (flisk-restaurant-example reservation-app and floor-app, 2026-12-20). vite is a direct dependency, so it is linked at
+    the top level under every linker mode and resolves in Docker too.
+    """
+    content = read_file(resource_path + '/package.json', default='')
+    if not content or not str(content).strip():
+        return False
+    pkg = decode_json(content)
+    if not pkg:
+        return False
+    for dep_type in ['dependencies', 'devDependencies']:
+        if 'vite' in (pkg.get(dep_type) or {}):
+            return True
+    return False
+
+
 def generate_frontend_tsconfig(resource_path, write_fn, internal_deps=None, is_docker=True, framework='react'):
     """
     Generate tsconfig for frontend services.
@@ -98,7 +117,7 @@ def generate_frontend_tsconfig(resource_path, write_fn, internal_deps=None, is_d
         # (including Docker's isolated linker), while @types/node (when only pulled in
         # transitively, e.g. via bun-types) isn't hoisted under the isolated linker and
         # "types": ["node"] fails to resolve there even though it works locally.
-        "types": ["node"],
+        "types": ["node"] + (["vite/client"] if _uses_vite(resource_path) else []),
     }
     if framework == 'react':
         compiler_options['jsx'] = 'react-jsx'

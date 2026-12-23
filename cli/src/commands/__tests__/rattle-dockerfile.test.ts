@@ -49,6 +49,19 @@ describe.skipIf(!tiltAvailable())("Rattle backend Dockerfile", { timeout: 30_000
     expect(dockerfile).toContain('CMD ["app"]');
   });
 
+  it("installs the CA bundle in the toolchain stage, which downloads the archive over HTTPS", () => {
+    const dockerfile = generated(
+      "generate_language_dockerfile('services/shop/orders', 'rattle', 4100)",
+    );
+    const toolchain = dockerfile.slice(
+      dockerfile.indexOf("AS toolchain"),
+      dockerfile.indexOf("AS build"),
+    );
+    // --no-install-recommends leaves ca-certificates out, and curl then fails with "(77) error setting certificate file".
+    expect(toolchain).toContain("apt-get install -y --no-install-recommends curl ca-certificates");
+    expect(toolchain.indexOf("ca-certificates")).toBeLessThan(toolchain.indexOf("curl -fsSL"));
+  });
+
   it("matches what rattle_toolchain.star pins: a clear failure while nothing is pinned, else a checked download", () => {
     const pin = readFileSync(join(dockerfileDir, "rattle_toolchain.star"), "utf-8");
     const dockerfile = generated(

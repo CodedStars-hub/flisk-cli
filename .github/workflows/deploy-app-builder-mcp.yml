@@ -107,9 +107,15 @@ jobs:
           node --test
 
       - name: Deploy
-        working-directory: workers/app-builder-mcp
         # The same command as the folder's deploy script, pinned so a new wrangler major cannot change what ships.
-        run: npx --yes wrangler@4.171.1 deploy
+        # Checks the live site and rolls back a deploy that broke it (flisk-sh/.github ADR-0001). Added by flisk-sh/gel.
+        uses: flisk-sh/.github/actions/safe-deploy@1320d44c23cf0c31c4433fe11c563f2404aa3210 # v1.5.0 (+1320d44)
+        with:
+          url: https://build.flisk.si
+          working-directory: workers/app-builder-mcp
+          wrangler: npx --yes wrangler@4.171.1
+          deploy: |
+            npx --yes wrangler@4.171.1 deploy
 
       - name: Check the live site answers
         run: |

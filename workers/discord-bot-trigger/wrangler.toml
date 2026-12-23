@@ -10,7 +10,7 @@ workers_dev = false
 enabled = true
 
 [triggers]
-# Once an hour: Cilytics every hour, the Discord bot every 5 hours (5 runs a day). See src/index.js.
+# Once an hour: Cilytics every hour, the badges.flisk.si build every 6 hours, the Discord bot every 5 hours (5 runs a day). See src/index.js.
 crons = ["17 * * * *"]
 
 # Needs one secret, GITHUB_DISPATCH_TOKEN. See README.md.

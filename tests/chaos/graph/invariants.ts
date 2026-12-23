@@ -172,6 +172,17 @@ export function check(model: Model, seen: Observation, _gaps: Gaps = STRICT): Vi
       if (up.ok || !said) {
         fail("up-cycle-accepted", `flisk up --only ${name} did not refuse ${refused.join(" -> ")}`);
       }
+    } else if (unknown.length > 0) {
+      // flisk up checks every service.json, not only what --only starts, and refuses an unknown dependsOn by name (#339).
+      const said = up.messages.join("\n");
+      for (const { owner, entry } of unknown) {
+        if (up.ok || !said.includes(`"${entry}"`)) {
+          fail(
+            "up-unknown-silent",
+            `flisk up --only ${name} did not refuse ${owner} dependsOn "${entry}": ${said || "ok"}`,
+          );
+        }
+      }
     } else if (!up.ok) {
       fail("up-rejected", `flisk up --only ${name} refused: ${up.messages.join("; ")}`);
     } else if (!same(up.services, want)) {
@@ -185,16 +196,6 @@ export function check(model: Model, seen: Observation, _gaps: Gaps = STRICT): Vi
         "tilt-focus-closure",
         `Tilt --focus=${name} enables ${show(focus.enabled)}, expected ${show(want)}`,
       );
-    }
-    if (up.ok && broken.length === 0) {
-      for (const { owner, entry } of unknown) {
-        if (want.includes(owner) && !up.output.includes(entry)) {
-          fail(
-            "up-unknown-silent",
-            `flisk up --only ${name} says nothing about ${owner} dependsOn "${entry}"`,
-          );
-        }
-      }
     }
   }
 

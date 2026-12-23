@@ -1,0 +1,78 @@
+name: 🔑 BOT | Automation | Check the release App token
+
+# The jobs that publish a release, sign it, open the version-bump pull request or the rattle pin pull request make a token from
+# the flisk-gel App key in the release environment (ADR-0031 in flisk-sh/secrets). A release is rare, so a lost key or a missing App
+# permission would only show on release day. This job makes the same tokens every Monday and after a change to itself, with the
+# permissions each of those jobs asks for, and opens one issue when it cannot. It writes nothing.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-token-check.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-token-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Make the release tokens
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: release # holds the flisk-gel App key; only main and release/* can use it
+    permissions:
+      contents: read
+      issues: write # opens the issue when a token cannot be made
+    steps:
+      # publish, tag-bumped-release, main-autofix and the rattle pin: this repository and the releases repository.
+      - name: Token for a release (this repository and the releases repository)
+        id: release
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GEL_APP_ID }}
+          private-key: ${{ secrets.GEL_APP_PRIVATE_KEY }}
+          owner: flisk-sh
+          repositories: |
+            flisk-cli
+            releases
+          permission-contents: write
+          permission-pull-requests: write
+          permission-metadata: read
+      # sign-release: the releases repository only.
+      - name: Token for signing (the releases repository)
+        id: sign
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GEL_APP_ID }}
+          private-key: ${{ secrets.GEL_APP_PRIVATE_KEY }}
+          owner: flisk-sh
+          repositories: |
+            releases
+          permission-contents: write
+          permission-metadata: read
+      - name: Check that the tokens reach both repositories
+        env:
+          RELEASE_TOKEN: ${{ steps.release.outputs.token }}
+          SIGN_TOKEN: ${{ steps.sign.outputs.token }}
+        run: |
+          set -euo pipefail
+          GH_TOKEN="$RELEASE_TOKEN" gh api /installation/repositories --jq '.repositories | map(.name) | sort | join(",")' | grep -qx 'flisk-cli,releases'
+          GH_TOKEN="$SIGN_TOKEN" gh api /installation/repositories --jq '.repositories | map(.name) | join(",")' | grep -qx 'releases'
+          echo "Both release tokens were made and reach the repositories they are for."
+      - name: Open an issue when a token cannot be made
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="The release App token cannot be made"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          [ -z "$open" ] || exit 0
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+            --body "The weekly check could not make a release token from the flisk-gel App: $RUN_URL. A release, its signature and the pin and bump pull requests would fail until the key or a permission is back."

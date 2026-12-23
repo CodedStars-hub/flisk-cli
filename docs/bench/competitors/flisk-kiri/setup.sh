@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the 10-part shop as a Flisk project with the Flisk CLI (no hand-written container files), then drops the shared
-# shop code (bench/shop, $BENCH_SHOP) into the resources the CLI created. Runs once in the work folder, untimed.
+# shop code (docs/bench/shop, $BENCH_SHOP) into the resources the CLI created. Runs once in the work folder, untimed.
 set -eu
 [ -d .git ] || git init -q
 F="${FLISK_CMD:-flisk}"
