@@ -38,6 +38,22 @@ function inspectPort(platform: NodeJS.Platform, port: number | null): string | n
   return null;
 }
 
+/**
+ * A pinnedFliskVersion mismatch must install the pin, not the latest release:
+ * `flisk upgrade` has no version argument, so it would leave the user on the
+ * wrong version (#1110). The pin check already writes the exact install
+ * command into `result.fix`; reuse it. A malformed pin has no runnable
+ * command, so it is left out of Fix first. A plain outdated CLI (the
+ * minFliskVersion floor) keeps `flisk upgrade`.
+ */
+function fliskVersionCommand(result: CheckResult): string | null {
+  const pinned = /npm install -g @flisk-sh\/flisk@\d+\.\d+\.\d+/.exec(result.fix ?? "");
+  if (pinned) return pinned[0];
+  if ((result.fix ?? "").includes("pinnedFliskVersion")) return null;
+  if (result.message.includes("pinnedFliskVersion")) return null;
+  return "flisk upgrade";
+}
+
 const RULES: Record<string, FixRule> = {
   [CONTAINER_RUNTIME_CHECK]: {
     tier: 0,
@@ -70,7 +86,7 @@ const RULES: Record<string, FixRule> = {
   // stack uses. `docker system prune -af` deleted every unused image, so the next `flisk up` rebuilt them all.
   [DISK_SPACE_CHECK]: { tier: 5, command: () => DISK_SAFE_CLEANUP },
   "Flisk installs": { tier: 6, command: () => "flisk upgrade" },
-  "Flisk version": { tier: 6, command: () => "flisk upgrade" },
+  "Flisk version": { tier: 6, command: (_platform, result) => fliskVersionCommand(result) },
   "Master Configs": { tier: 7, command: () => "flisk project" },
   "Generated Runtime Assets": { tier: 7, command: () => "flisk config regenerate" },
   "Starlark Load Exports": { tier: 7, command: () => "flisk config regenerate" },
