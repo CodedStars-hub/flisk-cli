@@ -1,0 +1,105 @@
+{
+  "measuredAt": "2026-12-21T16:00:24.417Z",
+  "url": "https://build.flisk.si/mcp",
+  "userAgent": "gel-mcp-probe/1.0 (+https://github.com/flisk-sh/gel)",
+  "auth": "none",
+  "ok": true,
+  "server": {
+    "name": "flisk-app-builder",
+    "title": "Build Me an App MCP",
+    "version": "1.0.0",
+    "icons": [
+      {
+        "src": "https://build.flisk.si/icon-512.png",
+        "mimeType": "image/png",
+        "sizes": [
+          "512x512"
+        ]
+      }
+    ]
+  },
+  "protocol": {
+    "modern": true,
+    "legacy": true,
+    "negotiated": "2025-03-26"
+  },
+  "capabilities": [
+    "tools",
+    "prompts"
+  ],
+  "tools": [
+    {
+      "name": "plan_app",
+      "title": "Plan my app",
+      "descriptionLength": 285,
+      "annotations": true,
+      "readOnlyHint": true
+    },
+    {
+      "name": "list_app_starters",
+      "title": "List starter apps",
+      "descriptionLength": 156,
+      "annotations": true,
+      "readOnlyHint": true
+    }
+  ],
+  "steps": [
+    {
+      "step": "discover",
+      "method": "server/discover",
+      "required": false,
+      "ok": true,
+      "status": 200,
+      "ms": 603
+    },
+    {
+      "step": "initialize",
+      "method": "initialize",
+      "required": true,
+      "ok": true,
+      "status": 200,
+      "ms": 206
+    },
+    {
+      "step": "initialized",
+      "method": "notifications/initialized",
+      "required": true,
+      "ok": true,
+      "status": 202,
+      "ms": 183
+    },
+    {
+      "step": "tools/list",
+      "method": "tools/list",
+      "required": true,
+      "ok": true,
+      "status": 200,
+      "ms": 224
+    },
+    {
+      "step": "tools/list (2026-07-28)",
+      "method": "tools/list",
+      "required": true,
+      "ok": true,
+      "status": 200,
+      "ms": 122
+    },
+    {
+      "step": "prompts/list",
+      "method": "prompts/list",
+      "required": true,
+      "ok": true,
+      "status": 200,
+      "ms": 139
+    },
+    {
+      "step": "GET",
+      "method": "GET",
+      "required": true,
+      "ok": true,
+      "status": 405,
+      "ms": 276,
+      "error": "undefined: undefined"
+    }
+  ]
+}

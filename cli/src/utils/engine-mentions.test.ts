@@ -12,7 +12,7 @@ const LISTED = ["Docker Desktop", "OrbStack", "Colima", "Podman"];
 const MUST_NAME = ["Kiri"];
 // Generated or historical text, and pages that compare products rather than say what runs Flisk.
 const SKIP = [
-  /^docs\/(benchmarks|outreach|fit|launch|CHANGELOG)/,
+  /^docs\/(benchmarks|outreach|fit|launch|CHANGELOG|changelog\.d)/,
   /^docs\/CHANGELOG\.md$/,
   /\.test\.[cm]?[jt]s$/,
   /^cli\/dist\//,

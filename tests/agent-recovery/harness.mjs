@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(HERE, "../../cli/bin/flisk.js");
+// Scratch projects must not ask the live premium endpoint with a developer's exported key.
+delete process.env.FLISK_LICENSE_KEY;
 const sh = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: "utf8", ...opts });
 const ports = (dir) => {
   const env = readEnv(dir);

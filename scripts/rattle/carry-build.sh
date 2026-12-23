@@ -8,7 +8,7 @@
 # the next bootstrap stage unpacks over a fresh clone. Fails rather than writing a partial archive.
 set -euo pipefail
 
-[ "${1:-}" = pack ] && [ $# -eq 3 ] || { echo "usage: carry-build.sh pack CHECKOUT FILE" >&2; exit 2; }
+[[ "${1:-}" = pack && $# -eq 3 ]] || { echo "usage: carry-build.sh pack CHECKOUT FILE" >&2; exit 2; }
 checkout=$2
 file=$3
 

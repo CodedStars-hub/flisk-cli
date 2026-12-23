@@ -139,7 +139,7 @@ function makeFixture(projectRoot, serviceCount) {
 
 	for (let index = 1; index <= serviceCount; index += 1) {
 		const serviceName = `service-${String(index).padStart(4, "0")}`;
-		const serviceDir = join(projectRoot, "services", "bench", serviceName);
+		const serviceDir = join(projectRoot, "services", "docs", "bench", serviceName);
 		mkdirSync(serviceDir, { recursive: true });
 		const manifest = {
 			schemaVersion: 1,

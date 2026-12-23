@@ -49,7 +49,7 @@ function description(root, rel) {
 export function normalise(text) {
 	return String(text)
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/<[^>]+>/g, " ")
+		.split("<").map((part, i) => (!i ? part : /^[\s\d=-]/.test(part) ? "<" + part : " " + part.slice(part.indexOf(">") + 1))).join("")
 		.trim()
 		.replace(LEAD, "")
 		.toLowerCase()

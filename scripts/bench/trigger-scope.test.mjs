@@ -58,7 +58,7 @@ for (const file of [
 	"runtime/future.test.ts",
 	"runtime/shared-platform-engineering/docker-templates/future.test.ts",
 	"cli/src/commands/up-steps.ts",
-	"bench/shop/orders/src/index.ts",
+	"docs/bench/shop/orders/src/index.ts",
 	"scripts/bench/run.mjs",
 	".github/workflows/shop-bench.yml",
 ]) {
