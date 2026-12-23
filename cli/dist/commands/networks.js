@@ -15,7 +15,7 @@ import { createMachineEnvelope, writeMachineError } from "../utils/machine-outpu
 import { nativeServiceStates } from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { findProjectRoot } from "../utils/paths.js";
-import { DEFAULT_PROJECT_NAME, readProjectNameOrUndefined } from "../utils/project-reader.js";
+import { DEFAULT_PROJECT_NAME, readProjectJson, readProjectNameOrUndefined, } from "../utils/project-reader.js";
 import { addProjectOption } from "../utils/project-resolution.js";
 import { relativeResourceFolder } from "../utils/resource-relative-path.js";
 import { isRoutableService, isWebUiBringYourOwn, resolveServicePath, resolveServiceUrl, withTrailingSlash, } from "../utils/service-urls.js";
@@ -303,6 +303,8 @@ export const networksCommand = addProjectOption(attachNoPositionalHint(new Comma
         if (!projectRoot) {
             throw errorFactories.notInProject();
         }
+        // A corrupt project.json must fail here, not fall back to a folder-derived name (#978).
+        readProjectJson(projectRoot, { rejectInvalid: true });
         const discovery = createDiscoveryContext();
         if (options.stack !== undefined && !stackExists(options.stack, discovery.resources)) {
             const error = errorFactories.stackNotFound(options.stack, discovery.stackNames);
