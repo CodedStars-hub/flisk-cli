@@ -21,7 +21,7 @@ export const meta = {
 // CHANGELOG.md and openspec/ record history and proposals, where a renamed or not-yet-built command is correct as
 // written (openspec/ sits outside the scanned folders anyway). docs/ROADMAP.md and the strategy memo's gap analysis
 // list proposed commands that do not exist yet.
-const SKIPPED = [/(^|\/)CHANGELOG\.md$/, /^docs\/ROADMAP\.md$/, /^docs\/strategy-memo-gap-analysis\.md$/];
+const SKIPPED = [/(^|\/)CHANGELOG\.md$/, /^docs\/changelog\.d\//, /^docs\/ROADMAP\.md$/, /^docs\/strategy-memo-gap-analysis\.md$/];
 
 // Prose that names a command which does not exist on purpose. Each entry needs its reason; an entry that no longer
 // matches anything is itself a finding, so the list cannot go stale.
