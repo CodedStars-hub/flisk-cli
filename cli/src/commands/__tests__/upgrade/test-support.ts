@@ -320,7 +320,7 @@ export function stubFetchReleaseNotFound() {
 /** Stubs a standalone `flisk` binary on PATH whose `flisk version` reports `version`. */
 export function stubBinaryOnPath(root: string, version: string): string {
   const binary = join(root, "flisk");
-  writeFileSync(binary, "ELF");
+  writeFileSync(binary, "\x7fELF");
   m.findAllOnPathMock.mockReturnValue([binary]);
   m.findOnPathMock.mockReturnValue(null);
   m.execFileSyncMock.mockImplementation((cmd: string, args: string[]) => {

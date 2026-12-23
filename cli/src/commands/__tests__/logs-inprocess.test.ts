@@ -587,7 +587,7 @@ describe("flisk logs (in-process)", () => {
       const run = await runLogs(["--json", "--unhealthy", "--service", "api"]);
 
       expect(parseEnvelope(run.stdout).data).toEqual({
-        services: ["api"],
+        services: [],
         tail: 200,
         since: null,
         run: null,
@@ -646,6 +646,18 @@ describe("flisk logs (in-process)", () => {
       ];
       expect(readOptions.sinceMs).toBeGreaterThanOrEqual(0);
       expect(readOptions.sinceMs).toBeLessThan(60_000);
+    });
+
+    it("--unhealthy --json reports the failing services in data.services, as text mode and status do (#117)", async () => {
+      mockBlockedDependencyRun();
+
+      const run = await runLogs(["--json", "--unhealthy"]);
+      const data = parseEnvelope(run.stdout).data;
+
+      expect([...data.services].sort()).toEqual(["api", "db2"]);
+      expect([...data.services].sort()).toEqual(
+        data.unhealthy.map((entry: { name: string }) => entry.name).sort(),
+      );
     });
 
     it("--unhealthy --json intersects the named services with --service", async () => {
