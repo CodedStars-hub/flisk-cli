@@ -22,7 +22,10 @@ jobs:
     name: release-gate
     needs: [build, windows-binary]
     if: github.event_name != 'pull_request'
-    uses: flisk-sh/.github/.github/workflows/release-gate.yml@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0 (+72b0d87)
+    uses: flisk-sh/.github/.github/workflows/release-gate.yml@1320d44c23cf0c31c4433fe11c563f2404aa3210 # v1.5.0 (+1320d44)
+    with:
+      # the default, plus Dependabot's own update job: it runs on main's commit and says nothing about the release (1.4.89). The name ends at a tab
+      ignore: "^(Release gate|release|publish)|Dependabot[[:cntrl:]]"
     permissions:
       contents: read
       checks: read
@@ -30,7 +33,10 @@ jobs:
   release-gate-tag:
     name: release-gate-tag
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '(automatic version bump)')
-    uses: flisk-sh/.github/.github/workflows/release-gate.yml@72b0d873614fe6a918f9e5b9025a7320661fd190 # v1.5.0 (+72b0d87)
+    uses: flisk-sh/.github/.github/workflows/release-gate.yml@1320d44c23cf0c31c4433fe11c563f2404aa3210 # v1.5.0 (+1320d44)
+    with:
+      # the default, plus Dependabot's own update job: it runs on main's commit and says nothing about the release (1.4.89). The name ends at a tab
+      ignore: "^(Release gate|release|publish)|Dependabot[[:cntrl:]]"
     permissions:
       contents: read
       checks: read
@@ -385,6 +391,8 @@ jobs:
           mkdir -p "$UNPACK_DIR"
           tar -xzf "$TARBALL" -C "$UNPACK_DIR"
           echo "$SOURCE_COMMIT" > "$UNPACK_DIR/package/.sourceSHA"
+          # The package carries the notes of its own version, which main gets only with the version bump after the publish.
+          node scripts/changelog.mjs render "$VERSION" "$(date -u +%F)" > "$UNPACK_DIR/package/docs/CHANGELOG.md"
           rm "$TARBALL"
           tar -czf "$TARBALL" -C "$UNPACK_DIR" package
           echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
@@ -565,26 +573,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          # shellcheck disable=SC2016
-          # The node program is single-quoted on purpose: its backticks and ${} are JavaScript.
-          node -e '
-            const fs = require("fs");
-            const [version, date] = process.argv.slice(1);
-            // The heading must never interpolate an empty or swapped argument (1.4.67 shipped
-            // "## 2026-11-16 (undefined)" when a hand-run bump lost the version argument).
-            if (!/^\d+\.\d+\.\d+$/.test(version ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) {
-              throw new Error(`changelog heading needs "<x.y.z>" "<yyyy-mm-dd>", got ${JSON.stringify(process.argv.slice(1))}`);
-            }
-            if (!fs.existsSync("docs/CHANGELOG.md")) process.exit(0);
-            const lines = fs.readFileSync("docs/CHANGELOG.md", "utf8").split("\n");
-            const start = lines.indexOf("## Unreleased");
-            if (start === -1) process.exit(0);
-            let end = lines.findIndex((line, index) => index > start && line.startsWith("## "));
-            if (end === -1) end = lines.length;
-            if (!lines.slice(start + 1, end).some((line) => line.trim())) process.exit(0);
-            lines.splice(start + 1, 0, "", "## " + version + " (" + date + ")");
-            fs.writeFileSync("docs/CHANGELOG.md", lines.join("\n"));
-          ' "$VERSION" "$(date -u +%F)"
+          # Everything in docs/changelog.d/ goes under the new version in docs/CHANGELOG.md, and the files are deleted.
+          node scripts/changelog.mjs release "$VERSION" "$(date -u +%F)"
           # Every plugin manifest carries package.json's version, so a bump that leaves them behind fails the
           # "plugin files are out of date" checks on its own PR (1.4.84 and 1.4.85 were fixed by hand). Regenerate
           # them, then fail here, before anything is pushed, if the generator still disagrees with the tree.
@@ -592,7 +582,7 @@ jobs:
           node scripts/agent-plugin.mjs --check
           git add package.json cli/package.json bun.lock
           git add -u -- plugins gemini-extension.json .claude-plugin .agents
-          if [ -f docs/CHANGELOG.md ]; then git add docs/CHANGELOG.md; fi
+          git add -A -- docs/CHANGELOG.md docs/changelog.d
           git commit -m "Release ${VERSION} (automatic version bump)"
           # main requires checks that a direct push from github.token never reports, so the bump goes
           # through a pull request that runs them. The commit only changes version fields and the
