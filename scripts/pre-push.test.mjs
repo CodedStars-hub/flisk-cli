@@ -29,7 +29,7 @@ function repo(t) {
   run("config", "user.email", "ann@example.com");
   run("config", "commit.gpgsign", "false");
   write("docs/CHANGELOG.md", "# Changelog\n\n## Unreleased\n");
-  write("changelog.d/README.md", "how\n");
+  write("docs/changelog.d/README.md", "how\n");
   write("cli/src/a.ts", "a\n");
   write("cli/dist/a.js", "a\n");
   commit("start");
