@@ -16,7 +16,7 @@ fi
 # Install hooks
 echo "🔧 Installing pre-commit hooks..."
 # pre-commit refuses to install while core.hooksPath is set. Its hooks replace the ones that `bun install` turned on.
-if [ "$(git config --local --get core.hooksPath || true)" = ".githooks" ]; then
+if [[ "$(git config --local --get core.hooksPath || true)" = ".githooks" ]]; then
     git config --local --unset core.hooksPath
 fi
 pre-commit install --hook-type pre-commit --hook-type pre-push
