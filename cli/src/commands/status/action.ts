@@ -29,8 +29,8 @@ import {
   nativeRuntimePorts,
   nativeRuntimeUrls,
   nativeServiceStates,
-  verifyUnsupervisedServices,
   readNativeRunState,
+  verifyUnsupervisedServices,
 } from "../../utils/native-runtime.js";
 import { isNativeProject, isNativeService } from "../../utils/native-service.js";
 import { findProjectRoot } from "../../utils/paths.js";
