@@ -1,5 +1,5 @@
-# Scripted benchmark of the 10-part shop, one folder per tool under bench/competitors/. No LLM agent: it starts the shop
-# with each tool, places an order, stops, restarts and reads the wiring from the files (scripts/bench/run.mjs, bench/README.md).
+# Scripted benchmark of the 10-part shop, one folder per tool under docs/bench/competitors/. No LLM agent: it starts the shop
+# with each tool, places an order, stops, restarts and reads the wiring from the files (scripts/bench/run.mjs, docs/bench/README.md).
 # The agent-driven bench (docs/benchmarks/agent-build-bench-2026-11-10.md) stays a manual job.
 #
 # INFORMATIONAL, not a gate: a Linux runner is not the Colima Mac the agent bench numbers came from, and there are no repeat
@@ -21,7 +21,7 @@ on:
       - "!runtime/**/*.md"
       - "!runtime/**/tests/**"
       - "cli/src/commands/up*"
-      - "bench/**"
+      - "docs/bench/**"
       - "scripts/bench/**"
       - ".github/workflows/shop-bench.yml"
   schedule:

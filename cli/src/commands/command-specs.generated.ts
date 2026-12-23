@@ -392,7 +392,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     arguments: [],
     helpTexts: {
       after: [
-        '\nThe server reads JSON-RPC on stdin and waits for a client, so it prints nothing in a terminal.\nAdd it to an MCP client instead:\n  { "command": "flisk", "args": ["mcp"] }\n\nExamples:\n  flisk mcp                # started by an MCP client\n  flisk mcp --read-only    # for a reviewer or CI agent: doctor, status, logs and the other read tools only\n  flisk mcp --tools status,logs,doctor\n  flisk mcp check tools    # check the MCP resource named tools\n\nWith both --read-only and --tools, only the named tools that change nothing are served. Each named\ntool that --read-only removes is reported on stderr (`up is not read-only; skipped because of\n--read-only`) and the server still starts. An unknown tool name is an error (exit code 1).',
+        '\nThe server reads JSON-RPC on stdin and waits for a client, so it prints nothing in a terminal.\nAdd it to an MCP client instead:\n  { "command": "flisk", "args": ["mcp"] }\n\nExamples:\n  flisk mcp                # started by an MCP client\n  flisk mcp --read-only    # for a reviewer or CI agent: doctor, status, logs and the other read tools only\n  flisk mcp --tools status,logs,doctor\n  flisk mcp check tools    # check the MCP resource named tools\n\nWith both --read-only and --tools, only the named tools that change nothing are served. Each named\ntool that --read-only removes is reported on stderr (`up is not read-only; skipped because of\n--read-only`) and the server still starts. An unknown tool name, or an empty --tools "", is an\nerror (exit code 1).',
       ],
     },
     subcommands: [
@@ -571,7 +571,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     arguments: [],
     helpTexts: {
       after: [
-        "\nExamples:\n  flisk logs --tail 50\n  flisk logs --service orders-api --since 5m\n  flisk logs --service orders-api --run previous\n  flisk logs --unhealthy --json\n  flisk logs --service orders-api --source runtime --json\n  flisk logs --json --after 42",
+        "\nFor local processes, current logs warn on stderr about automatic restarts in the last 60 seconds or an active crash loop. With --json, see data.restarts for restart details and the next command. Use --run previous to read the previous process's output.\n\nExamples:\n  flisk logs --tail 50\n  flisk logs --service orders-api --since 5m\n  flisk logs --service orders-api --run previous\n  flisk logs --unhealthy --json\n  flisk logs --service orders-api --source runtime --json\n  flisk logs --json --after 42",
       ],
     },
     subcommands: [],

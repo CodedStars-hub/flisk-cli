@@ -186,7 +186,7 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
   .option("--json", "Output one JSON object and exit", false)
   .addHelpText(
     "after",
-    "\nExamples:\n  flisk logs --tail 50\n  flisk logs --service orders-api --since 5m\n  flisk logs --service orders-api --run previous\n  flisk logs --unhealthy --json\n  flisk logs --service orders-api --source runtime --json\n  flisk logs --json --after 42",
+    "\nFor local processes, current logs warn on stderr about automatic restarts in the last 60 seconds or an active crash loop. With --json, see data.restarts for restart details and the next command. Use --run previous to read the previous process's output.\n\nExamples:\n  flisk logs --tail 50\n  flisk logs --service orders-api --since 5m\n  flisk logs --service orders-api --run previous\n  flisk logs --unhealthy --json\n  flisk logs --service orders-api --source runtime --json\n  flisk logs --json --after 42",
   )
   .action(async (options, command: Command) => {
     let secrets: string[] = [];
@@ -268,7 +268,8 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
         console.log(
           JSON.stringify(
             createMachineEnvelope({
-              services,
+              // Nothing failed, so no service is reported, even when --service named one.
+              services: [],
               tail,
               since: options.since ?? null,
               run: options.run ?? null,
@@ -456,17 +457,49 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
         );
         const redacted = redactLogLines(page.lines, secrets);
         const lines = grep ? filterLogContent(redacted, grep, context) : redacted;
+        const now = Date.now();
+        const restarts =
+          runSelector === "current"
+            ? selected.flatMap((name) => {
+                const service = runState?.services[name];
+                const restartCount = service?.restartCount ?? 0;
+                if (
+                  !service ||
+                  service.container ||
+                  restartCount === 0 ||
+                  notRunning(states?.[name]?.status ?? "unknown")
+                )
+                  return [];
+                // The recent-restart warning uses the same 60-second window as CRASH_LOOP_WINDOW_MS in the supervisor.
+                if (
+                  !service.crashLooping &&
+                  (service.lastRestartAt === undefined || now - service.lastRestartAt > 60_000)
+                )
+                  return [];
+                return [
+                  {
+                    name,
+                    restartCount,
+                    lastExitCode: service.lastExitCode ?? null,
+                    crashLooping: service.crashLooping ?? false,
+                    next: `flisk logs --service ${name} --run previous`,
+                  },
+                ];
+              })
+            : [];
         if (options.json) {
           console.log(
             JSON.stringify(
               redactValue(
                 createMachineEnvelope({
-                  services,
+                  // With --unhealthy, the services reported are the failing ones, as in the text output and status.
+                  services: unhealthy === undefined ? services : selected,
                   tail,
                   since: options.since ?? null,
                   run: options.run ?? null,
                   ...(source ? { source } : {}),
                   lines,
+                  ...(restarts.length > 0 ? { restarts } : {}),
                   ...(unhealthy === undefined ? {} : { unhealthy }),
                   nextCursor: page.nextCursor,
                   truncated: page.truncated,
@@ -476,6 +509,14 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
             ),
           );
           return;
+        }
+        for (const restart of restarts) {
+          console.error(
+            redactSecrets(
+              `${restart.name} restarted ${restart.restartCount} ${restart.restartCount === 1 ? "time" : "times"} (last exit code: ${restart.lastExitCode ?? "—"}${restart.crashLooping ? ", crash-looping" : ""}). Inspect the previous run: ${restart.next}`,
+              secrets,
+            ),
+          );
         }
         if (lines.length === 0) {
           if (grep) return;
@@ -651,7 +692,7 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
         JSON.stringify(
           redactValue(
             createMachineEnvelope({
-              services,
+              services: unhealthy === undefined ? services : selectedServices,
               tail,
               since: options.since ?? null,
               run: null,

@@ -9,10 +9,13 @@ import { createHash } from "node:crypto";
 import {
   accessSync,
   chmodSync,
+  closeSync,
   constants,
   createWriteStream,
   existsSync,
   mkdirSync,
+  openSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -46,7 +49,7 @@ import { findAllOnPath, findOnPath } from "../utils/which.js";
 
 /** @internal Exported for unit tests only; not part of the package API. */
 export interface InstallInfo {
-  method: "npm" | "bun" | "git" | "binary" | "homebrew" | "scoop" | "unknown";
+  method: "npm" | "bun" | "npx" | "git" | "binary" | "homebrew" | "scoop" | "unknown";
   path?: string;
   version?: string;
 }
@@ -67,6 +70,9 @@ export function managedUpgradeMessage(installInfo: InstallInfo): string | null {
   if (installInfo.method === "scoop") {
     return "Flisk was installed with Scoop. Upgrade it with: scoop update flisk";
   }
+  if (installInfo.method === "npx") {
+    return "Flisk is running from an ephemeral npx cache, not a global installation. Run the latest version with: npx @flisk-sh/flisk@latest (or install globally with: npm install -g @flisk-sh/flisk@latest)";
+  }
   return null;
 }
 
@@ -74,10 +80,29 @@ export function managedUpgradeMessage(installInfo: InstallInfo): string | null {
 export function isStandaloneBinary(fliskPath: string): boolean {
   if (isWindows() && fliskPath.toLowerCase().endsWith(".exe")) return true;
   try {
-    const fileInfo = execFileSync("file", ["-b", fliskPath], { encoding: "utf-8" });
-    return /Mach-O|ELF/.test(fileInfo);
+    // Read the first eight bytes instead of spawning `file`, which is missing on Windows and
+    // costs a process per PATH candidate.
+    const header = Buffer.alloc(8);
+    const fd = openSync(fliskPath, "r");
+    let bytesRead: number;
+    try {
+      bytesRead = readSync(fd, header, 0, 8, 0);
+    } finally {
+      closeSync(fd);
+    }
+    if (bytesRead < 4) return false;
+    const magic = header.subarray(0, 4).toString("hex");
+    // ELF, and Mach-O thin in both endiannesses at 32 and 64 bits.
+    if (["7f454c46", "feedface", "feedfacf", "cefaedfe", "cffaedfe"].includes(magic)) return true;
+    // PE (Windows executables) start with "MZ".
+    if (header.subarray(0, 2).toString("latin1") === "MZ") return true;
+    // 0xcafebabe is both the Mach-O fat/universal magic and the Java class magic. A fat header
+    // stores a small architecture count in the next word; a class file stores its version there,
+    // and the major version is at least 45.
+    if (magic === "cafebabe") return bytesRead === 8 && header.readUInt32BE(4) < 45;
+    return false;
   } catch (err: unknown) {
-    logVerbose("Binary detection (file command) error", err);
+    logVerbose("Binary detection (magic number read) error", err);
     return false;
   }
 }
@@ -96,6 +121,8 @@ export function classifyRunningInstall(
   }
   // The process that runs flisk.js is the install to upgrade, not whichever flisk is first on PATH (#275).
   if (["node", "node.exe", "bun", "bun.exe"].includes(runningName)) {
+    const checkoutRoot = gitCheckoutRootForPath(scriptPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const packageManager = packageManagerForPath(scriptPath.toLowerCase());
     if (packageManager) return { method: packageManager, path: scriptPath };
   }
@@ -112,15 +139,41 @@ export function windowsNpmUpgradeMessage(
     : null;
 }
 
-/** The package manager whose global directory a path lives in, or null. Checks `.bun` before `node_modules`. */
-function packageManagerForPath(path: string): "npm" | "bun" | null {
+/**
+ * The checkout root when a resolved path is the CLI entry of a source checkout
+ * (`<root>/cli/bin/<file>` with `<root>/.git`), or null. The clone folder can have any name,
+ * and this is checked before the package-manager paths, so a clone under `.bun` or `node_modules` is still git.
+ */
+function gitCheckoutRootForPath(realPath: string): string | null {
+  if (!/[\\/]cli[\\/]bin[\\/][^\\/]+$/.test(realPath)) return null;
+  const root = resolve(realPath, "..", "..", "..");
+  return existsSync(join(root, ".git")) ? root : null;
+}
+
+/** The package manager whose global directory a path lives in, or null. Checks the npx cache and `.bun` before `node_modules`. */
+function packageManagerForPath(path: string): "npm" | "bun" | "npx" | null {
+  // An npx run lives under ~/.npm/_npx/.../node_modules, but it is ephemeral, not a global npm install (#1115).
+  if (/(^|[\\/])_npx[\\/]/i.test(path)) return "npx";
   if (path.includes(".bun")) return "bun";
   if (path.includes("node_modules") || path.includes(".npm")) return "npm";
   return null;
 }
 
+/**
+ * isStandaloneBinary with an optional per-pass cache keyed by real path, so one detectAllInstallations
+ * run reads each file's header once even when several lookups reach the same binary.
+ */
+function isStandaloneBinaryCached(fliskPath: string, cache?: Map<string, boolean>): boolean {
+  if (!cache) return isStandaloneBinary(fliskPath);
+  const cached = cache.get(fliskPath);
+  if (cached !== undefined) return cached;
+  const result = isStandaloneBinary(fliskPath);
+  cache.set(fliskPath, result);
+  return result;
+}
+
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectInstallation(): InstallInfo {
+export function detectInstallation(standaloneCache?: Map<string, boolean>): InstallInfo {
   const runningPath = process.execPath;
   // Resolve links so a checkout linked into ~/.bun/bin is not mistaken for a Bun package install.
   let scriptPath = process.argv[1] ?? "";
@@ -138,15 +191,11 @@ export function detectInstallation(): InstallInfo {
     // `readlink -f` is not available on macOS. Use Node's cross-platform
     // realpath implementation so standalone binaries are detected there too.
     const realPath = realpathSync(fliskPath);
+    // A bun-linked checkout is git whatever its folder is named (#1113), so check it before the package-manager paths.
+    const checkoutRoot = gitCheckoutRootForPath(realPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const managedMethod = managedMethodForPath(realPath);
     if (managedMethod) return { method: managedMethod, path: realPath };
-    // If the real path contains flisk-cli and has .git, it's a linked git install
-    if (realPath.includes("flisk-cli")) {
-      const possibleGitRoot = resolve(realPath, "..", "..", "..");
-      if (existsSync(join(possibleGitRoot, ".git"))) {
-        return { method: "git", path: possibleGitRoot };
-      }
-    }
 
     // A global install puts a symlink on PATH (/usr/local/bin/flisk, /opt/homebrew/bin/flisk),
     // so the package manager's directory shows up only in the resolved path.
@@ -162,7 +211,7 @@ export function detectInstallation(): InstallInfo {
 
     // Standalone prebuilt binary from flisk-sh/releases (installed to e.g. /usr/local/bin),
     // not a node_modules/.bun link and not sitting inside a git checkout.
-    if (isStandaloneBinary(realPath)) {
+    if (isStandaloneBinaryCached(realPath, standaloneCache)) {
       return { method: "binary", path: realPath };
     }
 
@@ -175,20 +224,21 @@ export function detectInstallation(): InstallInfo {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectInstallationForPath(fliskPath: string): InstallInfo {
+export function detectInstallationForPath(
+  fliskPath: string,
+  standaloneCache?: Map<string, boolean>,
+): InstallInfo {
   try {
     const realPath = realpathSync(fliskPath);
+    const checkoutRoot = gitCheckoutRootForPath(realPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const managedMethod = managedMethodForPath(realPath);
     if (managedMethod) return { method: managedMethod, path: realPath };
-    if (realPath.includes("flisk-cli")) {
-      const possibleGitRoot = resolve(realPath, "..", "..", "..");
-      if (existsSync(join(possibleGitRoot, ".git"))) {
-        return { method: "git", path: possibleGitRoot };
-      }
-    }
     const packageManager = packageManagerForPath(fliskPath) ?? packageManagerForPath(realPath);
     if (packageManager) return { method: packageManager, path: fliskPath };
-    if (isStandaloneBinary(realPath)) return { method: "binary", path: realPath };
+    if (isStandaloneBinaryCached(realPath, standaloneCache)) {
+      return { method: "binary", path: realPath };
+    }
   } catch (err: unknown) {
     logVerbose(`Installation detection failed for ${fliskPath}`, err);
   }
@@ -196,18 +246,39 @@ export function detectInstallationForPath(fliskPath: string): InstallInfo {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectAllInstallations(): InstallInfo[] {
-  const candidates = findAllOnPath(executableName()).map(detectInstallationForPath);
-  const current = detectInstallation();
+export function detectAllInstallations(sharedCache?: Map<string, boolean>): InstallInfo[] {
+  // Collapse PATH aliases that resolve to the same file before classifying, so each binary is read once.
+  const seenRealPaths = new Set<string>();
+  const pathCandidates = findAllOnPath(executableName()).filter((candidate) => {
+    let key = candidate;
+    try {
+      key = realpathSync(candidate);
+    } catch {}
+    if (seenRealPaths.has(key)) return false;
+    seenRealPaths.add(key);
+    return true;
+  });
+  // Share one standalone-binary cache across both lookups so a binary reached by PATH and by the running install is read once.
+  const standaloneCache = sharedCache ?? new Map<string, boolean>();
+  const candidates = pathCandidates.map((candidate) =>
+    detectInstallationForPath(candidate, standaloneCache),
+  );
+  const current = detectInstallation(standaloneCache);
   if (current.method !== "unknown") candidates.unshift(current);
   const unique = new Map<string, InstallInfo>();
   for (const install of candidates) {
     if (install.method === "unknown" || !install.path) continue;
     let key = install.path;
     try {
-      if (install.method === "binary") key = realpathSync(install.path);
+      // A global npm/bun install is a PATH symlink to the real file, and the
+      // running install reports that real file, so resolve links before
+      // deduping or one install counts twice (#1107).
+      if (install.method === "binary" || install.method === "npm" || install.method === "bun") {
+        key = realpathSync(install.path);
+      }
     } catch {}
-    unique.set(`${install.method}:${key}`, install);
+    const mapKey = `${install.method}:${key}`;
+    if (!unique.has(mapKey)) unique.set(mapKey, install);
   }
   return [...unique.values()];
 }
@@ -824,8 +895,11 @@ export async function upgradeViaBun(): Promise<boolean> {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeAllInstallations(dryRun: boolean, force = false): Promise<boolean> {
-  const installations = detectAllInstallations();
+export async function upgradeAllInstallations(
+  dryRun: boolean,
+  force = false,
+  installations: InstallInfo[] = detectAllInstallations(),
+): Promise<boolean> {
   if (!installations.length) {
     console.error(chalk.red("Could not find any Flisk installations on PATH."));
     return false;
@@ -892,7 +966,11 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
     } else if (install.method === "bun") {
       console.log(chalk.cyan("\nUpdating the Bun installation..."));
       success = (await upgradeViaBun()) && success;
-    } else if (install.method === "homebrew" || install.method === "scoop") {
+    } else if (
+      install.method === "homebrew" ||
+      install.method === "scoop" ||
+      install.method === "npx"
+    ) {
       console.log(chalk.yellow(`\n${install.path}: ${managedUpgradeMessage(install)}`));
     }
   }
@@ -1180,7 +1258,9 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
   let effective: InstallInfo;
   let installations: Array<{ method: InstallInfo["method"]; path: string }>;
   if (options.all) {
-    const allDetected = detectAllInstallations();
+    // One standalone-header cache for the whole --all run, so the primary lookup does not read the same file again.
+    const standaloneCache = new Map<string, boolean>();
+    const allDetected = detectAllInstallations(standaloneCache);
     if (allDetected.length === 0) {
       writeMachineError(
         new FliskError("Could not find any Flisk installations on PATH.", [
@@ -1193,7 +1273,7 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
       method: item.method,
       path: item.path ?? "",
     }));
-    const primary = detectInstallation();
+    const primary = detectInstallation(standaloneCache);
     effective = primary.method !== "unknown" ? primary : (allDetected[0] as InstallInfo);
   } else {
     const installInfo = detectInstallation();
@@ -1225,8 +1305,7 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
     latestBinaryVersion = resolved.latestBinaryVersion;
     latestNpmVersion = resolved.latestNpmVersion;
   } catch (err: unknown) {
-    if (!options.all) writeMachineError(err);
-    logVerbose("Version check failed during --all --dry-run --json", err);
+    writeMachineError(err);
   }
 
   console.log(
@@ -1277,12 +1356,14 @@ export function createUpgradeCommand(): Command {
       const currentVersion = getCurrentVersion();
       console.log(chalk.gray(`Current version: ${currentVersion}`));
 
-      const installInfo = detectInstallation();
+      // One standalone-header cache for the human path too, so the primary lookup and --all listing read each binary once.
+      const standaloneCache = new Map<string, boolean>();
+      const installInfo = detectInstallation(standaloneCache);
       console.log(chalk.gray(`Installation method: ${installInfo.method}`));
       console.log();
 
       if (options.all) {
-        const installations = detectAllInstallations();
+        const installations = detectAllInstallations(standaloneCache);
         if (!installations.length) {
           console.error(chalk.red("Could not find any Flisk installations on PATH."));
           process.exit(1);
@@ -1297,7 +1378,7 @@ export function createUpgradeCommand(): Command {
             process.exit(0);
           }
         }
-        const success = await upgradeAllInstallations(options.dryRun, options.force);
+        const success = await upgradeAllInstallations(options.dryRun, options.force, installations);
         if (!success) process.exit(1);
         return;
       }
@@ -1328,6 +1409,7 @@ export function createUpgradeCommand(): Command {
 
       let latestVersion: string | null = null;
       let binaryRelease: BinaryRelease | null = null;
+      let gitDefaultRef: string | null = null;
 
       if (installInfo.method === "binary" && installInfo.path) {
         if (!options.dryRun) {
@@ -1399,17 +1481,19 @@ export function createUpgradeCommand(): Command {
 
         try {
           execFileSync("git", ["fetch", "origin"], { cwd: installInfo.path, stdio: "pipe" });
+          const defaultRef = resolveGitDefaultRef(installInfo.path);
+          gitDefaultRef = defaultRef;
           const localHash = execFileSync("git", ["rev-parse", "HEAD"], {
             cwd: installInfo.path,
             encoding: "utf-8",
           }).trim();
-          const remoteHash = execFileSync("git", ["rev-parse", "origin/main"], {
+          const remoteHash = execFileSync("git", ["rev-parse", defaultRef], {
             cwd: installInfo.path,
             encoding: "utf-8",
           }).trim();
 
           if (localHash === remoteHash && !options.force) {
-            console.log(chalk.green("\n✅ Already up to date with origin/main!"));
+            console.log(chalk.green(`\n✅ Already up to date with ${defaultRef}!`));
             console.log(chalk.gray(`   Current: ${localHash.substring(0, 7)}`));
             console.log(chalk.gray("\n   Tip: Use --force to pull and rebuild anyway"));
             process.exit(0);
@@ -1461,7 +1545,9 @@ export function createUpgradeCommand(): Command {
           }
           if (installInfo.method === "git") {
             console.log(
-              chalk.gray("   Action: fetch origin, update from origin/HEAD, rebuild, and relink"),
+              chalk.gray(
+                `   Action: fetch origin, update from ${gitDefaultRef ?? "origin/HEAD"}, rebuild, and relink`,
+              ),
             );
           } else if (installInfo.method === "binary" && binaryRelease) {
             console.log(

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { VALID_RESOURCE_TYPES } from "../constants.js";
+import { SKIP_DIRECTORIES, VALID_RESOURCE_TYPES } from "../constants.js";
 import {
   createKebabCaseValidator,
   deriveProjectName,
@@ -70,6 +70,32 @@ describe("reserved infrastructure names", () => {
 
   it("is used by the interactive name validator too", () => {
     expect(createKebabCaseValidator("resource")("traefik")).toContain("reserved");
+  });
+});
+
+describe("names discovery skips", () => {
+  // Every SKIP_DIRECTORIES name that is a valid resource name must be refused: discovery never
+  // starts a folder with one of these names, so `flisk resource` would otherwise write a dead resource.
+  const kebabSkipped = SKIP_DIRECTORIES.filter((name) => /^[a-z0-9-]+$/.test(name));
+
+  it.each(["docs", "test", "tests", "vendor", "target"])(
+    "rejects %s as a resource name",
+    (name) => {
+      const result = validateResourceName(name);
+      expect(result.valid).toBe(false);
+      expect(result.error).toContain("discovery skips any folder named");
+      expect(result.error).toContain(name);
+      expect(result.error).toContain("Pick another name");
+    },
+  );
+
+  it.each(kebabSkipped)("refuses %s as a resource name", (name) => {
+    expect(validateResourceName(name).valid, name).toBe(false);
+  });
+
+  it("still accepts a name that only contains a skipped name", () => {
+    expect(validateResourceName("docs-site")).toEqual({ valid: true });
+    expect(validateResourceName("api-tests")).toEqual({ valid: true });
   });
 });
 

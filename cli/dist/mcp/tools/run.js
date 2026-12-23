@@ -1,9 +1,66 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { cliInvocation } from "../../utils/cli-invocation.js";
 import { DEFAULT_MCP_CLI_TIMEOUT_MS } from "../../utils/container-restart.js";
 import { projectPath } from "./shared.js";
+/**
+ * Stops a child and everything it started (flisk starts docker and tilt). On POSIX the child leads its own process group
+ * (spawned `detached`), so the signal goes to the whole group; elsewhere only the direct child can be signalled.
+ * `onCleanupFailure` is called when the tree may still be running (Windows taskkill failed); the direct child is still
+ * signalled in that case, so the caller's close still arrives.
+ */
+export function killProcessTree(child, onCleanupFailure) {
+    if (child.pid !== undefined && process.platform === "win32") {
+        // Windows has no process groups: taskkill /T walks the child's descendants (docker, tilt) and /F forces them down.
+        // A missing or failing taskkill reports asynchronously, through the callback, not as a thrown error.
+        const pid = child.pid;
+        execFile("taskkill", ["/pid", String(pid), "/T", "/F"], (error) => {
+            // A child that already exited makes taskkill report "not found": nothing is left running, so that is no failure.
+            if (!error || child.exitCode != null || child.signalCode != null)
+                return;
+            const signalled = child.kill("SIGTERM");
+            onCleanupFailure?.(new Error(`taskkill could not stop process ${pid} and its children (${error.message})` +
+                (signalled ? "" : "; the process could not be signalled either")));
+        });
+        return;
+    }
+    else if (child.pid !== undefined) {
+        try {
+            process.kill(-child.pid, "SIGTERM");
+            escalateIfSurvives(child);
+            return;
+        }
+        catch {
+            // The group is already gone; the direct child may still be signalled below.
+        }
+    }
+    child.kill("SIGTERM");
+    escalateIfSurvives(child);
+}
+/** How long a SIGTERMed child gets to exit before its group is killed outright. */
+export const KILL_GRACE_MS = 5000;
+/**
+ * A child that ignores SIGTERM would keep the call waiting for its close forever. After the grace period, the group
+ * gets SIGKILL even when the direct child has already exited: a grandchild that ignores SIGTERM can still hold the
+ * call's stdio pipes, and then the close never arrives. The timer is unref'd so it never keeps the process alive by itself.
+ */
+function escalateIfSurvives(child) {
+    const timer = setTimeout(() => {
+        if (child.pid !== undefined && process.platform !== "win32") {
+            try {
+                process.kill(-child.pid, "SIGKILL");
+                return;
+            }
+            catch {
+                // The group is gone; fall through to the direct child.
+            }
+        }
+        if (child.exitCode === null && child.signalCode === null)
+            child.kill("SIGKILL");
+    }, KILL_GRACE_MS);
+    timer.unref();
+}
 /** Runs this same CLI (`flisk <args>`) so every tool behaves exactly like its command. */
 export const runFliskCli = (args, options = {}) => new Promise((resolve, reject) => {
     const [command, ...prefix] = cliInvocation();
@@ -11,6 +68,7 @@ export const runFliskCli = (args, options = {}) => new Promise((resolve, reject)
         cwd: options.cwd,
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, NO_COLOR: "1" },
+        detached: process.platform !== "win32",
     });
     let stdout = "";
     let stderr = "";
@@ -20,13 +78,37 @@ export const runFliskCli = (args, options = {}) => new Promise((resolve, reject)
     child.stderr?.on("data", (chunk) => {
         stderr += chunk.toString();
     });
-    const timer = setTimeout(() => child.kill("SIGTERM"), options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS);
+    // A cleanup failure means the tree may still be running, so the call fails now rather than waiting for a close
+    // that may never come. A cancelled call has no reply, so its rejection is dropped by the server.
+    const cleanupFailed = (error) => {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
+        reject(error);
+    };
+    const stop = () => killProcessTree(child, cleanupFailed);
+    const timer = setTimeout(stop, options.timeoutMs ?? DEFAULT_MCP_CLI_TIMEOUT_MS);
+    // A cancelled or abandoned call kills its child so no flisk, docker or tilt process outlives the request.
+    // A cancelled call has no reply to wait for, so on POSIX it settles now: the group is signalled and SIGKILL follows if it
+    // survives. On Windows the taskkill result arrives later, so the call settles on close or on a cleanup failure instead.
+    const abort = () => {
+        stop();
+        if (process.platform === "win32")
+            return;
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
+        reject(new Error("flisk run was cancelled"));
+    };
+    if (options.signal?.aborted)
+        abort();
+    options.signal?.addEventListener("abort", abort, { once: true });
     child.once("error", (error) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
         reject(error);
     });
     child.once("close", (exitCode) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener("abort", abort);
         resolve({ exitCode, stdout, stderr });
     });
 });
@@ -98,12 +180,14 @@ export function toTextResult(run) {
  * The generic handler for a table row whose tool maps to one `flisk` command with a `--json` envelope: build the
  * arguments, run the CLI through the injected runner and convert its output. Per family, not per tool.
  */
-export const viaCli = (build, options = {}) => ({ run }) => async (args) => toToolResult(await run(build(args), {
+export const viaCli = (build, options = {}) => ({ run }) => async (args, signal) => toToolResult(await run(build(args), {
     cwd: projectPath(args.projectPath),
     ...options,
+    signal,
 }));
 /** For a command without `--json`: returns its text output. */
-export const viaCliText = (build, options = {}) => ({ run }) => async (args) => toTextResult(await run(build(args), {
+export const viaCliText = (build, options = {}) => ({ run }) => async (args, signal) => toTextResult(await run(build(args), {
     cwd: projectPath(args.projectPath),
     ...options,
+    signal,
 }));

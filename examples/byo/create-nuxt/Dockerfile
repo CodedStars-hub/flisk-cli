@@ -4,9 +4,10 @@ RUN apk add --no-cache git
 RUN mkdir -p /work && chown node:node /work
 USER node
 WORKDIR /work
-RUN npx --yes nuxi@latest init app --template minimal --no-install --packageManager npm --gitInit=false </dev/null
+RUN npx --ignore-scripts --yes nuxi@latest init app --template minimal --no-install --packageManager npm --gitInit=false </dev/null
 WORKDIR /work/app
-RUN npm ci
+# The scaffolder writes no lockfile, so there is nothing for `npm ci` to install from.
+RUN npm install --ignore-scripts
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 CMD nc -z 127.0.0.1 ${PORT:-3000} || exit 1
 # nuxt dev must listen beyond loopback (--host) and on the port Flisk assigns.
 CMD ["sh", "-c", "npx nuxt dev --host 0.0.0.0 --port ${PORT:-3000}"]

@@ -1,4 +1,4 @@
-// Behaviour tests for bench/competitors/flisk-kiri/docker-shim.sh (#4427). A fake `docker` stands in for both
+// Behaviour tests for docs/bench/competitors/flisk-kiri/docker-shim.sh (#4427). A fake `docker` stands in for both
 // engines the shim talks to: a `ref id`-per-line store for the runner's Docker (calls without DOCKER_HOST) and
 // one for Kiri (calls with DOCKER_HOST). Every call is logged, so the tests assert which engine did what.
 // No real Docker or Kiri is needed: the shim only ever runs "$SHIM_REAL_DOCKER" with or without DOCKER_HOST set.
@@ -19,7 +19,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const shimPath = join(__dirname, "..", "..", "bench", "competitors", "flisk-kiri", "docker-shim.sh");
+const shimPath = join(__dirname, "..", "..", "docs", "bench", "competitors", "flisk-kiri", "docker-shim.sh");
 
 function findBin(name) {
 	if (process.platform === "win32") {

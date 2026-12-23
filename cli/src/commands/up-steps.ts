@@ -53,6 +53,7 @@ import { exportCheckoutHostEnv, STANDARD_PORTS } from "../utils/constants.js";
 import { assertCheckoutIdentityPersisted } from "../utils/database-name.js";
 import { dependsOnOf, unknownBackendNames } from "../utils/dependency-graph.js";
 import { diskWarningField, enforceDiskGuard, readDockerVmFreeGib } from "../utils/disk-guard.js";
+import type { ContainerRuntimeStatus } from "../utils/docker.js";
 import { enforceBuildCacheCeiling } from "../utils/docker-build-cache.js";
 import { projectConfigEnablesVerdaccio } from "../utils/doctor/process.js";
 import { getDeferredResourceNames, summarizeTiltBuildError } from "../utils/doctor-runtime.js";
@@ -103,6 +104,7 @@ import {
   formatMixedRuntimeRefusal,
   isNativeProject,
   isNativeService,
+  isSdkResource,
   resolveRuntimeMode,
 } from "../utils/native-service.js";
 import { runNativeUp } from "../utils/native-up.js";
@@ -658,22 +660,29 @@ export function selectNativeRun(
   // A process cannot start before what it depends on, so a stack or --only selection always brings its dependsOn closure.
   const names = only ?? requested.map((service) => service.name);
   const selection = resolveOnlySelection(names, committed);
-  const { mode, mixed } = resolveRuntimeMode(selection.selected, committed);
+  // An SDK is a library, never a process: it stays out of the runtime decision and out of the run.
+  const runnable = selection.selected.filter((service) => !isSdkResource(service));
+  // `--only <sdk>` alone has nothing to start: say so, instead of blaming the SDK as a Docker service in a mixed run.
+  if (runnable.length === 0 && selection.selected.length > 0) {
+    fail("NOTHING_TO_START", sdkOnlyMessage(selection.selected));
+  }
+  const { mode, mixed } = resolveRuntimeMode(runnable, committed);
   if (mode === "container") {
     // A selection of ready-made images alone is not a mixed run: there is no local process in it, and an image can only
     // start next to one (#3698).
-    if (selection.selected.length > 0 && selection.selected.every(isNativeContainerService)) {
+    if (runnable.length > 0 && runnable.every(isNativeContainerService)) {
       fail(
         "MIXED_RUNTIME",
         formatImageOnlyRuntimeRefusal(
-          selection.selected.map((service) => service.name),
+          runnable.map((service) => service.name),
           mixed,
         ),
       );
     }
-    const blamed = selection.selected.some(isNativeService) ? selection.selected : committed;
+    const blamed = runnable.some(isNativeService) ? runnable : committed;
     const blockers = blamed.filter(
-      (service) => !isNativeService(service) && !isNativeContainerService(service),
+      (service) =>
+        !isNativeService(service) && !isNativeContainerService(service) && !isSdkResource(service),
     );
     const sharedDatabaseNames = blockers
       .filter((service) => service.type === DATABASE_RESOURCE_TYPE)
@@ -705,12 +714,15 @@ export function selectNativeRun(
     fail("INVALID_SERVICE_CONFIG", error instanceof Error ? error.message : String(error));
   }
   const overriddenSelection = resolveOnlySelection(names, all);
+  const sdkNames = new Set(committed.filter(isSdkResource).map((service) => service.name));
   return {
     projectRoot,
     isNewProject: !foundRoot,
     all,
-    selected: overriddenSelection.selected,
-    dependencies: only ? overriddenSelection.dependencies : [],
+    selected: overriddenSelection.selected.filter((service) => !isSdkResource(service)),
+    dependencies: only
+      ? overriddenSelection.dependencies.filter((name) => !sdkNames.has(name))
+      : [],
     overrides,
   };
 }
@@ -1156,6 +1168,8 @@ export interface UpRun {
   readonly projectWarnings: string[];
   /** The low-disk field the disk guard produced, reported with the --json result. */
   diskWarning: Record<string, unknown> | undefined;
+  /** The Docker runtime status the machine preflight already confirmed, so the Tilt check does not probe it again (#861). */
+  containerRuntimeStatus?: ContainerRuntimeStatus;
   /** Warn-level disk lines held back until selection validates the stack, so a usage error prints first (#97). */
   pendingDiskWarning?: string[];
   /** The one refusal path: emit the error's machine form, print it and exit. */
@@ -1371,6 +1385,11 @@ export function createUpRun(stackName: string | undefined, options: UpOptions): 
       }
     : undefined;
   return run;
+}
+
+/** The `NOTHING_TO_START` message for a `--only` selection that holds only registered SDKs (#1010). */
+function sdkOnlyMessage(sdks: DiscoveredResource[]): string {
+  return `${sdks.map((service) => service.name).join(", ")} ${sdks.length === 1 ? "is an SDK" : "are SDKs"}: a library has no process, image or port, so flisk up has nothing to start. Name a service with --only.`;
 }
 
 /** The `flisk up` refusal for an empty project, shared by the selection check and the start step (#4966). */
@@ -1797,7 +1816,10 @@ function upSchemaGate(run: UpRun): void {
 async function upMachinePreflight(run: UpRun): Promise<void> {
   if (run.options.dryRun) return;
   const { assertMachineReadyOrExit } = await import("../utils/cold-preflight.js");
-  await assertMachineReadyOrExit({ hints: upFailureHints({ kind: "machine" }) });
+  // The preflight's own `docker ps` answers for the Tilt check that follows, so it is not asked again (#861).
+  run.containerRuntimeStatus = await assertMachineReadyOrExit({
+    hints: upFailureHints({ kind: "machine" }),
+  });
 }
 
 // ---- container-run steps: the Docker + Tilt path, run inside the Tilt availability check ----
@@ -1811,7 +1833,7 @@ async function upContainerRun(run: UpRun): Promise<void> {
   if (run.options.dryRun) {
     await runCommand(action);
   } else {
-    await withTiltCheck(action);
+    await withTiltCheck(action, { containerRuntimeStatus: run.containerRuntimeStatus });
   }
 }
 
@@ -2147,18 +2169,23 @@ export function containerServiceSelection(run: UpRun): void {
   let servicesToStart: Awaited<ReturnType<typeof discoverResources>>;
   let stackDescription: string;
   let focusServiceNames: string[] = [];
+  // An SDK is a library with no process, image or port: it is never started, counted or focused. Every branch below
+  // filters it before its counts are written, so the stack description matches what starts.
+  const startable = (services: typeof run.resources) => services.filter((s) => !isSdkResource(s));
+  const sdkNames = new Set(run.resources.filter(isSdkResource).map((s) => s.name));
 
   if (run.stackName) {
-    servicesToStart = getResourcesForStack(run.stackName, run.resources);
-    if (servicesToStart.length === 0) {
+    const stackServices = getResourcesForStack(run.stackName, run.resources);
+    if (stackServices.length === 0) {
       const error = errorFactories.stackNotFound(run.stackName, run.stackNames);
       run.failError(error);
     }
 
+    servicesToStart = startable(stackServices);
     focusServiceNames = servicesToStart.map((s) => s.name);
     stackDescription = `stack "${run.stackName}"`;
   } else {
-    servicesToStart = run.resources;
+    servicesToStart = startable(run.resources);
     const allStacks = run.stacks ?? discoverStacks(run.resources);
     stackDescription = `all stacks (${formatCount(allStacks.length, "stack")}, ${formatCount(servicesToStart.length, "service")})`;
   }
@@ -2167,10 +2194,15 @@ export function containerServiceSelection(run: UpRun): void {
   if (run.options.only) {
     // Dependencies come from the whole project, not just the named stack: dependsOn may cross stacks.
     const selection = resolveOnlySelection(run.options.only, run.resources);
-    servicesToStart = selection.selected;
-    dependencyNames = selection.dependencies;
+    servicesToStart = startable(selection.selected);
+    // `--only <sdk>` alone has nothing to start in a Docker project (a local-process project refuses it in selectNativeRun).
+    if (servicesToStart.length === 0 && selection.selected.length > 0) {
+      run.fail("NOTHING_TO_START", sdkOnlyMessage(selection.selected));
+    }
+    dependencyNames = selection.dependencies.filter((name) => !sdkNames.has(name));
     focusServiceNames = servicesToStart.map((s) => s.name);
-    stackDescription = `${formatCount(run.options.only.length, "requested service")}${dependencyNames.length > 0 ? ` plus ${dependencyNames.join(", ")}` : ""}`;
+    const requestedCount = run.options.only.filter((name) => !sdkNames.has(name)).length;
+    stackDescription = `${formatCount(requestedCount, "requested service")}${dependencyNames.length > 0 ? ` plus ${dependencyNames.join(", ")}` : ""}`;
   } else {
     const enabledServices = servicesToStart.filter((s) => s.config?.enabled !== false);
     if (enabledServices.length < servicesToStart.length) {

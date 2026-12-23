@@ -165,6 +165,10 @@ Write a short imperative sentence that says what the commit does, such as "Honor
 
 Do not bump the version in `package.json` or `cli/package.json`. CI opens a `Release x.y.z (automatic version bump)` commit after a release, and [the release workflow skips those commits](../.github/workflows/release-binaries.yml) so they cannot publish an empty next version. A hand-edited version fights that flow.
 
+### Changelog entry
+
+If your change matters to someone who uses Flisk, add one small file to [`docs/changelog.d/`](../docs/changelog.d/README.md) with a line that starts with `- `. Do not edit `docs/CHANGELOG.md`: every open pull request would conflict with yours there. If you already did, `node scripts/changelog.mjs move` fixes it.
+
 ### A first pull request, end to end
 
 1. Pick an issue from [good first issues](https://github.com/flisk-sh/flisk-cli/labels/good%20first%20issue) or [help wanted](https://github.com/flisk-sh/flisk-cli/labels/help%20wanted), then comment `I'll take this` so the bot assigns it to you (see [Find something to work on](#find-something-to-work-on)).
@@ -192,13 +196,17 @@ A pull request is merged only when all of these hold. Maintainers, bots and AI m
 - **DCO:** every commit is [signed off](#sign-your-commits).
 - **Issue linked** (`Fixes #n`, `Related to #n`, `Part of #n`, or a `Trivial: <reason>` line when there is no issue), and no other open PR closes the same issue.
 
-The PR readiness workflow posts one comment with each rule as pass, fail or pending and the commit it looked at, and edits it on later events. It informs and never blocks. After resolving a review thread, refresh it from **Actions → PR readiness → Run workflow**, or run it yourself:
+The PR readiness workflow posts one comment with each rule as pass, fail or pending and the commit it looked at, and edits it on later events. It informs and never blocks. After resolving a review thread, refresh it from **Actions → PR bot → Run workflow**, or run it yourself:
 
 ```bash
 node scripts/pr-readiness.mjs 123
 ```
 
 An automated merge pass runs that command and merges only on exit code 0 (1 means not ready, 2 means it could not tell).
+
+### Checks before a push
+
+`bun install` (or `npm install`) turns on a pre-push hook. In a few seconds it checks what most often fails in CI: the sign-off, lint, a stale `cli/dist` and the changelog entry. Each failure prints the command that fixes it. If you already have hooks of your own, they stay on; run `git config core.hooksPath .githooks` to use these. `git push --no-verify` skips the checks once. Why: [ADR](../docs/design/adr-pre-push-checks.md).
 
 ### What CI runs, and how to reproduce it
 

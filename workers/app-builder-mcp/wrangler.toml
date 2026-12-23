@@ -19,3 +19,8 @@ directory = "./public"
 # Per caller IP, counted in the Cache API (approximate per data center), like the demo worker. See src/limits.js.
 MAX_CALLS_PER_IP_MINUTE = "30"
 MAX_CALLS_PER_IP_HOUR = "300"
+
+# Stored logs: errors and console lines, not a record of every request (invocation_logs).
+[observability.logs]
+enabled = true
+invocation_logs = false

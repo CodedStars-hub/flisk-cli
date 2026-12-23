@@ -11,8 +11,8 @@
 #   D3  The frontend the second run printed answers with a 2xx.
 #   D4  A container an older layout left in the demo folder (it holds Postgres's host port) is stopped by the demo's reset, so
 #       the demo starts instead of failing with "port is already allocated" (#4124).
-#   N1  With Docker not running (a `docker` on PATH that fails), `flisk demo` falls back to the small demo as local processes, exits 0,
-#       and its website and the menu API behind it answer.
+#   N1  With Docker not running (a `docker` on PATH that fails), `flisk demo` falls back to the demo as local processes, exits 0,
+#       its website and the menu API behind it answer, and an order placed through the website is cooked by the kitchen worker.
 #   N2  A second `flisk demo` while it runs reopens it instead of starting another copy.
 #   N3  After `flisk down` the processes are gone, and a third `flisk demo` starts the demo again in the same folder.
 #
@@ -81,7 +81,7 @@ run_demo() { # <project dir> <log name>: the demo prints its progress frames to 
 }
 
 stack_down() { # <project dir>: stop the stack but keep its Docker volumes, as a user's `flisk down` does
-  [ -f "$1/.flisk/project.json" ] || return 0
+  [[ -f "$1/.flisk/project.json" ]] || return 0
   (cd "$1" && flisk down --yes) || die "flisk down failed in $1"
 }
 
@@ -93,7 +93,7 @@ D1() { # the first demo on a machine with no earlier data
 
 D2() { # the second demo: new folder, new password, same Docker project and the first run's Postgres volume
   log "D2 second flisk demo after flisk down"
-  [ -f "$DIR_ONE/.flisk/project.json" ] || die "D2 needs D1's project at $DIR_ONE"
+  [[ -f "$DIR_ONE/.flisk/project.json" ]] || die "D2 needs D1's project at $DIR_ONE"
   local first second
   first=""
   if [[ -f "$DIR_ONE/.env" ]]; then first="$(grep '^DB_PASSWORD=' "$DIR_ONE/.env" 2>/dev/null | cut -d= -f2- || true)"; fi
@@ -105,7 +105,7 @@ D2() { # the second demo: new folder, new password, same Docker project and the 
   second=""
   if [[ -f "$DIR_TWO/.env" ]]; then second="$(grep '^DB_PASSWORD=' "$DIR_TWO/.env" 2>/dev/null | cut -d= -f2- || true)"; fi
   if [[ -n "$first" ]] && [[ -n "$second" ]]; then
-    [ "$first" != "$second" ] || echo "::warning::both demo runs got the same DB_PASSWORD, so this run did not exercise the changed-password case"
+    [[ "$first" != "$second" ]] || echo "::warning::both demo runs got the same DB_PASSWORD, so this run did not exercise the changed-password case"
   else
     echo "::warning::a demo project has no DB_PASSWORD in .env (skipping the changed-password assertion)"
   fi
@@ -117,7 +117,7 @@ D3() { # a frontend the second run printed answers
   # Flisk service answers /health, so a URL passes when any of those forms returns 2xx.
   local urls url form code tried=""
   urls="$(grep -aoE 'https?://[A-Za-z0-9._-]+(:[0-9]+)?/[A-Za-z0-9._/-]*' "$OUT/demo-second.out" | grep -vE ':1035[0-9]' | sort -u)"
-  [ -n "$urls" ] || { tail -40 "$OUT/demo-second.out"; die "the second demo printed no frontend URL"; }
+  [[ -n "$urls" ]] || { tail -40 "$OUT/demo-second.out"; die "the second demo printed no frontend URL"; }
   # Traefik can lag the container becoming healthy by a few seconds (a 404 until its router loads), so retry for up to a minute.
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
     tried=""
@@ -150,7 +150,7 @@ D4() { # a leftover container of an older layout holds a port the demo needs
   rm -rf "$home"
   mkdir -p "$folder/.flisk" "$legacy"
   # The Compose plugin and the CLI config live in ~/.docker.
-  [ -e "$HOME/.docker" ] && ln -s "$HOME/.docker" "$home/.docker"
+  [[ -e "$HOME/.docker" ]] && ln -s "$HOME/.docker" "$home/.docker"
   echo '{"project":{"name":"flisk-restaurant-example"}}' > "$folder/.flisk/project.json"
   # What 1.3.x started: Compose project `flisk_demo`, publishing Postgres's host port.
   printf 'services:\n  postgres:\n    image: busybox:latest\n    command: sleep 3600\n    ports: ["127.0.0.1:15434:80"]\n' > "$legacy/docker-compose.yml"
@@ -173,14 +173,14 @@ native_demo() { # <log name>: `flisk demo` with a Docker that is installed but n
   chmod +x "$NO_DOCKER_BIN/docker"
   if ! PATH="$NO_DOCKER_BIN:$PATH" timeout 300 flisk demo --project "$DIR_NATIVE" > "$OUT/$1.out" 2>&1; then
     tail -60 "$OUT/$1.out"
-    [ -f "$DIR_NATIVE/.flisk/demo-native.log" ] && tail -40 "$DIR_NATIVE/.flisk/demo-native.log"
+    [[ -f "$DIR_NATIVE/.flisk/demo-native.log" ]] && tail -40 "$DIR_NATIVE/.flisk/demo-native.log"
     die "flisk demo without Docker did not finish ready"
   fi
 }
 
 native_web_url() { grep -aoE 'http://localhost:[0-9]+' "$OUT/native-first.out" | head -1; }
 
-N1() { # the demo without Docker starts the two services as local processes
+N1() { # the demo without Docker starts the three services as local processes
   log "N1 flisk demo with Docker not running"
   (cd "$DIR_NATIVE" 2>/dev/null && flisk down >/dev/null 2>&1) || true
   rm -rf "$DIR_NATIVE"
@@ -188,9 +188,18 @@ N1() { # the demo without Docker starts the two services as local processes
   grep -aq "without Docker" "$OUT/native-first.out" || die "the demo did not say it runs without Docker"
   local web
   web="$(native_web_url)"
-  [ -n "$web" ] || { tail -40 "$OUT/native-first.out"; die "the demo printed no localhost URL"; }
+  [[ -n "$web" ]] || { tail -40 "$OUT/native-first.out"; die "the demo printed no localhost URL"; }
   curl -fsS --max-time 10 "$web/" | grep -q "Tonight's menu" || die "$web did not serve the demo page"
   curl -fsS --max-time 10 "$web/api/menu" | grep -q "Margherita" || die "$web/api/menu did not reach the menu API"
+  # An order placed through the website reaches the API, and the kitchen worker (a service with no port) cooks it.
+  curl -fsS --max-time 10 -X POST -d '{"dish":"Margherita"}' "$web/api/orders" | grep -q '"status":"new"' \
+    || die "$web/api/orders did not take an order"
+  local tries=0
+  until curl -fsS --max-time 5 "$web/api/orders" | grep -q '"status":"ready"'; do
+    tries=$((tries + 1))
+    [[ "$tries" -lt 30 ]] || die "the kitchen worker did not cook the order in 30 seconds"
+    sleep 1
+  done
 }
 
 N2() { # a second run while it is up reopens it

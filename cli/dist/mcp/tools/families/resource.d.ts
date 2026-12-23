@@ -30,7 +30,7 @@ export declare function buildResourceRestartArgs(args: Record<string, unknown>):
 /** The `resource_restart` row's handler: a `flisk restart` whose CLI timeout follows the resource's stop grace period. */
 export declare const resourceRestartRun: ({ run }: {
     run: RunFlisk;
-}) => (args: Record<string, unknown>) => Promise<McpToolResult>;
+}) => (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
 /** The `resource_run` tool's arguments, bound to the `flisk run` spec. */
 export declare const resourceRunArgs: import("../../spec-args.js").ArgSpec;
 /** `flisk run <resource> -- <command...>` for resource_run; refused without `confirm: true` since it runs any command. */

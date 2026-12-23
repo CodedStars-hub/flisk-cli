@@ -1,0 +1,16 @@
+{
+  "name": "prisma-job",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "version": "0.0.0",
+  "dependencies": {
+    "prisma": "^6.19.3"
+  },
+  "overrides": {
+    "effect": "^3.22.1",
+    "deepmerge-ts": "^8.0.0"
+  }
+}

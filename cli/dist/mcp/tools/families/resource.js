@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { resourcesEnvelope } from "../../../commands/resources.js";
 import { RESOURCE_CREATE_TYPE_VALUES } from "../../../types/index.js";
+import { AGENT_SESSION_ID_MAX_LENGTH, AGENT_SESSION_ID_PATTERN, isAgentSessionId, } from "../../../utils/agent-sessions.js";
 import { collectSidecarDependents, isGeneratedComposeContainer, resolveRestartCliTimeoutMs, resolveRestartSequenceCliTimeoutMs, } from "../../../utils/container-restart.js";
 import { FliskError } from "../../../utils/errors.js";
 import { findProjectRoot } from "../../../utils/paths.js";
@@ -50,8 +51,15 @@ export const agentSessionsArgs = argSpec(["agent", "sessions"], [
     }),
     option("--session-id", {
         arg: "sessionId",
-        as: "name",
-        description: "Session ID to read; omit it to list all sessions",
+        as: "raw",
+        coerce: (value) => {
+            if (!isAgentSessionId(value)) {
+                throw new FliskError(`Invalid session id ${JSON.stringify(value)}: use 1-128 letters, digits, - or _.`);
+            }
+            return value;
+        },
+        schema: { pattern: AGENT_SESSION_ID_PATTERN.source, maxLength: AGENT_SESSION_ID_MAX_LENGTH },
+        description: "Session ID to read (1-128 letters, digits, - or _); omit it to list all sessions",
     }),
     "--json",
 ]);
@@ -104,7 +112,7 @@ function restartCliTimeoutMs(cwd, resourceName, rebuild = false) {
     }
 }
 /** The `resource_restart` row's handler: a `flisk restart` whose CLI timeout follows the resource's stop grace period. */
-export const resourceRestartRun = ({ run }) => async (args) => {
+export const resourceRestartRun = ({ run }) => async (args, signal) => {
     const resource = optionalName(args.resource, "resource");
     if (!resource) {
         throw new FliskError("resource is required", [
@@ -119,6 +127,7 @@ export const resourceRestartRun = ({ run }) => async (args) => {
         cwd,
         // A local-process restart waits for readiness inside the command: allow for that wait.
         timeoutMs: Math.max(restartCliTimeoutMs(cwd, resource, rebuild), waitSeconds * 1000 + 30_000),
+        signal,
     }));
 };
 /** The `resource_run` tool's arguments, bound to the `flisk run` spec. */
@@ -190,8 +199,10 @@ export const toolAddArgs = argSpec(["tool", "add"], [
     positional("tool-and-name", {
         arg: "name",
         // The spec argument is variadic (tool words plus name); this row binds only its second value.
-        as: "name",
-        description: "Resource name (default per tool, for example web, server, db); a name already in use is refused",
+        as: "raw",
+        coerce: (value) => creatableResourceName(value),
+        schema: { pattern: KEBAB_CASE_REGEX.source, maxLength: MAX_RESOURCE_NAME_LENGTH },
+        description: "Resource name (kebab-case; default per tool, for example web, server, db); a name already in use is refused",
     }),
     "--json",
     option("--stack", { as: "name", description: "Stack to assign the resource to" }),
