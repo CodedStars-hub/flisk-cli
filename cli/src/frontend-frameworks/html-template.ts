@@ -1,3 +1,4 @@
+// gel:no-site-chrome a scaffold for the user's own app
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import type { FrontendFrameworkFile } from "./types.js";
