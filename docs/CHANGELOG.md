@@ -4,8 +4,21 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
-- The local-process supervisor now keeps one log stream open per service instead of opening, appending to, closing and chmodding the service log file synchronously for every output line, so a chatty service no longer blocks readiness polls, restart timers and `flisk down` on the supervisor's event loop. Lines stay complete, ordered and redacted in `flisk logs`, the 10 MB rotation with run-marker preservation is unchanged, and each stream is drained, given its exit marker and closed when a run exits, then reopened by the next run (#867).
+## 1.4.89 (2026-12-22)
 
+- A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
+
+## 1.4.88 (2026-12-21)
+
+- Same code as 1.4.87. The release was started twice from one tested release candidate (`release/1.4.87-rc2`), so it went out under two version numbers.
+
+## 1.4.87 (2026-12-21)
+
+- `flisk demo` without Docker is now a small stack instead of a single read-only page. It starts three local processes: the menu website, its API, and a `kitchen` worker with no port. Click a dish on the page to order it, and the order goes from the website to the API, where the worker picks it up, cooks it and marks it ready. A "Your stack" panel shows each service with its port or pid, and whether the worker checked in. The menu now lives in `data/menu.json` in the demo folder. The API reads it on every request, so an edit shows on the page within two seconds, and a broken file is reported on the page with the JSON error. A rerun of `flisk demo` rewrites the app files but keeps your `data/menu.json`.
+- `flisk upgrade` and `flisk upgrade --dry-run` no longer hardcode `origin/main` in the git preflight check. They resolve origin's default branch with `resolveGitDefaultRef()` (origin/HEAD, then origin/main, then origin/master), so a checkout whose default branch is `master` compares against `origin/master` instead of warning that the git remote could not be checked. The up-to-date message and the dry run plan name the resolved ref (#1112).
+- `flisk up` no longer pulls Docker Model Runner models that are already present locally: it lists them once with `docker model list --json` and pulls only the missing ones, up to three at a time with async `docker model pull` calls (the event loop stays free), and all attempts share one 10-minute deadline instead of three stacked ones (#884).
+- `flisk wait` is covered by a test that imports every lazy command module, so a command listed in `--help` can no longer lose its lazy-import entry and fail with "No lazy import for command" (#693).
+- The command registry now exposes `flisk ui` help and options without loading Ink, React or Yoga. The dashboard renderer loads after terminal, Tilt and project checks pass (#893).
 - `flisk resource <name> --type backend --language rattle` scaffolds a backend in [Rattle](https://github.com/anthropics/rattle), the verified Rust-like language: `src/main.rt`, a standard-library (`std::net`) HTTP server with `GET /health`, `PORT` and the local frontend CORS rule. Its image builds on linux/amd64 with a Rattle toolchain that `.github/workflows/rattle-toolchain.yml` bootstraps from source (only when the compiler would differ), publishes as a `rattle-toolchain-<commit>-<recipe>` release asset and pins in `rattle_toolchain.star` by pull request, so nobody has to build the compiler by hand. Until the first toolchain is pinned, a Rattle image fails its build with that reason.
 
 - `flisk ui` on the CONFIG tab no longer switches to another service when you press `j`/`k`, the arrow keys, Enter or Space while viewing one service's `service.json`. No list is shown in that detail view, so those keys now do nothing there; Esc still returns to the service picker (#1059).

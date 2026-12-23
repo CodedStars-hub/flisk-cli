@@ -3,7 +3,10 @@
 // Unit tests for the CI inventory rules in check-ci-inventory.mjs. Run by `make test-shell`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkInventory, checkRequiredContexts } from "./check-ci-inventory.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { checkInventory, checkRequiredContexts, loadJobs } from "./check-ci-inventory.mjs";
 
 const job = (workflow, id, extra = {}) => ({
 	workflow,
@@ -138,6 +141,20 @@ test("a pull_request workflow without a concurrency group fails", () => {
 	assert.deepEqual(run({ jobs, entries: [entry("dco.yml", "dco")] }), [
 		"dco.yml dco: runs on pull_request but its workflow has no concurrency group",
 	]);
+});
+
+test("a concurrency group on the job counts as the workflow's", () => {
+	const dir = mkdtempSync(path.join(tmpdir(), "ci-inventory-"));
+	try {
+		writeFileSync(
+			path.join(dir, "bot.yml"),
+			"on: pull_request_target\njobs:\n  bot:\n    concurrency:\n      group: bot-${{ github.ref }}\n      cancel-in-progress: true\n    runs-on: ubuntu-latest\n    steps: []\n  bare:\n    runs-on: ubuntu-latest\n    steps: []\n",
+		);
+		const byJob = Object.fromEntries(loadJobs(dir).map((j) => [j.job, j.hasConcurrency]));
+		assert.deepEqual(byJob, { bare: false, bot: true });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("a report job triggered by push fails, and a scheduled one passes", () => {

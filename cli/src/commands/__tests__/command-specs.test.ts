@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Command } from "commander";
 import { afterAll, describe, expect, it } from "vitest";
 import { createProgram } from "../../program.js";
@@ -66,6 +66,14 @@ describe("lightweight command specs", () => {
       .filter((name) => !(name in LAZY_COMMANDS));
     expect(missing).toEqual([]);
   });
+
+  it("imports every lazy command module and finds its exported Command (#693)", async () => {
+    const { LAZY_COMMANDS, importLazyModule } = await import("../lazy-command.js");
+    for (const [name, entry] of Object.entries(LAZY_COMMANDS)) {
+      const mod = await importLazyModule(name, entry.module);
+      expect(mod[entry.exportName], `flisk ${name}: ${entry.exportName}`).toBeDefined();
+    }
+  });
 });
 
 const cliDir = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -109,13 +117,17 @@ function runWithProbe(
   } catch {
     // No marker from a previous run.
   }
-  const result = spawnSync(process.execPath, ["--import", preload, fliskBin, ...args], {
-    cwd,
-    encoding: "utf8",
-    input: "",
-    env: { ...process.env, NO_COLOR: "1" },
-    timeout: 60_000,
-  });
+  const result = spawnSync(
+    process.execPath,
+    ["--import", pathToFileURL(preload).href, fliskBin, ...args],
+    {
+      cwd,
+      encoding: "utf8",
+      input: "",
+      env: { ...process.env, NO_COLOR: "1" },
+      timeout: 60_000,
+    },
+  );
   const loaded = existsSync(marker) && readFileSync(marker, "utf8").trim().length > 0;
   return {
     status: result.status ?? -1,

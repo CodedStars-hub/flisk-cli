@@ -9,6 +9,8 @@
   `migrate deploy` still succeeded, so Prisma created it. Other tools may not; see the [atlas](../atlas/README.md) example.
 - Prisma is pinned to major 6. Prisma 7 moved the datasource URL into `prisma.config.ts`, which this example does not use.
 - Alpine needs `openssl` for Prisma's engines.
+- The image installs from `package-lock.json` with `--ignore-scripts`, then `prisma version` downloads the engines at build
+  time, so the job needs no network but the database.
 - Register it with `--restart no`, otherwise Docker restarts the finished job forever.
 - The migration SQL was written by hand in Prisma's format (`CREATE TABLE "Order" ...`). In a real project generate it with
   `prisma migrate dev` against your schema.

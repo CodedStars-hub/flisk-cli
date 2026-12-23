@@ -4,7 +4,7 @@ RUN mkdir -p /job && chown node:node /job
 USER node
 WORKDIR /job
 COPY --chown=node:node package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY --chown=node:node data-source.js ensure-db.js ./
 COPY --chown=node:node migrations ./migrations
 # One-shot job: it has no server to probe and exits when the migration finishes, so the image disables the inherited check.

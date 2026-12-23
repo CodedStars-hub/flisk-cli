@@ -3,6 +3,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync, } from "node:fs";
 import path from "node:path";
 import { loadTemplate } from "../generator/template-engine.js";
+import { getPackageVersion } from "./paths.js";
 // The agent skills `flisk project` writes into a new project, so a coding agent opened there knows how to build and run
 // the app with Flisk. Copies of .claude/skills/<name>/SKILL.md, shipped in cli/templates/agent-skills (a test keeps
 // them identical).
@@ -195,7 +196,10 @@ export function installAgentSkills(projectRoot, options = {}) {
     if (!claudeGuardHookNeedsWiring(projectRoot)) {
         extras.push([GENERATED_GUARD_HOOK, loadTemplate("agent-hooks/flisk-generated-guard.mjs")]);
     }
-    extras.push([CLAUDE_SETTINGS, PROJECT_CLAUDE_SETTINGS], [CI_WORKFLOW, loadTemplate("agent-workflows/flisk.yml")], ["CLAUDE.md", PROJECT_CLAUDE_MD]);
+    extras.push([CLAUDE_SETTINGS, PROJECT_CLAUDE_SETTINGS], [
+        CI_WORKFLOW,
+        loadTemplate("agent-workflows/flisk.yml").replaceAll("__FLISK_VERSION__", getPackageVersion()),
+    ], ["CLAUDE.md", PROJECT_CLAUDE_MD]);
     for (const [rel, contents] of extras) {
         if (rel === CI_WORKFLOW && options.ciWorkflow === false)
             continue;

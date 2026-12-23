@@ -54,7 +54,7 @@ case $stage in
     ;;
 esac
 
-if [ "$stage" = 5 ]; then
+if [[ "$stage" = 5 ]]; then
   diff --recursive --brief build/stage4 build/stage5
   install build/stage5/rattle build/rattle
   echo "Stages 4 and 5 are equal. The compiler is build/rattle."
