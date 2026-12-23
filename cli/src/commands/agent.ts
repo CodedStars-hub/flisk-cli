@@ -10,6 +10,7 @@ import {
   agentSessionRequest,
   fetchAgent,
   formatAgentToolCalls,
+  isAgentSessionId,
   parseAgentSessionList,
 } from "../utils/agent-sessions.js";
 import { routeUsageErrorsToJson } from "../utils/command-helpers.js";
@@ -137,7 +138,7 @@ agentCommand
 
       // With an id: the one checkpoint that GET /session returns. Without: the list from GET /sessions.
       const sessionId: string | undefined = options.sessionId;
-      if (sessionId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
+      if (sessionId !== undefined && !isAgentSessionId(sessionId)) {
         fail({
           code: "USAGE",
           message: `Invalid session id ${JSON.stringify(sessionId)}: use 1-128 letters, digits, - or _.`,
