@@ -204,6 +204,10 @@ node scripts/pr-readiness.mjs 123
 
 An automated merge pass runs that command and merges only on exit code 0 (1 means not ready, 2 means it could not tell).
 
+### Checks before a push
+
+`bun install` (or `npm install`) turns on a pre-push hook. In a few seconds it checks what most often fails in CI: the sign-off, lint, a stale `cli/dist` and the changelog entry. Each failure prints the command that fixes it. If you already have hooks of your own, they stay on; run `git config core.hooksPath .githooks` to use these. `git push --no-verify` skips the checks once. Why: [ADR](../docs/design/adr-pre-push-checks.md).
+
 ### What CI runs, and how to reproduce it
 
 [03-open-a-pr.md](../docs/contributing/03-open-a-pr.md#what-github-runs) has the current job list. In short:
