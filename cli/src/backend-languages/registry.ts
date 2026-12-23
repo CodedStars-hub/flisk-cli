@@ -6,6 +6,7 @@ import { bunBackendProvider } from "./bun.js";
 import { goBackendProvider } from "./go.js";
 import { nodeBackendProvider } from "./node.js";
 import { pythonBackendProvider } from "./python.js";
+import { rattleBackendProvider } from "./rattle.js";
 import { rustBackendProvider } from "./rust.js";
 import type { BackendLanguageProvider } from "./types.js";
 
@@ -17,6 +18,7 @@ export const BACKEND_LANGUAGES: Record<string, BackendLanguageProvider> = {
   go: goBackendProvider,
   rust: rustBackendProvider,
   node: nodeBackendProvider,
+  rattle: rattleBackendProvider,
 };
 
 export function getBackendLanguage(languageId?: string): BackendLanguageProvider {

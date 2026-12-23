@@ -108,6 +108,8 @@ export declare class NativeSupervisor {
     private writeRunExit;
     private spawn;
     private onExit;
+    /** Include crashes after the quick-crash interval when calculating the next retry delay. */
+    private retryDelay;
     /** Starts a service again after it exited, and reports when it is ready again. */
     private respawn;
     /**
@@ -116,6 +118,9 @@ export declare class NativeSupervisor {
      */
     private startReprobe;
     private stopReprobe;
+    private stopStabilityTimer;
+    /** A successful probe alone cannot clear a crash loop. The same child must stay ready for a full window. */
+    private startStabilityTimer;
     private reprobeOnce;
     /** Restarts an unhealthy process under the same MAX_QUICK_CRASHES limit as a process that exits. */
     private restartUnhealthy;

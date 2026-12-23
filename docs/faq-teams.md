@@ -22,7 +22,7 @@ Command pairs that look alike (`flisk init` and `flisk project`, `flisk up` and 
 
 ## Will it run our stacks (Java, .NET, PHP, Node, Python)?
 
-- **Generated for you:** Bun/TypeScript (the default, with Hono, Express, Fastify, NestJS and others), Python, Go and Rust. See [backend language providers](backend-language-providers.md).
+- **Generated for you:** Bun/TypeScript (the default, with Hono, Express, Fastify, NestJS and others), Python, Go, Rust and Rattle. See [backend language providers](backend-language-providers.md).
 - **Anything else (Java, .NET, PHP, Ruby, ...):** use a [bring-your-own resource](byo.md). You give Flisk a Dockerfile or an image and a port; Flisk adds the Traefik route, health check, ordering and Tilt watching. It does not generate application code or live-update rules for your language, so the reload loop is whatever your Dockerfile does.
 - Built-in generators are TypeScript-first. See [known limits](compare-honest.md#known-limits).
 

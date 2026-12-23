@@ -16,6 +16,11 @@ describe("MCP tools name their CLI equivalents (#4258)", () => {
     }
   });
 
+  it("carries a table title through to the tool when one is set", () => {
+    const titled = tools.find((tool) => tool.name === "doctor");
+    expect(titled?.title).toBe("Check Machine Compatibility");
+  });
+
   it("advertises the exact equivalent in every tools/list description", () => {
     for (const tool of tools) {
       const equivalent = MCP_CLI_EQUIVALENTS[tool.name];

@@ -278,7 +278,7 @@ node scripts/approve-fork-ci.mjs <pr-number>             # approve all action_re
 
 The helper checks all changed paths against the sensitive-path hold list, checks queued runs against the throttle, and approves every `action_required` run for the PR's current head SHA. It refuses and names any path that triggered a hold.
 
-- **Security review rule for `fork-ci-notice.yml`:** [`.github/workflows/fork-ci-notice.yml`](../../.github/workflows/fork-ci-notice.yml) uses `pull_request_target` and `workflow_run` without checking out fork code. Reject any change that adds `actions/checkout` or executes PR code in that workflow.
+- **Security review rule for `pr-bot.yml`:** [`.github/workflows/pr-bot.yml`](../../.github/workflows/pr-bot.yml) uses `pull_request_target` and `workflow_run` without checking out fork code. Its only checkout is the default branch, for the readiness script. Reject any change that checks out the PR head or executes PR code in that workflow.
 - **Repository fork-approval policy (Option B in #467):** Relaxing GitHub's fork-approval setting (for example to first-time contributors only) is a separate maintainer security decision and is not changed automatically here. Confirm the live value in **Settings → Actions → General → Fork pull request workflows from outside collaborators** and record any policy change with owner and date on #467.
 
 No approval is required. That means a review summary alone does not stop a merge, even with **Request changes**. Only an open line comment or a red check holds a PR. So:

@@ -42,7 +42,7 @@ export function prose(markdown) {
 		.replace(/`[^`\n]*`/g, " ")
 		.replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
 		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/<[^>]+>/g, " ")
+		.split("<").map((part, i) => (!i ? part : /^[\s\d=-]/.test(part) ? "<" + part : " " + part.slice(part.indexOf(">") + 1))).join("")
 		.replace(/&#?\w+;/g, " ")
 		.split("\n")
 		.filter((l) => !/^\s*\|/.test(l))

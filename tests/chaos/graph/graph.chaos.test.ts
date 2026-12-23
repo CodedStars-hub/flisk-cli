@@ -88,7 +88,7 @@ describe.skipIf(!hasTilt)("dependsOn graph chaos", () => {
 
   // Random edit sequences with the known gaps tolerated, so a failure here is a new way for the graph to go wrong.
   it(`random edit sequences (${RUNS} runs, up to ${STEPS} steps)`, () => {
-    fc.assert(
+    const details = fc.check(
       fc.property(
         fc.commands([stepArbitrary.map((step) => new StepCommand(step))], { maxCommands: STEPS }),
         (commands) => {
@@ -105,6 +105,9 @@ describe.skipIf(!hasTilt)("dependsOn graph chaos", () => {
       ),
       { numRuns: RUNS, seed: SEED, endOnFailure: !SHRINK },
     );
+    // fc.check, not fc.assert, so the test's verdict is an explicit assertion with fast-check's full report.
+    const cause = details.errorInstance instanceof Error ? details.errorInstance.message : "";
+    expect(details.failed, `${fc.defaultReportMessage(details)}\n${cause}`).toBe(false);
   }, 3_600_000);
 
   // Not a pass/fail test: runs random sequences with every gap on and reports each distinct violation with the shortest

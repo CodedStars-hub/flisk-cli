@@ -1,6 +1,5 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { Command } from "commander";
 import { Box, render, Text, useApp, useInput, useStdin, useStdout } from "ink";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,7 +22,6 @@ import type {
 } from "../types/index.js";
 import { type AgentOverview, fetchAgentOverview } from "../utils/agent-sessions.js";
 import { clearDiscoveryCache } from "../utils/discovery-context.js";
-import { errorFactories, requireProjectRoot } from "../utils/errors.js";
 import { formatCount } from "../utils/formatting.js";
 import { readSavedHostPortPlan } from "../utils/host-port-config.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
@@ -40,7 +38,6 @@ import {
 import { singleFlight } from "../utils/single-flight.js";
 import { createStatusMessageController } from "../utils/status-message.js";
 import { getListRowFromMouseY, getTerminalRuleWidth } from "../utils/terminal-layout.js";
-import { isTiltAvailable } from "../utils/tilt.js";
 import type { TiltEventSnapshot, TiltEventsFailureKind } from "../utils/tilt-events.js";
 import { loadTiltEvents, TiltEventsLoadError } from "../utils/tilt-events.js";
 import { getTiltPollingPort } from "../utils/tilt-startup.js";
@@ -396,6 +393,9 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
     }
 
     if (activeTab === "config") {
+      if (selectedServiceData) {
+        return [];
+      }
       return filteredServices.map((s: DiscoveredResource) => {
         const stackPrefix = s.stack && s.stack !== "unknown" ? `${s.stack}/` : "";
         const stackLabel = s.stack ? ` [${s.stack}]` : "";
@@ -467,6 +467,9 @@ export const TUIApp: React.FC<{ animated?: boolean }> = ({ animated = true }) =>
           statusMessage.show(`Selected service: ${item.value}`, 2000);
         }
       } else if (activeTab === "config") {
+        if (hasSelectedService) {
+          return;
+        }
         setSelectedService(item.value);
         statusMessage.show(`Viewing config for: ${item.value}`, 2000);
       }
@@ -1035,29 +1038,9 @@ const TUIRoot: React.FC<{ animated?: boolean; highContrast?: boolean }> = ({
   </TUIThemeContext.Provider>
 );
 
-export const uiCommand = new Command("ui")
-  .description("Terminal dashboard to watch and manage your stacks and services")
-  .alias("interactive")
-  .option("-v, --verbose", "Enable verbose output", false)
-  .option("--no-animations", "Disable animations")
-  .option("--high-contrast", "Enable high contrast mode")
-  .addHelpText(
-    "after",
-    "\nExamples:\n  flisk ui\n  flisk ui --high-contrast\n  flisk ui --no-animations",
-  )
-  .action(async (options: { animations: boolean; highContrast: boolean }) => {
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
-      errorFactories.interactiveTerminalRequired("flisk ui").exit();
-    }
-
-    const tiltAvailable = await isTiltAvailable();
-    if (!tiltAvailable) {
-      errorFactories.tiltNotInstalled().exit();
-    }
-
-    requireProjectRoot();
-    // The app has no Static content, so its live layout starts at row 1 in the alternate screen.
-    render(<TUIRoot animated={options.animations} highContrast={options.highContrast} />, {
-      alternateScreen: true,
-    });
+export function renderUi(options: { animations: boolean; highContrast: boolean }): void {
+  // The app has no Static content, so its live layout starts at row 1 in the alternate screen.
+  render(<TUIRoot animated={options.animations} highContrast={options.highContrast} />, {
+    alternateScreen: true,
   });
+}

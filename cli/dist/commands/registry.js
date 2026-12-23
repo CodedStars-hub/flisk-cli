@@ -27,7 +27,7 @@ import { stackCommand } from "./stack.js";
 import { stacksCommand } from "./stacks.js";
 import { statusCommand } from "./status.js";
 import { toolCommand } from "./tool.js";
-import { uiCommand } from "./ui.js";
+import { uiCommand } from "./ui-command.js";
 import { upCommand } from "./up.js";
 import { upgradeCommand } from "./upgrade.js";
 import { versionCommand } from "./version.js";

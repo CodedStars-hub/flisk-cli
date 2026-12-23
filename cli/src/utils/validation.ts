@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ValidationResult } from "../types/index.js";
-import { OPTIONAL_INFRA_SERVICES } from "./constants.js";
+import { OPTIONAL_INFRA_SERVICES, SKIP_DIRECTORIES } from "./constants.js";
 import { trimChars, trimEndChars } from "./trim-chars.js";
 
 // Starts and ends with a letter or digit: "-x" and "--json" (an option swallowed as a value) are not names.
@@ -124,6 +124,10 @@ function tiltIgnoredMessage(label: NameLabel, name: string): string {
   return `${label} "${name}" is not valid: Tilt ignores any folder named ${name}, so its files would not trigger rebuilds. Pick another name.`;
 }
 
+function discoverySkippedMessage(name: string): string {
+  return `Resource name "${name}" is not valid: flisk discovery skips any folder named ${name}, so \`flisk up\` would never start a resource there. Pick another name.`;
+}
+
 function invalidNameMessage(label: NameLabel, value: string): string {
   const example =
     label === "Resource name" ? "my-service" : label === "Stack name" ? "my-stack" : "my-project";
@@ -167,6 +171,10 @@ export function validateResourceName(name: string): ValidationResult {
   }
   if (result.valid && isTiltIgnoredName(name)) {
     return { valid: false, error: tiltIgnoredMessage("Resource name", name) };
+  }
+  // Discovery skips these folders (SKIP_DIRECTORIES), so a resource folder with one of these names is written but never started.
+  if (result.valid && includes(SKIP_DIRECTORIES, name)) {
+    return { valid: false, error: discoverySkippedMessage(name) };
   }
   return result;
 }
