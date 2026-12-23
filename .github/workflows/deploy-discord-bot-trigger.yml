@@ -1,0 +1,35 @@
+# Deploys the hourly timer (workers/discord-bot-trigger) to Cloudflare after a merge, through the shared deploy workflow
+# of flisk-sh/.github. The timer starts the Discord badge bot, Cilytics and the build of badges.flisk.si. Until now somebody
+# had to run `npx wrangler@4 deploy` by hand. A deploy keeps the Worker's own secret, GITHUB_DISPATCH_TOKEN.
+#
+# The Worker has no public address, so the live check cannot look at it. `url` is one of the sites it builds, and a green
+# check says nothing about the Worker. The proof that a deploy works is the next run it starts, at minute 17.
+name: 🚀 RELEASE | Deploy | Hourly timer worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/discord-bot-trigger/**"
+      - ".github/workflows/deploy-discord-bot-trigger.yml"
+  workflow_dispatch:
+  # flisk-sh/secrets starts this after it stores a new token (ADR-0028)
+  repository_dispatch:
+    types: [deploy-token-rotated]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: flisk-sh/.github/.github/workflows/deploy-worker.yml@1320d44c23cf0c31c4433fe11c563f2404aa3210 # v1.5.0 (+1320d44)
+    with:
+      url: https://badges.flisk.si
+      # The token is in this environment, which only main can use: people outside the maintainers can write here.
+      environment: build-flisk-si
+      directory: workers/discord-bot-trigger
+      test: cd workers/discord-bot-trigger && node --test
+      database: false
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

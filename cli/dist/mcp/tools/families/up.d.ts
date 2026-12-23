@@ -35,8 +35,8 @@ export declare function buildUpArgs(args: Record<string, unknown>): string[];
  * call may last). It watches only for an early result, which is how a refusal such as UNKNOWN_SERVICE, TILT_ALREADY_RUNNING
  * or an unsupported host arrives; otherwise the caller polls the `status` tool for `data.tilt.readiness`.
  */
-export declare function startUp(args: Record<string, unknown>, deps?: UpDeps): Promise<McpToolResult>;
+export declare function startUp(args: Record<string, unknown>, deps?: UpDeps, signal?: AbortSignal): Promise<McpToolResult>;
 /** `up` does not go through the CLI-runner: startUp drives its own detached child and needs the up dependencies. */
 export declare const upRun: ({ up }: {
     up: UpDeps;
-}) => (args: Record<string, unknown>) => Promise<McpToolResult>;
+}) => (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
