@@ -106,9 +106,13 @@ export function growsChangelog(before, after) {
   return !release && added.length > addedLines(after, before).length;
 }
 
+const upstreamRemote = (root) => tryGit(root, "remote", "-v").split("\n").find((line) => /[:/]flisk-sh\/flisk-cli(\.git)?\s/.test(line))?.split("\t")[0];
+/** True when a remote of this checkout is the main repository, not only a fork. */
+export const hasUpstream = (root) => Boolean(upstreamRemote(root));
+
 /** The commit this branch left main at. Without --base: main of the upstream repository, else origin's. */
 export function forkPoint(root, base, head = "HEAD") {
-  const upstream = tryGit(root, "remote", "-v").split("\n").find((line) => /[:/]flisk-sh\/flisk-cli(\.git)?\s/.test(line))?.split("\t")[0];
+  const upstream = upstreamRemote(root);
   for (const ref of base ? [base] : [upstream && `${upstream}/main`, "origin/main", "main"].filter(Boolean)) {
     const point = tryGit(root, "merge-base", ref, head);
     if (point) return point;
