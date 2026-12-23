@@ -108,3 +108,25 @@ test("a bump file that the published commit lacks is added, and one the bump rem
     r.done();
   }
 });
+
+test("the tag drops the changelog files the bump released, and not one that came after the publish", () => {
+  const r = repo();
+  try {
+    r.write("package.json", version("1.0.0"));
+    r.write("docs/changelog.d/README.md", "how");
+    r.write("docs/changelog.d/a.md", "- A.");
+    const published = r.commit("published");
+    r.write("package.json", version("1.0.1"));
+    r.write("docs/CHANGELOG.md", "## 1.0.1\n\n- A.\n");
+    r.run("rm", "-q", "docs/changelog.d/a.md");
+    const clean = r.commit("bump");
+    assert.deepEqual(releaseTagTarget({ published, bump: clean, cwd: r.dir }), { target: clean, drift: false, extra: [] });
+    r.write("docs/changelog.d/later.md", "- Later.");
+    const late = r.commit("bump with a later merge");
+    const out = releaseTagTarget({ published, bump: late, cwd: r.dir });
+    assert.deepEqual(out.extra, ["docs/changelog.d/later.md"]);
+    assert.equal(r.run("ls-tree", "-r", "--name-only", out.target, "--", "docs/changelog.d/"), "docs/changelog.d/README.md");
+  } finally {
+    r.done();
+  }
+});

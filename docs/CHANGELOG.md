@@ -3,8 +3,16 @@
 Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/package/@flisk-sh/flisk?activeTab=versions) and the [binary releases](https://github.com/flisk-sh/releases/releases).
 
 ## Unreleased
+- `flisk networks` and `flisk down` now fail on a corrupt `.flisk/project.json` with the parse error and exit 1, instead of falling back to a folder-derived project name or reporting "Nothing is running". With `--json` both return `data: null` and a `CONFIG_INVALID` error, matching `status`, `stacks` and `resources` (#978).
 
 - A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
+
+## 1.4.89 (2026-12-22)
+
+- A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
+- `flisk mcp` aborts in-flight tool calls when the client sends `notifications/cancelled` or closes stdin, and kills their `flisk` child processes, so the server exits promptly instead of running the call to completion or its timeout (#890).
+
+- `flisk upgrade --all` no longer counts a single global `npm` or `bun` install twice. Install detection resolves the PATH symlink to the real `cli/bin/flisk.js` file before deduplicating, so the running install and its symlink collapse to one entry in the text list and in `data.installations` for `--json`, while two separate prefixes still count as two installations (#1107).
 
 ## 1.4.88 (2026-12-21)
 
@@ -73,7 +81,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 - `flisk create` installs local-runtime services at the same time instead of one after another, and prints a status line as each install starts and finishes, plus one every 10 s while installs are still running. JavaScript services share one root workspace, so their installs still run one after another. On Windows, `npm` now resolves to `npm.cmd` and a native program under a path with spaces starts directly. A failed install still names the service that failed (#885).
 - `flisk up` now falls back to its 15-minute readiness timeout when `FLISK_UP_READY_TIMEOUT_MS` is not a positive number of milliseconds. A value such as `15m` used to make the wait never end, and an empty value or `0` timed out on the first poll (#810).
 - `flisk networks` reads the running containers with one `docker ps` per run instead of one per service, and probes at most 8 URLs at once (#871).
-- `flisk up` reuses the machine preflight's Docker check for the Tilt check instead of running `docker ps` a second time (#861).
+- `flisk doctor`'s public-env secret check no longer flags plain URLs or prose (such as `VITE_PASSWORD_RESET_URL=https://...` or `NEXT_PUBLIC_PASSWORD_HINT=Enter your password`) just because the variable name contains `PASSWORD`, `SECRET` or `ACCESS_TOKEN`. A sensitive name now flags only 12+ character values with no spaces, unless they are plain URLs, UUIDs or ordinary kebab-case words; credentialed URLs (`user:pass@`) and URLs with a credential-named query or fragment parameter (such as `access_token=`) are still flagged (#818).
 
 ## 1.4.85 (2026-12-12)
 

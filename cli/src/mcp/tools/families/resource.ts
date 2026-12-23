@@ -146,7 +146,7 @@ function restartCliTimeoutMs(
 /** The `resource_restart` row's handler: a `flisk restart` whose CLI timeout follows the resource's stop grace period. */
 export const resourceRestartRun =
   ({ run }: { run: RunFlisk }) =>
-  async (args: Record<string, unknown>): Promise<McpToolResult> => {
+  async (args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> => {
     const resource = optionalName(args.resource, "resource");
     if (!resource) {
       throw new FliskError("resource is required", [
@@ -166,6 +166,7 @@ export const resourceRestartRun =
           restartCliTimeoutMs(cwd, resource, rebuild),
           waitSeconds * 1000 + 30_000,
         ),
+        signal,
       }),
     );
   };
