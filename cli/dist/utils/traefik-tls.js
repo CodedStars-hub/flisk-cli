@@ -107,7 +107,7 @@ export function ensureLocalTraefikTls(projectRoot, projectDomain, deps = {}) {
         return null;
     };
     const sanEntries = [...sanHosts.map((host) => `DNS:${host}`), "IP:127.0.0.1"].join(",");
-    return (tryTool("mkcert", ["-cert-file", certPath, "-key-file", keyPath, ...sanHosts]) ??
+    return (tryTool("mkcert", ["-cert-file", certPath, "-key-file", keyPath, ...sanHosts, "127.0.0.1"]) ??
         tryTool("openssl", [
             ..."req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 -subj /CN=flisk-local-dev".split(" "),
             "-addext",

@@ -40,6 +40,7 @@ describe("ensureLocalTraefikTls (#991)", () => {
     expect(existsSync(result.keyPath)).toBe(true);
     expect(readFileSync(result.configPath, "utf-8")).toBe(buildTraefikTlsYaml());
     expect(exec.mock.calls[0]?.[1]).toContain("*.dock3.localhost");
+    expect(exec.mock.calls[0]?.[1]).toContain("127.0.0.1");
   });
 
   it("falls back to openssl when mkcert is unavailable", () => {
