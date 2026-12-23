@@ -43,4 +43,56 @@ describe("container service selection with enabled: false (#363)", () => {
     expect(run.serviceNames).toEqual(["web"]);
     expect(run.focusServiceNames).toEqual(["web"]);
   });
+
+  it("never counts, starts or focuses a registered SDK, even when it is requested with --only", () => {
+    const run = createUpRun(undefined, { ...baseOptions, only: ["shared", "api"] });
+    run.resources = [
+      makeResource("api", "backend"),
+      makeResource("shared", "sdk", { appType: "sdk" }),
+    ].map((resource) => ({ ...resource, stack: "main" }));
+
+    containerServiceSelection(run);
+
+    expect(run.serviceNames).toEqual(["api"]);
+    expect(run.focusServiceNames).toEqual(["api"]);
+  });
+
+  it("does not count a registered SDK in the stack description", () => {
+    const run = createUpRun(undefined, baseOptions);
+    run.resources = [
+      makeResource("api", "backend"),
+      makeResource("web", "backend"),
+      makeResource("shared", "sdk", { appType: "sdk" }),
+    ].map((resource) => ({ ...resource, stack: "main" }));
+
+    containerServiceSelection(run);
+
+    expect(run.serviceNames).toEqual(["api", "web"]);
+    expect(run.stackDescription).toBe("all stacks (1 stack, 2 services)");
+  });
+
+  it("does not count a registered SDK among the requested services of --only", () => {
+    const run = createUpRun(undefined, { ...baseOptions, only: ["shared", "api"] });
+    run.resources = [
+      makeResource("api", "backend"),
+      makeResource("shared", "sdk", { appType: "sdk" }),
+    ].map((resource) => ({ ...resource, stack: "main" }));
+
+    containerServiceSelection(run);
+
+    expect(run.stackDescription).toBe("1 requested service");
+  });
+
+  it("refuses an --only selection of only an SDK in a Docker project as nothing to start", () => {
+    const run = createUpRun(undefined, { ...baseOptions, only: ["shared"] });
+    run.resources = [
+      makeResource("api", "backend"),
+      makeResource("shared", "sdk", { appType: "sdk" }),
+    ].map((resource) => ({ ...resource, stack: "main" }));
+    run.fail = (code, message) => {
+      throw new Error(`${code}: ${message}`);
+    };
+
+    expect(() => containerServiceSelection(run)).toThrow(/^NOTHING_TO_START: shared is an SDK/);
+  });
 });

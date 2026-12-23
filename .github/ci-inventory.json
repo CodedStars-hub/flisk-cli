@@ -290,6 +290,14 @@
 			"owner": "maintainers"
 		},
 		{
+			"workflow": "deploy-discord-bot-trigger.yml",
+			"job": "deploy",
+			"tier": "release",
+			"required": false,
+			"reason": "Deploys workers/discord-bot-trigger (the hourly timer) to Cloudflare when a push to main touches the folder, through the shared deploy-worker.yml of flisk-sh/.github",
+			"owner": "maintainers"
+		},
+		{
 			"workflow": "code-health.yml",
 			"job": "health",
 			"tier": "report",
