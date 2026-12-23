@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { resourcesEnvelope } from "../../../commands/resources.js";
 import { RESOURCE_CREATE_TYPE_VALUES } from "../../../types/index.js";
+import { AGENT_SESSION_ID_MAX_LENGTH, AGENT_SESSION_ID_PATTERN, isAgentSessionId, } from "../../../utils/agent-sessions.js";
 import { collectSidecarDependents, isGeneratedComposeContainer, resolveRestartCliTimeoutMs, resolveRestartSequenceCliTimeoutMs, } from "../../../utils/container-restart.js";
 import { FliskError } from "../../../utils/errors.js";
 import { findProjectRoot } from "../../../utils/paths.js";
@@ -50,8 +51,15 @@ export const agentSessionsArgs = argSpec(["agent", "sessions"], [
     }),
     option("--session-id", {
         arg: "sessionId",
-        as: "name",
-        description: "Session ID to read; omit it to list all sessions",
+        as: "raw",
+        coerce: (value) => {
+            if (!isAgentSessionId(value)) {
+                throw new FliskError(`Invalid session id ${JSON.stringify(value)}: use 1-128 letters, digits, - or _.`);
+            }
+            return value;
+        },
+        schema: { pattern: AGENT_SESSION_ID_PATTERN.source, maxLength: AGENT_SESSION_ID_MAX_LENGTH },
+        description: "Session ID to read (1-128 letters, digits, - or _); omit it to list all sessions",
     }),
     "--json",
 ]);
