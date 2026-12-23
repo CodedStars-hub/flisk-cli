@@ -122,6 +122,9 @@ async function mapWithConcurrency(items, limit, fn) {
     return results;
 }
 async function diagnoseService(service, deps) {
+    const isDisabled = deps.isDisabled ? await deps.isDisabled(service).catch(() => null) : null;
+    if (isDisabled)
+        return { cause: "resource-disabled" };
     const logs = deps.logs ? await deps.logs(service).catch(() => null) : null;
     const envName = logs ? findMissingEnvName(logs) : null;
     if (envName)
@@ -154,6 +157,19 @@ export function urlFailureSuggestions(checks) {
         .filter((check) => !check.didAnswer && check.nextCommand)
         .map((check) => `${check.service}: ${check.nextCommand}`);
     return [...new Set(next), "Tilt is still running; stop it with: flisk down"];
+}
+/** True when the Tilt resource is Disabled (`disableStatus.state === "Disabled"`), read from `tilt get uiresources -o json`. */
+export function tiltResourceIsDisabled(uiResourcesJson, service) {
+    try {
+        const parsed = JSON.parse(uiResourcesJson);
+        const item = parsed.items?.find((entry) => entry.metadata?.name === service);
+        if (!item)
+            return null;
+        return item.status?.disableStatus?.state === "Disabled";
+    }
+    catch {
+        return null;
+    }
 }
 /** True when the Tilt resource of a service has exited (`runtimeStatus: error`), read from `tilt get uiresources -o json`. */
 export function tiltResourceHasExited(uiResourcesJson, service) {
