@@ -32,6 +32,9 @@ export interface NativeRunState {
         failed?: boolean;
         /** Last exit code of the service's process, null when a signal ended it; absent while it has not exited. */
         lastExitCode?: number | null;
+        restartCount?: number;
+        lastRestartAt?: number;
+        crashLooping?: boolean;
     }>;
 }
 export declare function nativeRunStatePath(projectRoot: string): string;
@@ -71,6 +74,9 @@ export declare function runServicesRecord(services: ReadonlyMap<string, {
     waitingFor?: string[];
     unhealthyReason?: string;
     lastExitCode?: number | null;
+    restartCount?: number;
+    lastRestartAt?: number;
+    crashLooping?: boolean;
 }>): NativeRunState["services"];
 /** Writes `.flisk/native/run.json`, creating the run directory and its keep-out-of-git marker. */
 export declare function writeNativeRunState(projectRoot: string, state: NativeRunState): void;

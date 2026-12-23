@@ -40,6 +40,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release-gate:
+    name: release-gate-toolchain
+    needs: [resolve, package]
+    if: always() && needs.package.result == 'success'
+    uses: flisk-sh/.github/.github/workflows/release-gate.yml@1320d44c23cf0c31c4433fe11c563f2404aa3210 # v1.5.0 (+1320d44)
+    with:
+      # the default, plus Dependabot's own update job: it runs on main's commit and says nothing about the release (1.4.89). The name ends at a tab
+      ignore: "^(Release gate|release|publish)|Dependabot[[:cntrl:]]"
+    permissions:
+      contents: read
+      checks: read
+
   resolve:
     name: Pick what to build
     runs-on: ubuntu-26.04
@@ -179,11 +191,12 @@ jobs:
 
   publish:
     name: Publish and pin the toolchain
-    needs: [resolve, package]
+    needs: [release-gate, resolve, package]
     # An already published toolchain still reaches here, so a pin that failed to land is retried on the next run.
-    if: always() && needs.package.result == 'success'
+    if: always() && needs.package.result == 'success' && needs.release-gate.result == 'success'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    environment: release # holds the flisk-gel App key; only the default branch can use it
     permissions:
       contents: write # create the release and push the pin branch
       pull-requests: write # open the pin pull request
@@ -212,11 +225,23 @@ jobs:
           NOTES
           gh release create "$TAG" "$RUNNER_TEMP"/dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Rattle toolchain ${COMMIT:0:12}" --notes-file "$RUNNER_TEMP/notes.md" --latest=false
+      - name: Token of the flisk-gel App
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GEL_APP_ID }}
+          private-key: ${{ secrets.GEL_APP_PRIVATE_KEY }}
+          owner: flisk-sh
+          repositories: |
+            flisk-cli
+          permission-contents: write
+          permission-pull-requests: write
+          permission-metadata: read
       - name: Open the pin pull request
         env:
           # A pull request opened with github.token never starts pull_request workflows, so its required checks would
-          # never report. RELEASE_PAT pushes the branch and opens it instead, as release-binaries.yml does.
-          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+          # never report. A token of the flisk-gel App pushes the branch and opens it instead, as release-binaries.yml does.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
           asset=rattle-toolchain-${COMMIT:0:12}-linux-x86_64.tar.gz

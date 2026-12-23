@@ -247,7 +247,7 @@ def L3_generate_production_purger(res_path, use_golden = True, pin_prisma_cli = 
         # The --mount=type=cache below already shares the same warmed /cache/bun
         # cache across stages via its target+sharing=shared, with no COPY needed.
         # sharing=shared allows parallel builds without lock contention (Bun cache is atomic)
-        + "RUN --mount=type=cache,target=/cache/bun,sharing=shared n=0 && until timeout 150 bun install --production --cache-dir=/cache/bun; do n=$((n+1)); [ \"$n\" -ge 3 ] && exit 1; echo \"bun install stalled or failed, retry $n of 2\"; done\n"
+        + "RUN --mount=type=cache,target=/cache/bun,sharing=shared n=0 && until timeout 150 bun install --production --cache-dir=/cache/bun; do n=$((n+1)); [ \"$n\" -ge 3 ] && exit 1; echo \"bun install stalled or failed, retry $n of 2\"; done # NOSONAR S6505: the runtime image copies this node_modules, so native modules (better-sqlite3, sharp, bcrypt) need their install scripts; Bun runs only trusted ones\n"
         + prisma_cli
         + ("" if not prune else (
             "# Option 2: Aggressive node_modules pruning to reduce size\n"

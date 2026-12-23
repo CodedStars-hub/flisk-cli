@@ -29,11 +29,11 @@ for _ in $(seq 1 100); do curl -fsS http://127.0.0.1:4317/health >/dev/null 2>&1
 
 fail() { echo "smoke: $*" >&2; exit 1; }
 health=$(curl -fsS http://127.0.0.1:4317/health) || fail "GET /health did not answer"
-[ "$health" = '{"status":"ok","service":"smoke-api"}' ] || fail "GET /health returned $health"
+[[ "$health" = '{"status":"ok","service":"smoke-api"}' ]] || fail "GET /health returned $health"
 root=$(curl -fsS http://127.0.0.1:4317/) || fail "GET / did not answer"
-[ "$root" = '{"service":"smoke-api","version":"1.0.0","endpoints":["/health"]}' ] || fail "GET / returned $root"
-[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4317/nope)" = 404 ] || fail "an unknown path is not a 404"
-[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4317/health)" = 405 ] || fail "POST is not a 405"
+[[ "$root" = '{"service":"smoke-api","version":"1.0.0","endpoints":["/health"]}' ]] || fail "GET / returned $root"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4317/nope)" = 404 ]] || fail "an unknown path is not a 404"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4317/health)" = 405 ]] || fail "POST is not a 405"
 curl -fsS -D - -o /dev/null -H 'Origin: http://app.shop.localhost:8080' http://127.0.0.1:4317/health |
   grep -qi '^access-control-allow-origin: http://app.shop.localhost:8080' || fail "a local frontend origin got no CORS header"
 if curl -fsS -D - -o /dev/null -H 'Origin: http://evil.com' http://127.0.0.1:4317/health | grep -qi '^access-control-allow-origin'; then

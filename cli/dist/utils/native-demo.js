@@ -14,8 +14,9 @@ import { openUrl } from "./url-actions.js";
 import { findOnPath } from "./which.js";
 /**
  * `flisk demo` without Docker: when Docker or Tilt is not ready (or on native Windows, or with `--no-docker`), the demo writes a
- * small two-service app (a menu API and a website) from the CLI package's templates and starts it as local processes. It needs
- * only Node, no git clone, no Bun and no network, so the first command a new user runs ends in a working page.
+ * three-service app from the CLI package's templates and starts it as local processes: a website, a menu and orders API, and a
+ * kitchen worker with no port that cooks the orders placed on the page. The menu is a file in the demo folder that the user can
+ * edit. It needs only Node, no git clone, no Bun and no network, so the first command a new user runs ends in a working stack.
  */
 /** The demo folder under ~/.flisk, next to the Docker demo's flisk-demo. */
 export const NATIVE_DEMO_DIR = "flisk-demo-native";
@@ -23,7 +24,16 @@ export const NATIVE_DEMO_DIR = "flisk-demo-native";
 export const NO_DOCKER_FLAG = "--no-docker";
 /** Written into the demo folder, so a rerun knows the folder is the demo's and may rewrite its files. */
 const MARKER = join(".flisk", "demo-native.json");
-const TEMPLATE_FILES = ["api/server.mjs", "web/server.mjs", "web/index.html"];
+const TEMPLATE_FILES = [
+    "api/server.mjs",
+    "web/server.mjs",
+    "web/index.html",
+    "kitchen/worker.mjs",
+];
+/** The menu the user edits. Written only when it is missing, so a rerun keeps their changes. */
+export const NATIVE_DEMO_MENU = "data/menu.json";
+/** The services the demo starts, in the order the stage counts them. */
+export const NATIVE_DEMO_SERVICES = ["api", "web", "kitchen"];
 const DEFAULT_PORTS = { api: 4000, web: 3000 };
 const defaultProbe = {
     onPath: findOnPath,
@@ -98,6 +108,15 @@ export function nativeDemoManifests(ports) {
             env: { API_URL: `http://localhost:${ports.api}` },
             dependsOn: ["api"],
         },
+        // A worker serves no route: with no port and no health path, its readiness is the process staying alive.
+        "kitchen/service.json": {
+            schemaVersion: 1,
+            appName: "kitchen",
+            appType: "worker",
+            command: "node worker.mjs",
+            env: { API_URL: `http://localhost:${ports.api}` },
+            dependsOn: ["api"],
+        },
     };
 }
 /** True when `dir` is a folder this demo wrote. */
@@ -110,11 +129,17 @@ export function canWriteNativeDemo(dir) {
         return true;
     return isNativeDemoFolder(dir) || readdirSync(dir).length === 0;
 }
-/** Writes the app and its service.json files. A rerun rewrites them, so the ports follow what is free now. */
+/**
+ * Writes the app and its service.json files. A rerun rewrites them, so the ports follow what is free now, but it never
+ * touches data/menu.json once it exists: that file is the user's.
+ */
 export function writeNativeDemo(dir, ports, readTemplate = loadTemplate) {
     const files = {};
     for (const name of TEMPLATE_FILES)
         files[name] = readTemplate(`demo-native/${name}`);
+    if (!existsSync(join(dir, NATIVE_DEMO_MENU))) {
+        files[NATIVE_DEMO_MENU] = readTemplate(`demo-native/${NATIVE_DEMO_MENU}`);
+    }
     for (const [name, manifest] of Object.entries(nativeDemoManifests(ports))) {
         files[name] = `${JSON.stringify(manifest, null, 2)}\n`;
     }
@@ -215,7 +240,7 @@ export async function runNativeDemo(input) {
         console.error(chalk.gray("  Remove it, or use --dir <path> to put the demo somewhere else."));
         return 1;
     }
-    console.error(chalk.gray(`Running the small demo as local processes (${input.reason}). With Docker running and Tilt installed, flisk demo starts the full restaurant demo.`));
+    console.error(chalk.gray(`Running the demo as local processes (${input.reason}). With Docker running and Tilt installed, flisk demo starts the full restaurant demo with Postgres.`));
     let phases = [
         { id: "write", label: "Writing the demo app", status: "active" },
         { id: "start", label: "Starting services (no Docker)", status: "pending" },
@@ -225,7 +250,7 @@ export async function runNativeDemo(input) {
         subtitle: "without Docker",
         phases,
         servicesReady: 0,
-        servicesTotal: 2,
+        servicesTotal: NATIVE_DEMO_SERVICES.length,
         servicesBuilding: 0,
         elapsedMs: 0,
     });
@@ -255,18 +280,19 @@ export async function runNativeDemo(input) {
         return 1;
     }
     setPhase("start", "done", Date.now() - startStarted);
-    stage.update({ servicesReady: 2 });
+    stage.update({ servicesReady: NATIVE_DEMO_SERVICES.length });
     const webUrl = `http://localhost:${ports.web}`;
     await open(webUrl);
     stage.finish({
         urls: [],
-        summary: "2 app services · local processes · no Docker",
+        summary: `${NATIVE_DEMO_SERVICES.length} app services · local processes · no Docker`,
         hint: "",
         version: input.version,
     });
     stage.stop();
     console.log(webUrl);
     console.log(`http://localhost:${ports.api}/api/menu`);
+    console.log(`Your menu is ${join(destination, NATIVE_DEMO_MENU)}: edit it and the page changes.`);
     console.log(stopHint);
     return 0;
 }
