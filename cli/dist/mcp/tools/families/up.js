@@ -13,7 +13,7 @@ import { findProjectRoot } from "../../../utils/paths.js";
 import { redactProjectText } from "../../../utils/secret-redaction.js";
 import { withUpFailureCodes } from "../../../utils/up-failure-codes.js";
 import { argSpec, mcpArg, option, positional } from "../../spec-args.js";
-import { toToolResult } from "../run.js";
+import { killProcessTree, toToolResult } from "../run.js";
 import { flag, projectPath } from "../shared.js";
 export function readNativeUpSnapshot(projectDir, since) {
     const root = findProjectRoot(projectDir) ?? projectDir;
@@ -146,7 +146,11 @@ export function buildUpArgs(args) {
  * call may last). It watches only for an early result, which is how a refusal such as UNKNOWN_SERVICE, TILT_ALREADY_RUNNING
  * or an unsupported host arrives; otherwise the caller polls the `status` tool for `data.tilt.readiness`.
  */
-export async function startUp(args, deps = defaultUpDeps) {
+export async function startUp(args, deps = defaultUpDeps, signal) {
+    // A cancelled or abandoned call (notifications/cancelled, or stdin closed) starts nothing and stops waiting at once.
+    const cancelled = () => withUpState(toToolResult({ exitCode: null, stdout: "", stderr: "flisk up was cancelled" }), "failed");
+    if (signal?.aborted)
+        return cancelled();
     const argv = buildUpArgs(args);
     const cwd = projectPath(args.projectPath);
     const logFile = deps.logFile(cwd ?? process.cwd());
@@ -175,6 +179,14 @@ export async function startUp(args, deps = defaultUpDeps) {
     let log = "";
     let envelope;
     for (;;) {
+        if (signal?.aborted) {
+            // The start is still on its own process group: stop it with what it started, rather than leave it running.
+            if (exited === undefined)
+                killProcessTree(child);
+            // Nothing is reported for a cancelled start, so its log is removed like the other failure paths do.
+            removeLog(logFile);
+            return cancelled();
+        }
         if (spawnError) {
             removeLog(logFile);
             return toToolResult({
@@ -296,4 +308,4 @@ export async function startUp(args, deps = defaultUpDeps) {
     };
 }
 /** `up` does not go through the CLI-runner: startUp drives its own detached child and needs the up dependencies. */
-export const upRun = ({ up }) => (args) => startUp(args, up);
+export const upRun = ({ up }) => (args, signal) => startUp(args, up, signal);
