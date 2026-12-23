@@ -19,6 +19,12 @@ import { basename, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Bun's homedir() ignores a changed HOME, so under a Bun `node` shim these tests would use the real ~/.flisk.
+vi.mock("node:os", async (importOriginal) => {
+  const os = await importOriginal<typeof import("node:os")>();
+  return { ...os, homedir: () => process.env.HOME ?? os.homedir() };
+});
+
 let projectRoot: string;
 let destDir: string;
 let fakeHome: string;
@@ -837,7 +843,9 @@ describe("premium cache privacy (#979)", () => {
     const { applyPremiumOverlay } = await import("../extension-fetch.js");
     expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
     expect(readFileSync(accessPath, "utf-8")).toBe(content);
-    expect(cacheEntries()).toEqual([basename(cacheDir)]);
+    expect(cacheEntries().filter((entry) => entry.startsWith("premium-"))).toEqual([
+      basename(cacheDir),
+    ]);
   });
 
   it("caches a granted live license check privately and reuses it", async () => {
@@ -938,5 +946,207 @@ describe("premium cache privacy (#979)", () => {
     // A preview writes nothing: migration waits for the next normal run.
     expect(existsSync(legacyDir)).toBe(true);
     expect(existsSync(premiumDirFor(LICENSE_KEY_GRANTED))).toBe(false);
+  });
+});
+
+// The reasons are the worker's own response bodies: checkPremiumAccess() in
+// flisk-extension-dist/src/index.ts and evaluateProjectLimit() in its project-limit.ts.
+describe("remembered denials", () => {
+  const LIMIT_REACHED = "project limit reached (100/100)";
+  const MINUTE_MS = 60 * 1000;
+  const extraRoots: string[] = [];
+
+  afterEach(() => {
+    vi.useRealTimers();
+    for (const root of extraRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  function deniedFileFor(key: string): string {
+    const digest = createHash("sha256").update(key).digest("hex").slice(0, 12);
+    return join(fakeHome, ".flisk", "cache", `denied-${digest}.json`);
+  }
+
+  function stubDenial(reason: string) {
+    const fetchSpy = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve(new Response(reason, { status: 403 })));
+    vi.stubGlobal("fetch", fetchSpy);
+    return fetchSpy;
+  }
+
+  function stubGrant() {
+    fixtureTarball ??= buildFixtureTarball();
+    const fetchSpy = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve(new Response(new Uint8Array(fixtureTarball))));
+    vi.stubGlobal("fetch", fetchSpy);
+    return fetchSpy;
+  }
+
+  /** Moves only the clock: timers stay real, so awaiting the overlay still works. */
+  function advanceMinutes(minutes: number): void {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + minutes * MINUTE_MS });
+  }
+
+  function newProject(): string {
+    const root = mkdtempSync(join(tmpdir(), "flisk-project-"));
+    extraRoots.push(root);
+    return root;
+  }
+
+  it("asks once when the project limit is reached, and not at all on the next run", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const fetchSpy = stubDenial(LIMIT_REACHED);
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    "key deleted",
+    "key not found",
+    "key expired (expired 2026-12-01)",
+    "key not yet active (activates 2027-01-01)",
+  ])("asks once when the whole key is refused: %s", async (reason) => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const fetchSpy = stubDenial(reason);
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+
+    await applyPremiumOverlay(projectRoot, destDir);
+    await applyPremiumOverlay(newProject(), destDir);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("still tries every resource when only that resource is not granted, then remembers", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const fetchSpy = stubDenial('key does not grant resource "playwright" (granted: ddd)');
+    const { applyPremiumOverlay, hasDddLicense } = await import("../extension-fetch.js");
+
+    await applyPremiumOverlay(projectRoot, destDir);
+    expect(fetchSpy).toHaveBeenCalledTimes(6);
+    await applyPremiumOverlay(projectRoot, destDir);
+    expect(fetchSpy).toHaveBeenCalledTimes(6);
+
+    // No bundle resource is granted, but ddd is not one of them: it is still asked for.
+    const granted = stubGrant();
+    expect(await hasDddLicense(projectRoot)).toBe(true);
+    expect(granted).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers live license checks from a remembered project-limit denial", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const fetchSpy = stubDenial(LIMIT_REACHED);
+    const { applyPremiumOverlay, hasDddLicense, hasSablierLicense, hasVerdaccioLicense } =
+      await import("../extension-fetch.js");
+
+    expect(await hasSablierLicense(projectRoot)).toBe(false);
+    expect(await hasVerdaccioLicense(projectRoot)).toBe(false);
+    expect(await hasDddLicense(projectRoot)).toBe(false);
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask for projects created after the limit was reached", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const fetchSpy = stubDenial(LIMIT_REACHED);
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+
+    // Denied a minute ago: file birth times can lag the clock by some milliseconds.
+    advanceMinutes(-1);
+    await applyPremiumOverlay(projectRoot, destDir);
+    vi.useRealTimers();
+    for (let i = 0; i < 5; i++) await applyPremiumOverlay(newProject(), destDir);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("still asks for an older project, which may be one of the registered ones", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const { getCheckoutId } = await import("../../utils/checkout-id.js");
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    const registered = newProject();
+    getCheckoutId(registered);
+    advanceMinutes(1);
+
+    stubDenial(LIMIT_REACHED);
+    await applyPremiumOverlay(projectRoot, destDir);
+
+    const granted = stubGrant();
+    expect(await applyPremiumOverlay(registered, destDir)).toBe(true);
+    expect(granted).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again after ten minutes, so a renewed key works, and forgets the denial", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    stubDenial(LIMIT_REACHED);
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    await applyPremiumOverlay(projectRoot, destDir);
+    expect(existsSync(deniedFileFor(LICENSE_KEY_DENIED))).toBe(true);
+
+    const granted = stubGrant();
+    advanceMinutes(9);
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(false);
+    expect(granted).not.toHaveBeenCalled();
+
+    advanceMinutes(2);
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
+    expect(granted).toHaveBeenCalledTimes(1);
+    expect(existsSync(deniedFileFor(LICENSE_KEY_DENIED))).toBe(false);
+  });
+
+  it("asks at once for a different key or a different endpoint", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const fetchSpy = stubDenial("key expired (expired 2026-12-01)");
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    await applyPremiumOverlay(projectRoot, destDir);
+
+    process.env.FLISK_PREMIUM_ENDPOINT = "https://custom-premium.test/bundle";
+    await applyPremiumOverlay(projectRoot, destDir);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_GRANTED;
+    await applyPremiumOverlay(projectRoot, destDir);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the key out of the file and its name, 0600, and leaves no premium directory (#979)", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    stubDenial(LIMIT_REACHED);
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    await applyPremiumOverlay(projectRoot, destDir);
+
+    const file = deniedFileFor(LICENSE_KEY_DENIED);
+    expect(cacheEntries()).toEqual([basename(file)]);
+    expect(readFileSync(file, "utf-8")).not.toContain(LICENSE_KEY_DENIED);
+    if (process.platform !== "win32") expect(modeOf(file)).toBe(0o600);
+  });
+
+  it.each(["{ invalid-json", "null", "{}", '{"checkedAt":"soon"}'])(
+    "asks again when the remembered denial is unreadable: %s",
+    async (content) => {
+      process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+      mkdirSync(join(fakeHome, ".flisk", "cache"), { recursive: true });
+      writeFileSync(deniedFileFor(LICENSE_KEY_DENIED), content);
+      const granted = stubGrant();
+      const { applyPremiumOverlay } = await import("../extension-fetch.js");
+      expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
+      expect(granted).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not remember a network error or a server error", async () => {
+    process.env.FLISK_LICENSE_KEY = LICENSE_KEY_DENIED;
+    const { applyPremiumOverlay } = await import("../extension-fetch.js");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    await applyPremiumOverlay(projectRoot, destDir);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("oops", { status: 502 })));
+    await applyPremiumOverlay(projectRoot, destDir);
+
+    const granted = stubGrant();
+    expect(await applyPremiumOverlay(projectRoot, destDir)).toBe(true);
+    expect(granted).toHaveBeenCalledTimes(1);
   });
 });

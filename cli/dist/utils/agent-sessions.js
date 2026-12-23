@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: MIT
 import * as http from "node:http";
 export const AGENT_REQUEST_TIMEOUT_MS = 10_000;
+/** IDs accepted by both the CLI and the MCP agent_sessions tool. */
+export const AGENT_SESSION_ID_MAX_LENGTH = 128;
+export const AGENT_SESSION_ID_PATTERN = new RegExp(`^[A-Za-z0-9_-]{1,${AGENT_SESSION_ID_MAX_LENGTH}}$`);
+export function isAgentSessionId(value) {
+    return typeof value === "string" && AGENT_SESSION_ID_PATTERN.test(value);
+}
 /** The maximum length of an `args` or `resultSummary` preview accepted from an agent. */
 export const TOOL_CALL_PREVIEW_CHARS = 200;
 /** JSON for objects, verbatim for strings, with a visible tail when the value is too long to keep whole. */

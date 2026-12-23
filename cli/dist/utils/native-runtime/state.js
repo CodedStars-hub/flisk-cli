@@ -99,6 +99,9 @@ export function runServicesRecord(services) {
             ...(service.unhealthyReason ? { unhealthy: service.unhealthyReason } : {}),
             ...(service.gaveUp ? { failed: true } : {}),
             ...(service.lastExitCode !== undefined ? { lastExitCode: service.lastExitCode } : {}),
+            ...(service.restartCount !== undefined ? { restartCount: service.restartCount } : {}),
+            ...(service.lastRestartAt !== undefined ? { lastRestartAt: service.lastRestartAt } : {}),
+            ...(service.crashLooping ? { crashLooping: true } : {}),
         };
     }
     return record;
@@ -153,7 +156,6 @@ export function nativeServiceStates(projectRoot, services, options = {}) {
     const runStateUnreadable = state === null && existsSync(nativeRunStatePath(projectRoot));
     return Object.fromEntries(services.map((name) => {
         const service = state?.services[name];
-        const withExitCode = (value) => service?.lastExitCode === undefined ? value : { ...value, exitCode: service.lastExitCode };
         if (!isUp || !service) {
             // The supervisor can die while its services keep serving (#1000): a recorded service pid that is
             // still alive is running unsupervised, not stopped. Everything else keeps the stopped report.
@@ -188,22 +190,42 @@ export function nativeServiceStates(projectRoot, services, options = {}) {
                     : { status: "stopped", reason: "not running" },
             ];
         }
+        const withRestartInfo = (value) => service.container ||
+            (service.restartCount === undefined &&
+                service.lastExitCode === undefined &&
+                !service.crashLooping)
+            ? value
+            : {
+                ...value,
+                restartCount: service.restartCount ?? 0,
+                lastExitCode: service.lastExitCode ?? null,
+                crashLooping: service.crashLooping ?? false,
+            };
+        const withExitCode = (value) => withRestartInfo(service.lastExitCode === undefined ? value : { ...value, exitCode: service.lastExitCode });
         if (service.failed) {
             return [
                 name,
-                withExitCode({ status: "error", reason: "exited repeatedly; the supervisor gave up" }),
+                withExitCode({
+                    status: "error",
+                    reason: service.crashLooping
+                        ? "crash-looping; the supervisor gave up"
+                        : "exited repeatedly; the supervisor gave up",
+                }),
             ];
+        }
+        if (service.crashLooping) {
+            return [name, withExitCode({ status: "error", reason: "crash-looping" })];
         }
         if (!service.pid || !isProcessAlive(service.pid)) {
             // A one-shot job is not restarted: one that exited 0 is done, one that did not has failed.
             if (service.job) {
                 return service.ready
-                    ? [name, { status: "ready", reason: "finished" }]
+                    ? [name, withRestartInfo({ status: "ready", reason: "finished" })]
                     : [name, withExitCode({ status: "pending", reason: "the job did not exit 0" })];
             }
             // A "restart": "no" service that exited 0 is done too: its state records ready with no live process (#5120).
             if (service.ready) {
-                return [name, { status: "ready", reason: "finished" }];
+                return [name, withRestartInfo({ status: "ready", reason: "finished" })];
             }
             if (service.waitingFor?.length) {
                 return [
@@ -224,10 +246,10 @@ export function nativeServiceStates(projectRoot, services, options = {}) {
             ];
         }
         if (service.unhealthy) {
-            return [name, { status: "unhealthy", reason: service.unhealthy }];
+            return [name, withRestartInfo({ status: "unhealthy", reason: service.unhealthy })];
         }
         return service.ready
-            ? [name, { status: "ready" }]
+            ? [name, withRestartInfo({ status: "ready" })]
             : [name, withExitCode({ status: "pending", reason: NATIVE_STARTING_REASON })];
     }));
 }

@@ -136,18 +136,40 @@ describe("demo files", () => {
       env: { API_URL: "http://localhost:4100" },
       dependsOn: ["api"],
     });
+    expect(manifests["kitchen/service.json"]).toMatchObject({
+      appType: "worker",
+      env: { API_URL: "http://localhost:4100" },
+      dependsOn: ["api"],
+    });
+    expect(manifests["kitchen/service.json"]).not.toHaveProperty("port");
   });
 
   it("writes the bundled app and marks the folder as the demo's", () => {
     const dir = join(tempDir(), "demo");
     expect(canWriteNativeDemo(dir)).toBe(true);
     writeNativeDemo(dir, { api: 4000, web: 3000 });
-    for (const file of ["api/server.mjs", "web/server.mjs", "web/index.html"]) {
+    for (const file of [
+      "api/server.mjs",
+      "web/server.mjs",
+      "web/index.html",
+      "kitchen/worker.mjs",
+      "data/menu.json",
+    ]) {
       expect(existsSync(join(dir, file))).toBe(true);
     }
     expect(JSON.parse(readFileSync(join(dir, "api/service.json"), "utf-8")).port).toBe(4000);
     expect(isNativeDemoFolder(dir)).toBe(true);
     expect(canWriteNativeDemo(dir)).toBe(true);
+  });
+
+  it("keeps the user's menu on a rerun", () => {
+    const dir = join(tempDir(), "demo");
+    writeNativeDemo(dir, { api: 4000, web: 3000 });
+    const edited = '{"menu":[{"name":"My dish","course":"Mains","price":1,"status":"chef"}]}\n';
+    writeFileSync(join(dir, "data/menu.json"), edited);
+    writeNativeDemo(dir, { api: 4001, web: 3001 });
+    expect(readFileSync(join(dir, "data/menu.json"), "utf-8")).toBe(edited);
+    expect(JSON.parse(readFileSync(join(dir, "api/service.json"), "utf-8")).port).toBe(4001);
   });
 
   it("refuses a folder with someone else's files", () => {

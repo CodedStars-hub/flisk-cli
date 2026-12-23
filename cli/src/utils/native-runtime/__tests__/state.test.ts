@@ -140,6 +140,37 @@ describe("runServicesRecord", () => {
 });
 
 describe("nativeServiceStates", () => {
+  it("reports restart information even when a replacement process is ready, and errors during a crash loop", () => {
+    const root = createTempDir();
+    writeNativeRunState(
+      root,
+      runState({
+        services: {
+          healthy: { pid: process.pid, ready: true, restartCount: 1, lastExitCode: 1 },
+          looping: {
+            pid: process.pid,
+            ready: true,
+            restartCount: 3,
+            lastExitCode: 1,
+            crashLooping: true,
+          },
+          legacy: { pid: process.pid, ready: true, lastExitCode: 2 },
+        },
+      }),
+    );
+    expect(nativeServiceStates(root, ["healthy", "looping", "legacy"])).toEqual({
+      healthy: { status: "ready", restartCount: 1, lastExitCode: 1, crashLooping: false },
+      looping: {
+        status: "error",
+        reason: "crash-looping",
+        exitCode: 1,
+        restartCount: 3,
+        lastExitCode: 1,
+        crashLooping: true,
+      },
+      legacy: { status: "ready", restartCount: 0, lastExitCode: 2, crashLooping: false },
+    });
+  });
   it("reports ready, pending, error and stopped from the run on record", () => {
     const root = createTempDir();
     writeNativeRunState(

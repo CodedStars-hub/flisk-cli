@@ -171,6 +171,22 @@
 		},
 		{
 			"workflow": "ci.yml",
+			"job": "example-images",
+			"tier": "test",
+			"required": false,
+			"reason": "Builds the Dockerfiles of changed examples on PRs and in the merge queue (#1119)",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "example-images.yml",
+			"job": "build",
+			"tier": "test",
+			"required": false,
+			"reason": "Builds changed example images again on main, since a PR can merge before its build finishes",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "ci.yml",
 			"job": "npm-registry-audit",
 			"tier": "test",
 			"required": false,
@@ -271,6 +287,14 @@
 			"tier": "release",
 			"required": false,
 			"reason": "Deploys workers/app-builder-mcp to Cloudflare when a push to main touches the folder; the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets it needs are documented in the workflow",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "deploy-discord-bot-trigger.yml",
+			"job": "deploy",
+			"tier": "release",
+			"required": false,
+			"reason": "Deploys workers/discord-bot-trigger (the hourly timer) to Cloudflare when a push to main touches the folder, through the shared deploy-worker.yml of flisk-sh/.github",
 			"owner": "maintainers"
 		},
 		{
@@ -491,11 +515,11 @@
 			"owner": "maintainers"
 		},
 		{
-			"workflow": "pr-area-labels.yml",
-			"job": "label",
+			"workflow": "pr-bot.yml",
+			"job": "bot",
 			"tier": "bot",
 			"required": false,
-			"reason": "Area labels from changed paths",
+			"reason": "One job for the small PR bots: fork CI approval notice (#467), merge readiness comment (#464) and area labels; skips bot authors; checks out the default branch only (flisk-sh/gel ADR 0015)",
 			"owner": "maintainers"
 		},
 		{
@@ -1090,7 +1114,7 @@
 			"job": "measure",
 			"tier": "report",
 			"required": false,
-			"reason": "Scripted 10-part shop benchmark per tool (bench/competitors); informational, weekly and on runtime/up changes",
+			"reason": "Scripted 10-part shop benchmark per tool (docs/bench/competitors); informational, weekly and on runtime/up changes",
 			"owner": "maintainers"
 		},
 		{
@@ -1126,14 +1150,6 @@
 			"owner": "maintainers"
 		},
 		{
-			"workflow": "fork-ci-notice.yml",
-			"job": "notice",
-			"tier": "bot",
-			"required": false,
-			"reason": "Posts or updates one notice comment on fork PRs waiting for maintainer CI approval, and removes it once runs start; never checks out PR code (#467)",
-			"owner": "maintainers"
-		},
-		{
 			"workflow": "cancel-ci-on-merge.yml",
 			"job": "cancel",
 			"tier": "bot",
@@ -1142,12 +1158,132 @@
 			"owner": "maintainers"
 		},
 		{
-			"workflow": "pr-readiness.yml",
-			"job": "readiness",
+			"workflow": "main-autofix.yml",
+			"job": "rebuild-dist",
 			"tier": "bot",
 			"required": false,
-			"reason": "Posts or updates one merge readiness comment; checks out the default branch only (#464)",
+			"reason": "After each push to main, rebuilds the CLI and opens or updates one auto-merge pull request when cli/dist is stale; runs main's own code only",
 			"owner": "maintainers"
-		}
-	]
+		},
+		{
+			"workflow": "release-token-check.yml",
+			"job": "check",
+			"tier": "bot",
+			"required": false,
+			"reason": "Every Monday and after a change to itself, makes the same flisk-gel App tokens the release, signing, bump and pin jobs make, so a lost key or permission shows before release day; writes nothing",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "resolve",
+			"tier": "release",
+			"required": false,
+			"reason": "Picks the anthropics/rattle commit for the toolchain build and skips one already published",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "stage-0",
+			"tier": "release",
+			"required": false,
+			"reason": "Calls rattle-toolchain-stage.yml for bootstrap stage 0 of the Rattle compiler",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "stage-1",
+			"tier": "release",
+			"required": false,
+			"reason": "Calls rattle-toolchain-stage.yml for bootstrap stage 1 of the Rattle compiler",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "stage-2",
+			"tier": "release",
+			"required": false,
+			"reason": "Calls rattle-toolchain-stage.yml for bootstrap stage 2 of the Rattle compiler",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "stage-3",
+			"tier": "release",
+			"required": false,
+			"reason": "Calls rattle-toolchain-stage.yml for bootstrap stage 3 of the Rattle compiler",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "stage-4",
+			"tier": "release",
+			"required": false,
+			"reason": "Calls rattle-toolchain-stage.yml for bootstrap stage 4 of the Rattle compiler",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "stage-5",
+			"tier": "release",
+			"required": false,
+			"reason": "Calls rattle-toolchain-stage.yml for bootstrap stage 5 of the Rattle compiler",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "package",
+			"tier": "release",
+			"required": false,
+			"reason": "Builds Rattle's standard library, packs the toolchain and smoke-tests the scaffolded Rattle backend with it",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "publish",
+			"tier": "release",
+			"required": false,
+			"reason": "Publishes the Rattle toolchain release asset and opens the pull request that pins it",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain-stage.yml",
+			"job": "stage",
+			"tier": "release",
+			"required": false,
+			"reason": "One stage of the Rattle bootstrap; called only by rattle-toolchain.yml",
+			"owner": "maintainers"
+		},
+		{
+			"workflow": "rattle-toolchain.yml",
+			"job": "report",
+			"tier": "release",
+			"required": false,
+			"reason": "Opens or closes the rattle-toolchain issue after a scheduled or manual toolchain build",
+			"owner": "maintainers"
+		},
+    {
+    	"workflow": "rattle-toolchain.yml",
+    	"job": "release-gate",
+    	"tier": "release",
+    	"required": false,
+    	"reason": "Publishes a toolchain only when every check on the commit is green",
+    	"owner": "maintainers"
+    },
+    {
+    	"workflow": "release-binaries.yml",
+    	"job": "release-gate",
+    	"tier": "release",
+    	"required": false,
+    	"reason": "Publishes a release only when every check on the commit is green",
+    	"owner": "maintainers"
+    },
+    {
+    	"workflow": "release-binaries.yml",
+    	"job": "release-gate-tag",
+    	"tier": "release",
+    	"required": false,
+    	"reason": "Tags a version bump only when every check on the commit is green",
+    	"owner": "maintainers"
+    }
+  ]
 }

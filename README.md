@@ -18,7 +18,7 @@
 </div>
 
 <p align="center">
-<img src="docs/assets/ecosystem.svg" alt="The Flisk ecosystem: bring an app (Rust, Go, Python, TypeScript, JVM, Ruby, PHP) from a Compose file, a Tiltfile, a Dockerfile or any image; flisk up runs 91 building blocks: 5 languages, 10 web frameworks, 10 API frameworks, 13 resource types, 11 data and AI services, 25 MCP tools and 17 starter projects; export writes render.yaml or wrangler.toml; a radar watches every running part" width="100%" />
+<img src="docs/assets/ecosystem.svg" alt="The Flisk ecosystem: bring an app (Rust, Go, Python, TypeScript, JVM, Ruby, PHP) from a Compose file, a Tiltfile, a Dockerfile or any image; flisk up runs 93 building blocks: 6 languages, 10 web frameworks, 11 API frameworks, 13 resource types, 11 data and AI services, 25 MCP tools and 17 starter projects; export writes render.yaml or wrangler.toml; a radar watches every running part" width="100%" />
 </p>
 
 ## What is Flisk?
@@ -31,7 +31,7 @@ Try it first. One command, nothing to install except Node.js 22.12+, and no Dock
 npx @flisk-sh/flisk demo
 ```
 
-With Docker running and Tilt installed, that starts the full restaurant demo: six services, Postgres, one gateway and live reload. Without them (or on native Windows), it starts a small menu app as two local processes in about a second and opens it in your browser. You should see the menu at `http://localhost:3000`, with its API answering at `http://localhost:4000/api/menu`. `flisk down` in the demo folder stops either one.
+With Docker running and Tilt installed, that starts the full restaurant demo: six services, Postgres, one gateway and live reload. Without them (or on native Windows), it starts three local processes in about two seconds and opens the website in your browser: a menu website, its API, and a kitchen worker that cooks the orders you place on the page. You should see the menu at `http://localhost:3000`, with its API answering at `http://localhost:4000/api/menu`. The menu is `data/menu.json` in the demo folder: edit it and the page changes, and a rerun keeps your edits. `flisk down` in the demo folder stops either one.
 
 On Windows, the full app runs in Ubuntu on WSL2: follow [Start here on Windows](docs/start-here-on-windows.md).
 

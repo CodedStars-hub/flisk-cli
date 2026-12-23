@@ -53,6 +53,9 @@ export interface NativeRunState {
       failed?: boolean;
       /** Last exit code of the service's process, null when a signal ended it; absent while it has not exited. */
       lastExitCode?: number | null;
+      restartCount?: number;
+      lastRestartAt?: number;
+      crashLooping?: boolean;
     }
   >;
 }
@@ -139,6 +142,9 @@ export function runServicesRecord(
       waitingFor?: string[];
       unhealthyReason?: string;
       lastExitCode?: number | null;
+      restartCount?: number;
+      lastRestartAt?: number;
+      crashLooping?: boolean;
     }
   >,
 ): NativeRunState["services"] {
@@ -158,6 +164,9 @@ export function runServicesRecord(
       ...(service.unhealthyReason ? { unhealthy: service.unhealthyReason } : {}),
       ...(service.gaveUp ? { failed: true } : {}),
       ...(service.lastExitCode !== undefined ? { lastExitCode: service.lastExitCode } : {}),
+      ...(service.restartCount !== undefined ? { restartCount: service.restartCount } : {}),
+      ...(service.lastRestartAt !== undefined ? { lastRestartAt: service.lastRestartAt } : {}),
+      ...(service.crashLooping ? { crashLooping: true } : {}),
     };
   }
   return record;
@@ -226,8 +235,6 @@ export function nativeServiceStates(
   return Object.fromEntries(
     services.map((name) => {
       const service = state?.services[name];
-      const withExitCode = <T extends object>(value: T) =>
-        service?.lastExitCode === undefined ? value : { ...value, exitCode: service.lastExitCode };
       if (!isUp || !service) {
         // The supervisor can die while its services keep serving (#1000): a recorded service pid that is
         // still alive is running unsupervised, not stopped. Everything else keeps the stopped report.
@@ -264,22 +271,46 @@ export function nativeServiceStates(
             : { status: "stopped", reason: "not running" },
         ];
       }
+      const withRestartInfo = (value: ServiceRuntimeState): ServiceRuntimeState =>
+        service.container ||
+        (service.restartCount === undefined &&
+          service.lastExitCode === undefined &&
+          !service.crashLooping)
+          ? value
+          : {
+              ...value,
+              restartCount: service.restartCount ?? 0,
+              lastExitCode: service.lastExitCode ?? null,
+              crashLooping: service.crashLooping ?? false,
+            };
+      const withExitCode = (value: ServiceRuntimeState): ServiceRuntimeState =>
+        withRestartInfo(
+          service.lastExitCode === undefined ? value : { ...value, exitCode: service.lastExitCode },
+        );
       if (service.failed) {
         return [
           name,
-          withExitCode({ status: "error", reason: "exited repeatedly; the supervisor gave up" }),
+          withExitCode({
+            status: "error",
+            reason: service.crashLooping
+              ? "crash-looping; the supervisor gave up"
+              : "exited repeatedly; the supervisor gave up",
+          }),
         ];
+      }
+      if (service.crashLooping) {
+        return [name, withExitCode({ status: "error", reason: "crash-looping" })];
       }
       if (!service.pid || !isProcessAlive(service.pid)) {
         // A one-shot job is not restarted: one that exited 0 is done, one that did not has failed.
         if (service.job) {
           return service.ready
-            ? [name, { status: "ready", reason: "finished" }]
+            ? [name, withRestartInfo({ status: "ready", reason: "finished" })]
             : [name, withExitCode({ status: "pending", reason: "the job did not exit 0" })];
         }
         // A "restart": "no" service that exited 0 is done too: its state records ready with no live process (#5120).
         if (service.ready) {
-          return [name, { status: "ready", reason: "finished" }];
+          return [name, withRestartInfo({ status: "ready", reason: "finished" })];
         }
         if (service.waitingFor?.length) {
           return [
@@ -300,10 +331,10 @@ export function nativeServiceStates(
         ];
       }
       if (service.unhealthy) {
-        return [name, { status: "unhealthy", reason: service.unhealthy }];
+        return [name, withRestartInfo({ status: "unhealthy", reason: service.unhealthy })];
       }
       return service.ready
-        ? [name, { status: "ready" }]
+        ? [name, withRestartInfo({ status: "ready" })]
         : [name, withExitCode({ status: "pending", reason: NATIVE_STARTING_REASON })];
     }),
   );

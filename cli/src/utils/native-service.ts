@@ -50,6 +50,14 @@ export function isNativeService(resource: DiscoveredResource): boolean {
 }
 
 /**
+ * True for an SDK: a library registered from an existing package (`flisk resource <name> --type sdk`). It has no process,
+ * image or port, so `flisk up` never starts it and it takes no part in the runtime decision.
+ */
+export function isSdkResource(resource: DiscoveredResource): boolean {
+  return (resource.config?.appType ?? resource.type) === "sdk";
+}
+
+/**
  * The field a service's non-secret config is read from: `params`, or the deprecated `envVars` when `params` is
  * absent. The generated container env file reads it the same way
  * (runtime/engine/topologies/tilt/resources/orchestrator/generators/env.star).
@@ -140,9 +148,10 @@ export function resolveRuntimeMode(
   all: DiscoveredResource[] = selected,
 ): { mode: RuntimeMode; mixed: string[] } {
   const native = all.filter(isNativeService).map((resource) => resource.name);
+  const runnable = selected.filter((resource) => !isSdkResource(resource));
   if (
-    selected.some(isNativeService) &&
-    selected.every((resource) => isNativeService(resource) || isNativeContainerService(resource))
+    runnable.some(isNativeService) &&
+    runnable.every((resource) => isNativeService(resource) || isNativeContainerService(resource))
   ) {
     return { mode: "native", mixed: [] };
   }
@@ -205,9 +214,10 @@ export function formatImageOnlyRuntimeRefusal(imageNames: string[], nativeNames:
  * empty project is not native.
  */
 export function isNativeProject(resources: readonly DiscoveredResource[]): boolean {
+  const runnable = resources.filter((resource) => !isSdkResource(resource));
   return (
-    resources.some(isNativeService) &&
-    resources.every((resource) => isNativeService(resource) || isNativeContainerService(resource))
+    runnable.some(isNativeService) &&
+    runnable.every((resource) => isNativeService(resource) || isNativeContainerService(resource))
   );
 }
 

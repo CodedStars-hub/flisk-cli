@@ -32,6 +32,11 @@ function errorCode(state) {
     return "COMMAND_FAILED";
 }
 function printLogTails(result) {
+    for (const service of result.services) {
+        if (service.crashLooping) {
+            console.error(`  ${service.name}: ${service.reason ?? "crash-looping"} (restarts: ${service.restartCount ?? 0}, last exit code: ${service.lastExitCode ?? "—"})`);
+        }
+    }
     const tails = result.services.flatMap((service) => service.logs && service.logs.length > 0 ? [{ name: service.name, lines: service.logs }] : []);
     for (const line of formatUnhealthyLogTails(tails))
         console.error(line);

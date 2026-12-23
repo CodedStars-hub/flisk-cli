@@ -47,7 +47,7 @@ with:
 | --- | --- | --- |
 | Tilt graph | `tilt alpha tiltfile-result` on `.flisk/.flisk-out/Tiltfile` | `resource_deps` between services match the model; a cycle makes Tilt refuse; every service has a resource; the edit is in a watched file, so a running Tilt reloads |
 | Tilt focus | the same, with `--focus=<service>` as `flisk up --only` passes it | Tilt enables exactly the service and what it depends on |
-| `flisk up` | `flisk up --only <service> --dry-run --json` | starts the model's closure; refuses a cycle; mentions an unknown entry it drops |
+| `flisk up` | `flisk up --only <service> --dry-run --json` | starts the model's closure; refuses a cycle; refuses an unknown entry by name |
 | `flisk config verify` | `flisk config verify --json` | reports every unknown entry and every cycle; never calls a valid entry unknown |
 | warm vs cold | Tilt graph of a fresh copy with regenerated `.flisk/.flisk-out` | the edited project and a fresh one give the same graph |
 
