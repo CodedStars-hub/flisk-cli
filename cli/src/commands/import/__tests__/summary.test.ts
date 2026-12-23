@@ -30,6 +30,7 @@ import {
   formatCoverageBlock,
   importCoverageSummary,
   missingComposeIncludeTargets,
+  networkModeFindings,
 } from "../summary.js";
 
 const COVERAGE_LINK =
@@ -1097,5 +1098,25 @@ describe("import coverage summary reports service secrets and configs (#590)", (
     expect(labels).toContain(
       'isolated: network_mode "none" is not translated; isolated runs on the default Flisk network instead of having no network, so remove network_mode or keep it out of the imported stack if it must stay isolated',
     );
+  });
+
+  it("still reports the other services when the plan names the network_mode of one (#595)", () => {
+    const compose = [
+      "services:",
+      "  api:",
+      "    network_mode: host",
+      "  worker:",
+      "    network_mode: none",
+      "",
+    ].join("\n");
+    const reported = (plan: string) =>
+      networkModeFindings(".", ["docker-compose.yml"], plan, () => compose).map(
+        (finding) => finding.label.split(":")[0],
+      );
+    expect(reported("")).toEqual(["api", "worker"]);
+    expect(reported("api: network_mode: host")).toEqual(["worker"]);
+    expect(reported("  api  (service)\n    note: network_mode host is kept\n")).toEqual(["worker"]);
+    // The target of a sidecar is named on the line, but it is not the service the line is about.
+    expect(reported("worker: sidecarOf api")).toEqual(["api"]);
   });
 });

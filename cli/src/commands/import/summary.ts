@@ -387,6 +387,22 @@ export function untranslatedContainerKeyFindings(
   return findings;
 }
 
+/** The services whose `network_mode` or `sidecarOf` the printed plan already names: in their block, or at the start of the line. */
+function servicesWithNetworkNote(importerStdout: string): Set<string> {
+  const named = new Set<string>();
+  let service = "";
+  for (const line of importerStdout.split("\n")) {
+    const header = SERVICE_HEADER.exec(line);
+    if (header) service = header[1];
+    else if (!line.trim()) service = "";
+    if (!/network_mode|sidecarOf/.test(line)) continue;
+    const lead = /^\s*(?:service\s+)?"?([\w.-]+)"?\s*[:(]/.exec(line)?.[1];
+    if (lead && lead !== "note" && lead !== "network_mode" && lead !== "sidecarOf") named.add(lead);
+    else if (service) named.add(service);
+  }
+  return named;
+}
+
 const NETWORK_MODE_FIELD = /^\s*network_mode\s*:\s*(.*)$/;
 
 /** What the user must change for one untranslated `network_mode` value. */
@@ -425,8 +441,8 @@ function networkModeGuidance(service: string, value: string): string {
  * imported service runs on the default Flisk network, so `service:<name>` no longer shares
  * that service's network namespace (localhost stops reaching it) and `host`/`none` lose
  * their meaning, all silently without this finding. Report only: translating
- * `service:<name>` to `sidecarOf` is left to the importer. When the plan already mentions
- * `network_mode` or `sidecarOf`, the importer handled it and nothing is added. The default
+ * `service:<name>` to `sidecarOf` is left to the importer. A service whose `network_mode` or
+ * `sidecarOf` the plan already names is left out; the others are still reported. The default
  * `bridge` mode matches the Flisk network closely enough to stay unreported.
  */
 export function networkModeFindings(
@@ -436,7 +452,7 @@ export function networkModeFindings(
   readFile: (path: string) => string | null = (path) =>
     existsSync(path) ? readFileSync(path, "utf-8") : null,
 ): CoverageFinding[] {
-  if (/network_mode|sidecarOf/.test(importerStdout)) return [];
+  const handled = servicesWithNetworkNote(importerStdout);
   const findings: CoverageFinding[] = [];
   const seen = new Set<string>();
   for (const file of files) {
@@ -471,7 +487,7 @@ export function networkModeFindings(
       const field = NETWORK_MODE_FIELD.exec(line);
       if (!field) continue;
       const value = field[1].trim().replace(/^["']|["']$/g, "");
-      if (!value || value === "bridge" || value === "default") continue;
+      if (!value || value === "bridge" || value === "default" || handled.has(service)) continue;
       const label =
         `${service}: network_mode "${value}" is not translated; ` +
         networkModeGuidance(service, value);

@@ -54,8 +54,8 @@ export declare function untranslatedContainerKeyFindings(dir: string, files: str
  * imported service runs on the default Flisk network, so `service:<name>` no longer shares
  * that service's network namespace (localhost stops reaching it) and `host`/`none` lose
  * their meaning, all silently without this finding. Report only: translating
- * `service:<name>` to `sidecarOf` is left to the importer. When the plan already mentions
- * `network_mode` or `sidecarOf`, the importer handled it and nothing is added. The default
+ * `service:<name>` to `sidecarOf` is left to the importer. A service whose `network_mode` or
+ * `sidecarOf` the plan already names is left out; the others are still reported. The default
  * `bridge` mode matches the Flisk network closely enough to stay unreported.
  */
 export declare function networkModeFindings(dir: string, files: string[], importerStdout: string, readFile?: (path: string) => string | null): CoverageFinding[];
