@@ -41,6 +41,9 @@ export function managedUpgradeMessage(installInfo) {
     if (installInfo.method === "scoop") {
         return "Flisk was installed with Scoop. Upgrade it with: scoop update flisk";
     }
+    if (installInfo.method === "npx") {
+        return "Flisk is running from an ephemeral npx cache, not a global installation. Run the latest version with: npx @flisk-sh/flisk@latest (or install globally with: npm install -g @flisk-sh/flisk@latest)";
+    }
     return null;
 }
 /** @internal Exported for unit tests only; not part of the package API. */
@@ -76,8 +79,11 @@ export function windowsNpmUpgradeMessage(platformName, installInfo) {
         ? "use npm install -g @flisk-sh/flisk@latest"
         : null;
 }
-/** The package manager whose global directory a path lives in, or null. Checks `.bun` before `node_modules`. */
+/** The package manager whose global directory a path lives in, or null. Checks the npx cache and `.bun` before `node_modules`. */
 function packageManagerForPath(path) {
+    // An npx run lives under ~/.npm/_npx/.../node_modules, but it is ephemeral, not a global npm install (#1115).
+    if (/(^|[\\/])_npx[\\/]/i.test(path))
+        return "npx";
     if (path.includes(".bun"))
         return "bun";
     if (path.includes("node_modules") || path.includes(".npm"))
@@ -764,7 +770,9 @@ export async function upgradeAllInstallations(dryRun, force = false) {
             console.log(chalk.cyan("\nUpdating the Bun installation..."));
             success = (await upgradeViaBun()) && success;
         }
-        else if (install.method === "homebrew" || install.method === "scoop") {
+        else if (install.method === "homebrew" ||
+            install.method === "scoop" ||
+            install.method === "npx") {
             console.log(chalk.yellow(`\n${install.path}: ${managedUpgradeMessage(install)}`));
         }
     }

@@ -262,6 +262,46 @@ describe("detectInstallation and detectInstallationForPath", () => {
     },
   );
 
+  it("treats an ephemeral npx run as npx, not a global npm install (#1115)", () => {
+    const script =
+      "/Users/dev/.npm/_npx/8f4938cf9fede60d/node_modules/@flisk-sh/flisk/cli/bin/flisk.js";
+    expect(upgrade.classifyRunningInstall("/usr/local/bin/node", script, "darwin")).toEqual({
+      method: "npx",
+      path: script,
+    });
+    const message = upgrade.managedUpgradeMessage({ method: "npx", path: script });
+    expect(message).toContain("npx @flisk-sh/flisk@latest");
+    expect(message).toContain("npm install -g @flisk-sh/flisk@latest");
+  });
+
+  it("treats a Windows npx cache path as npx (#1115)", () => {
+    const script =
+      "C:\\Users\\dev\\AppData\\Local\\npm-cache\\_npx\\8f4938cf\\node_modules\\@flisk-sh\\flisk\\cli\\bin\\flisk.js";
+    expect(
+      upgrade.classifyRunningInstall("C:\\Program Files\\nodejs\\node.exe", script, "win32"),
+    ).toEqual({
+      method: "npx",
+      path: script,
+    });
+  });
+
+  it("still treats a real global npm install as npm (#1115)", () => {
+    const script = "/usr/local/lib/node_modules/@flisk-sh/flisk/cli/bin/flisk.js";
+    expect(upgrade.classifyRunningInstall("/usr/local/bin/node", script, "darwin")).toEqual({
+      method: "npm",
+      path: script,
+    });
+    expect(upgrade.managedUpgradeMessage({ method: "npm", path: script })).toBeNull();
+  });
+
+  it("does not treat a directory merely containing _npx in its name as npx (#1115)", () => {
+    const script = "/Users/dev/my_npx_backup/node_modules/@flisk-sh/flisk/cli/bin/flisk.js";
+    expect(upgrade.classifyRunningInstall("/usr/local/bin/node", script, "darwin")).toEqual({
+      method: "npm",
+      path: script,
+    });
+  });
+
   it("does not classify bun running a source checkout as an install (#275)", () => {
     expect(
       upgrade.classifyRunningInstall(
