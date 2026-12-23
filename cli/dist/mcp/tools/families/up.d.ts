@@ -31,6 +31,11 @@ export declare const defaultUpDeps: UpDeps;
 export declare const upArgs: import("../../spec-args.js").ArgSpec;
 export declare function buildUpArgs(args: Record<string, unknown>): string[];
 /**
+ * The seconds `up` waits: the default when waitSeconds is omitted, capped at the maximum, and refused when it is not a
+ * number of seconds of zero or more (a negative, NaN or a string used to start the stack anyway).
+ */
+export declare function upWaitSeconds(value: unknown, waitForReady: boolean): number;
+/**
  * Starts the stack detached and returns without waiting for it to be ready (a build can take minutes, longer than a tool
  * call may last). It watches only for an early result, which is how a refusal such as UNKNOWN_SERVICE, TILT_ALREADY_RUNNING
  * or an unsupported host arrives; otherwise the caller polls the `status` tool for `data.tilt.readiness`.
