@@ -20,7 +20,7 @@
   "how": {
     "value": 13,
     "unit": "end-to-end journeys",
-    "source": "bench/brief.mjs",
+    "source": "docs/bench/brief.mjs",
     "measuredAt": "2026-11-29"
   },
   "where": {

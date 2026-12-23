@@ -45,10 +45,10 @@ const LF_FILES = [
   "examples/byo/falcon/app.py",
   "runtime/discovery/config.star",
   "cli/src/generator/__tests__/golden/basic-stack/TILT_TECH_STACK.star",
-  "bench/shop/admin/Dockerfile",
+  "docs/bench/shop/admin/Dockerfile",
   "examples/byo-jobs/atlas/Dockerfile",
   // Starlark and Handlebars templates that generate Starlark/Tilt sources.
-  "bench/competitors/tilt/Tiltfile",
+  "docs/bench/competitors/tilt/Tiltfile",
   "cli/src/generator/__tests__/golden/basic-stack/Tiltfile",
   "cli/templates/TILT_TECH_STACK.star.hbs",
   "cli/templates/Tiltfile.hbs",

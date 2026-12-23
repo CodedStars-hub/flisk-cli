@@ -15,6 +15,7 @@ export const LAZY_COMMANDS = {
     export: { module: "./export.js", exportName: "exportCommand" },
     import: { module: "./import.js", exportName: "importCommand" },
     open: { module: "./open.js", exportName: "openCommand" },
+    ship: { module: "./ship.js", exportName: "shipCommand" },
     status: { module: "./status.js", exportName: "statusCommand" },
     stack: { module: "./stack.js", exportName: "stackCommand" },
     resource: { module: "./resource.js", exportName: "resourceCommand" },
@@ -100,6 +101,8 @@ export async function importLazyModule(name, path) {
             return await import("./import.js");
         case "open":
             return await import("./open.js");
+        case "ship":
+            return await import("./ship.js");
         case "status":
             return await import("./status.js");
         case "stack":

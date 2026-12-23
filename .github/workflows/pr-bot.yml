@@ -1,0 +1,235 @@
+# One workflow, one job for the small PR bots (ADR 0015 in flisk-sh/gel): the fork CI approval notice (#467), the merge
+# readiness comment (#464) and the area labels. Each did seconds of work but billed a whole minute as its own job: 2,479
+# job runs in the week of Dec 14-20, 2026. Pull requests opened by bots (flisk-gel, Dependabot) are skipped: nobody reads those comments
+# and the labels do not route them.
+#
+# SECURITY: `pull_request_target` and `workflow_run` run with a write token. This job MUST NEVER check out or execute code from
+# the pull request head. The one checkout is the default branch (the readiness script); PR content is read through the API.
+# Any change that checks out the PR head or runs its code must be rejected in review (#467).
+# Readiness refresh after resolving a review thread: "Run workflow" with the PR number.
+name: 🤖 BOT | Automation | PR bot
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] checks out the default branch only; reads PR metadata and the changed-file list through the API
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft, labeled]
+  workflow_run: # zizmor: ignore[dangerous-triggers] checks out the default branch only; reads workflow-run status to update the fork notice and readiness comment
+    workflows: ["🔀 PR | CI | Checks", "GEL"]
+    types: [in_progress, completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (refreshes its readiness comment)
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  bot:
+    name: PR bot
+    # Skips bot authors, a `labeled` event the bot itself caused, GEL runs on non-fork PRs, CI runs that only started on
+    # non-fork PRs, and a finished GEL run (the fork notice is already gone once GEL started): none has anything to update.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request_target'
+        && github.event.pull_request.user.type != 'Bot'
+        && (github.event.action != 'labeled' || github.event.sender.login != 'github-actions[bot]'))
+      || (github.event_name == 'workflow_run'
+        && github.event.workflow_run.event == 'pull_request'
+        && github.event.workflow_run.actor.type != 'Bot'
+        && ((github.event.workflow_run.head_repository.full_name != github.repository
+            && (github.event.workflow_run.name != 'GEL' || github.event.action != 'completed'))
+          || (github.event.workflow_run.name == '🔀 PR | CI | Checks' && github.event.action == 'completed')))
+    # At job level, so a run whose job is skipped never cancels one that is working. One group per PR and event kind: a
+    # `labeled` run never cancels a labeling run (its replacement would skip the labeler), and a GEL run never cancels the
+    # readiness pass of a CI Checks run.
+    concurrency:
+      group: pr-bot-${{ github.event.pull_request.number || format('{0}:{1}', github.event.workflow_run.head_repository.owner.login, github.event.workflow_run.head_branch) || inputs.pr || github.run_id }}-${{ github.event_name }}-${{ github.event.action == 'labeled' && 'manual-label' || github.event.workflow_run.name || 'auto' }}
+      cancel-in-progress: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Sync fork CI waiting notice comment
+        if: >-
+          (github.event_name == 'pull_request_target'
+            && contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action)
+            && github.event.pull_request.head.repo.full_name != github.repository)
+          || (github.event_name == 'workflow_run'
+            && github.event.workflow_run.head_repository.full_name != github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER_IN: ${{ github.event.pull_request.number }}
+          HEAD_SHA_IN: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
+          WF_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          set -euo pipefail
+
+          MARKER="<!-- flisk-fork-ci-notice -->"
+          HEAD_SHA="$HEAD_SHA_IN"
+          if [ -z "$HEAD_SHA" ]; then
+            echo "No head SHA in event payload; nothing to do."
+            exit 0
+          fi
+
+          PR_NUMBER="$PR_NUMBER_IN"
+          if [ -z "$PR_NUMBER" ] && [ -n "$WF_PRS" ] && [ "$WF_PRS" != "null" ]; then
+            PR_NUMBER=$(jq -r '.[0].number // empty' <<< "$WF_PRS")
+          fi
+          if [ -z "$PR_NUMBER" ]; then
+            PR_NUMBER=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[0].number // empty' || true)
+          fi
+          if [ -z "$PR_NUMBER" ]; then
+            echo "Could not resolve pull request number for $HEAD_SHA; nothing to do."
+            exit 0
+          fi
+
+          # On pull_request_target, GitHub registers action_required runs asynchronously.
+          # Poll briefly so we only comment when runs are actually waiting for approval.
+          PENDING=0
+          STARTED=0
+          ATTEMPTS=1
+          if [ "$EVENT_NAME" = "pull_request_target" ]; then
+            ATTEMPTS=4
+          fi
+
+          for i in $(seq 1 "$ATTEMPTS"); do
+            RUNS_JSON=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100")
+            PENDING=$(jq '[.workflow_runs[] | select(.status == "action_required")] | length' <<< "$RUNS_JSON")
+            STARTED=$(jq '[.workflow_runs[] | select((.name == "🔀 PR | CI | Checks" or .name == "GEL") and .status != "action_required")] | length' <<< "$RUNS_JSON")
+            if [ "$PENDING" -gt 0 ] || [ "$STARTED" -gt 0 ] || [ "$i" -eq "$ATTEMPTS" ]; then
+              break
+            fi
+            sleep 5
+          done
+
+          BOT_LOGIN="github-actions[bot]"
+          EXISTING_ID=$(gh api --paginate --slurp "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
+            | jq -r --arg marker "$MARKER" --arg bot "$BOT_LOGIN" '[.[][] | select((.user.login // "") == $bot and (.user.type // "") == "Bot" and ((.body // "") | contains($marker)))][0].id // empty')
+
+          if [ "$PENDING" -gt 0 ]; then
+            SHORT_SHA="${HEAD_SHA:0:7}"
+            BODY=$(cat <<EOF
+          $MARKER
+          ⏳ **CI is waiting for maintainer approval** for head \`$SHORT_SHA\` ($PENDING pending workflow run(s)).
+
+          GitHub requires a maintainer to approve workflow runs on fork pull requests after each new commit. Once approved, \`📋 Summary\` and the test checks will run automatically.
+
+          Maintainers: inspect the diff (hold changes under \`.github/\`, \`scripts/\`, manifests, or lockfiles) and run:
+          \`\`\`bash
+          node scripts/approve-fork-ci.mjs $PR_NUMBER
+          \`\`\`
+          EOF
+          )
+            if [ -n "$EXISTING_ID" ]; then
+              gh api --method PATCH "repos/$REPO/issues/comments/$EXISTING_ID" -f "body=$BODY" > /dev/null
+              echo "Updated fork CI waiting notice comment $EXISTING_ID on PR #$PR_NUMBER."
+            else
+              gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" -f "body=$BODY" > /dev/null
+              echo "Posted fork CI waiting notice comment on PR #$PR_NUMBER."
+            fi
+            exit 0
+          fi
+
+          if [ "$STARTED" -gt 0 ] && [ -n "$EXISTING_ID" ]; then
+            gh api --method DELETE "repos/$REPO/issues/comments/$EXISTING_ID" > /dev/null
+            echo "Removed fork CI waiting notice comment $EXISTING_ID on PR #$PR_NUMBER (CI runs started)."
+            exit 0
+          fi
+
+          echo "No notice update needed for PR #$PR_NUMBER (pending=$PENDING, started=$STARTED)."
+
+      # Not on `labeled`: with sync-labels the labeler would strip a tech label someone added by hand to a PR whose paths
+      # don't match it.
+      - name: Apply matching area labels
+        if: ${{ !cancelled() && github.event_name == 'pull_request_target' && contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action) }}
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7
+        with:
+          sync-labels: true
+
+      # Each step below runs even if an earlier one failed: they are independent bots that share a runner.
+      # Labels applied by the labeler above use GITHUB_TOKEN, which does not trigger a
+      # separate `labeled` workflow, so the reviewer request lives here. It fires only when
+      # a watched label was just added: by a person (`labeled`), or by the labeler in this
+      # run (in the PR's labels now but not in the event payload's labels from before).
+      - name: Request reviewer for JavaScript and TypeScript PRs
+        if: ${{ !cancelled() && github.event_name == 'pull_request_target' && contains(fromJSON('["opened","synchronize","reopened","labeled"]'), github.event.action) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          LABELS_BEFORE: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          REVIEWER: sb123sb123
+          WATCHED_LABELS: '["tech: javascript", "tech: typescript"]'
+        run: |
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+
+          if [ "$EVENT_ACTION" = "labeled" ]; then
+            added=$(jq -cn --arg l "$EVENT_LABEL" '[$l]')
+          else
+            added=$(jq -c --argjson before "$LABELS_BEFORE" '[.labels[].name] - $before' <<< "$pr")
+          fi
+
+          matched=$(jq -cn --argjson added "$added" --argjson watched "$WATCHED_LABELS" \
+            '[$added[] | select(. as $l | $watched | index($l))]')
+          if [ "$matched" = "[]" ]; then
+            echo "No JavaScript/TypeScript label was added (added: $added); nothing to do."
+            exit 0
+          fi
+
+          if [ "$(jq -r --arg u "$REVIEWER" '.user.login == $u' <<< "$pr")" = "true" ]; then
+            echo "$REVIEWER is the PR author; cannot request them as reviewer."
+            exit 0
+          fi
+
+          if [ "$(jq -r --arg u "$REVIEWER" '[.requested_reviewers[].login] | index($u) != null' <<< "$pr")" = "true" ]; then
+            echo "$REVIEWER is already requested as a reviewer."
+            exit 0
+          fi
+
+          # A failed request (e.g. the reviewer lost repo access) should not turn the labeling check red.
+          if gh api --method POST "repos/$REPO/pulls/$PR_NUMBER/requested_reviewers" -f "reviewers[]=$REVIEWER" > /dev/null; then
+            echo "Requested review from $REVIEWER for $matched."
+          else
+            echo "::warning::Could not request review from $REVIEWER; check they still have access to $REPO."
+          fi
+
+      # Readiness: every PR event but `labeled`, a finished CI Checks run, or a manual refresh.
+      - name: Check out the default branch for the readiness script
+        id: readiness
+        if: >-
+          ${{ !cancelled() && (github.event_name == 'workflow_dispatch'
+          || (github.event_name == 'pull_request_target' && github.event.action != 'labeled')
+          || (github.event_name == 'workflow_run' && github.event.workflow_run.name == '🔀 PR | CI | Checks' && github.event.action == 'completed')) }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() && steps.readiness.outcome == 'success' }}
+        with:
+          node-version: 24.22.3
+      - name: Post or update the readiness comment
+        if: ${{ !cancelled() && steps.readiness.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          numbers="$PR_NUMBER"
+          if [ -z "$numbers" ]; then
+            numbers=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq ".[] | select(.head.sha == \"$HEAD_SHA\") | .number")
+          fi
+          for number in $numbers; do
+            node scripts/pr-readiness.mjs "$number" --comment
+          done
