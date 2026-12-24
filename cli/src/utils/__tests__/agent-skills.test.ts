@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -353,5 +354,23 @@ describe("generated-file guard hook", () => {
     expect(blocked.stderr).toContain("services/api/service.json");
     expect(run(join(root, "services", "api", "src", "index.ts")).status).toBe(0);
     expect(run("Tiltfile").status).toBe(2);
+
+    // Symlink alias between CLAUDE_PROJECT_DIR and file_path (e.g. /tmp vs /private/tmp on macOS)
+    const linkParent = mkdtempSync(join(tmpdir(), "flisk-guard-link-"));
+    try {
+      const linkRoot = join(linkParent, "proj-link");
+      symlinkSync(root, linkRoot);
+      const viaSymlink = spawnSync(process.execPath, [join(root, GENERATED_GUARD_HOOK)], {
+        input: JSON.stringify({
+          tool_name: "Write",
+          tool_input: { file_path: join(linkRoot, ".flisk", ".flisk-out", "Tiltfile") },
+        }),
+        env: { ...process.env, CLAUDE_PROJECT_DIR: realpathSync(root) },
+        encoding: "utf-8",
+      });
+      expect(viaSymlink.status).toBe(2);
+    } finally {
+      rmSync(linkParent, { recursive: true, force: true });
+    }
   });
 });
