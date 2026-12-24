@@ -1,12 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import type { DiscoveredResource } from "../../types/index.js";
+import { makeResource } from "../../test-support/index.js";
 import { runtimeDependencies } from "../platform-services.js";
 import { deriveServiceStates } from "../service-runtime-state.js";
-
-const resource = (name: string, config: Record<string, unknown>) =>
-  ({ name, config: { appType: "backend", ...config } }) as unknown as DiscoveredResource;
 
 const item = (name: string, runtimeStatus: string) => ({
   metadata: { name },
@@ -16,9 +13,9 @@ const item = (name: string, runtimeStatus: string) => ({
 // What `flisk create dock2 --runtime docker --frontend react --backend hono --extras queue:nats` writes: the API uses the
 // shared Postgres and names it nowhere.
 const project = [
-  resource("api", { dependsOn: [] }),
-  resource("web", { appType: "frontend", dependsOn: ["api"], backendName: "api" }),
-  resource("queue-nats", { appType: "bring-your-own", image: "nats:2" }),
+  makeResource("api", "backend", { dependsOn: [] }),
+  makeResource("web", "frontend", { dependsOn: ["api"], backendName: "api" }),
+  makeResource("queue-nats", "bring-your-own", { image: "nats:2" }),
 ];
 
 describe("runtimeDependencies (#980)", () => {
@@ -31,7 +28,9 @@ describe("runtimeDependencies (#980)", () => {
   });
 
   it("names it once when service.json already does", () => {
-    expect(runtimeDependencies([resource("api", { dependsOn: ["postgres"] })])).toEqual({
+    expect(
+      runtimeDependencies([makeResource("api", "backend", { dependsOn: ["postgres"] })]),
+    ).toEqual({
       api: ["postgres"],
     });
   });
