@@ -1,19 +1,8 @@
-# Deploys the Build Me an App MCP worker (workers/app-builder-mcp, the code behind build.flisk.si and mcp.flisk.sh) to
-# Cloudflare with wrangler. Until now the worker had no deploy workflow: a merge updated main and the live site kept the
-# old code until someone ran `npx wrangler@4 deploy` by hand.
+# Deploys the Build Me an App worker (workers/app-builder-mcp, the code behind build.flisk.si and mcp.flisk.sh) to Cloudflare
+# after a merge, through the shared deploy workflow of flisk-sh/.github: tests, deploy, live check, and a rollback when the
+# deploy broke the site. It deploys the newest commit of main.
 #
-# It runs on a push to main that touches the worker folder, and only for a commit the merge queue already let through.
-# ci.yml runs on pull_request and merge_group, never on push ("the merge queue already ran them on the exact commit"), so
-# a commit reaches main only after "📋 Summary" and "🧐 PR summary review" passed on its pull request. The second step
-# re-checks that from the API and fails closed if it cannot see it, so a bypass push never deploys unseen.
-#
-# Two repository secrets are needed (Settings > Secrets and variables > Actions):
-#   CLOUDFLARE_API_TOKEN   an API token with "Workers Scripts: Edit" for the account
-#   CLOUDFLARE_ACCOUNT_ID  the account id wrangler deploys into
-# With either one missing the job fails at its first step instead of skipping to green (GEL deploy-delivered).
-#
-# Run it by hand to ship a commit that never touched the folder, or to repair a missed deploy: Actions > this workflow >
-# Run workflow. A manual run still deploys main, and skips the pull request lookup only when the commit has none.
+# To ship a commit that never touched the folder, or to repair a missed deploy: Actions > this workflow > Run workflow.
 name: 🚀 RELEASE | Deploy | Build Me an App worker
 
 on:
@@ -31,101 +20,21 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # One deploy at a time, shared by pushes and manual runs on main. A running deploy is never cancelled halfway through.
-  group: deploy-app-builder-mcp-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: 🚀 Deploy Build Me an App worker
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15 # a wrangler install plus a deploy takes well under two minutes; a hang stops here, not at 360
-    environment:
-      name: build-flisk-si
+    uses: flisk-sh/.github/.github/workflows/deploy-worker.yml@5780d67422f4671b3154b0cd5826fa1c6f887aa9 # v1.5.0 (+1320d44)
+    with:
       url: https://build.flisk.si
-    permissions:
-      contents: read
-      pull-requests: read # reads the merged pull request behind the pushed commit
-      checks: read # reads that pull request's check runs
-    env:
-      # Job-level so no step has to repeat them; only the deploy step can use them.
+      checks: |
+        / 200
+        /health 200 "ok": true
+      # The token is in this environment, which only main can use: people outside the maintainers can write here.
+      environment: build-flisk-si
+      directory: workers/app-builder-mcp
+      # The worker's tests run in no other workflow: ci.yml never reaches workers/.
+      test: cd workers/app-builder-mcp && node --test
+      database: false
+    secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      REPO: ${{ github.repository }}
-      SHA: ${{ github.sha }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      # Fail, never skip: a green run that deployed nothing reads as "the site is live" to whoever looks at it.
-      - name: Check the Cloudflare secrets are set
-        run: |
-          set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must be repository secrets; see the comment at the top of this workflow."
-            exit 1
-          fi
-
-      # ci.yml does not run on push, so the proof that this commit passed CI is its pull request's check runs. Fail closed:
-      # a commit with no merged pull request (a bypass push) deploys only when a person dispatches the workflow by hand.
-      - name: Prove the merged pull request passed CI
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          pr="$(gh api "repos/${REPO}/commits/${SHA}/pulls" --jq 'map(select(.merged_at != null)) | last | .number // empty')"
-          if [ -z "$pr" ]; then
-            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-              echo "::warning::No merged pull request names ${SHA}; this manual run deploys it anyway."
-              exit 0
-            fi
-            echo "::error::No merged pull request names ${SHA}, so its CI result cannot be checked. Dispatch this workflow by hand to deploy it."
-            exit 1
-          fi
-          head="$(gh api "repos/${REPO}/pulls/${pr}" --jq .head.sha)"
-          runs="$(gh api --paginate "repos/${REPO}/commits/${head}/check-runs?per_page=100" \
-            --jq '[.check_runs[] | select(.name == "📋 Summary" or .name == "🧐 PR summary review") | {name, conclusion}]')"
-          echo "Pull request #${pr}, head ${head}: ${runs}"
-          passed="$(printf '%s' "$runs" | jq -r 'if (map(select(.conclusion == "success")) | map(.name) | unique | length) == 2 then "yes" else "no" end')"
-          if [ "$passed" != "yes" ]; then
-            echo "::error::Pull request #${pr} has no successful 📋 Summary and 🧐 PR summary review on ${head}; not deploying."
-            exit 1
-          fi
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.22.3
-          package-manager-cache: false
-
-      # The worker's tests run in no other workflow (ci.yml never reaches workers/), so the deploy repeats them here.
-      - name: Test the worker
-        working-directory: workers/app-builder-mcp
-        run: |
-          set -euo pipefail
-          node --test
-
-      - name: Deploy
-        # The same command as the folder's deploy script, pinned so a new wrangler major cannot change what ships.
-        # Checks the live site and rolls back a deploy that broke it (flisk-sh/.github ADR-0001). Added by flisk-sh/gel.
-        uses: flisk-sh/.github/actions/safe-deploy@5780d67422f4671b3154b0cd5826fa1c6f887aa9 # v1.5.0 (+1320d44)
-        with:
-          url: https://build.flisk.si
-          working-directory: workers/app-builder-mcp
-          wrangler: npx --yes wrangler@4.171.1
-          deploy: |
-            npx --yes wrangler@4.171.1 deploy
-
-      - name: Check the live site answers
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 30); do
-            if curl --proto '=https' --fail --silent --show-error --max-time 10 https://build.flisk.si/health | grep -q '"ok": true'; then
-              echo "build.flisk.si/health answers ok (attempt ${attempt})."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::build.flisk.si/health did not answer ok within 5 minutes of the deploy."
-          exit 1
