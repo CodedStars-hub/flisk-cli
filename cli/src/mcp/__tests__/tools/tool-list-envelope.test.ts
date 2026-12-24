@@ -39,15 +39,15 @@ describe("project and scaffold MCP tools return the structured envelope", () => 
     expect(result?.data).toEqual(envelope);
     expect(JSON.stringify(result?.data)).not.toContain("stderr");
   });
-  it("suggests moving a resource that already has a stack", async () => {
+  it("rewrites CLI --move/--remove hints to move: true when a resource already has a stack (#1210)", async () => {
     const envelope = {
       schemaVersion: 1,
       data: null,
       errors: [
         {
           code: "COMMAND_FAILED",
-          message: '"api" is already in stack "web"',
-          suggestions: ["Pass --move to move it"],
+          message: 'Resource "api" is already assigned to stack "web".',
+          suggestions: ["Pass --move to move it, or --remove to clear its stack assignment."],
         },
       ],
     };
@@ -57,7 +57,9 @@ describe("project and scaffold MCP tools return the structured envelope", () => 
       resources: ["api"],
     });
     expect(result?.isError).toBe(true);
-    expect(result?.data).toMatchObject({ errors: [{ suggestions: ["Pass --move to move it"] }] });
+    expect(result?.data).toMatchObject({
+      errors: [{ suggestions: ["Pass move: true to move it out of its current stack."] }],
+    });
   });
   it("returns the assignment in data on success", async () => {
     const envelope = {
