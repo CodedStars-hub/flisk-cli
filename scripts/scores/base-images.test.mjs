@@ -84,6 +84,14 @@ test("measure fails on an EOL tag, :latest, an unlisted image and a stale ALLOWE
 	assert.match(text, /gone:1: ALLOWED entry no longer matches/);
 });
 
+test("the Dockerfile Dependabot bumps needs its image listed, not its tag", () => {
+	const from = `FROM oven/bun:1.5.0-alpine@sha256:${"a".repeat(64)}\n`;
+	const listed = run({ "runtime/engine/assets/docker/wake-gateway/Dockerfile": from, "docs/security.md": doc(["oven/bun", "1.4.0"]) });
+	assert.deepEqual(listed.findings, []);
+	const unlisted = run({ "runtime/engine/assets/docker/wake-gateway/Dockerfile": from, "docs/security.md": "" });
+	assert.match(unlisted.findings.join("\n"), /not in the image inventory/);
+});
+
 test("an ALLOWED entry silences its image", () => {
 	const r = run({ "examples/e/Dockerfile": "FROM node:18\n", "docs/security.md": "" }, [{ ref: "node:18", reason: "pinned on purpose" }]);
 	assert.deepEqual(r.findings, []);
