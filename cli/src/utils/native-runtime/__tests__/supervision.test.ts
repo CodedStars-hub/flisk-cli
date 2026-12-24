@@ -95,7 +95,7 @@ describe("isLiveProcess", () => {
     "counts a process that ended but was not collected by its parent as gone (#812)",
     async () => {
       // The shell starts a child, prints its pid and becomes `sleep`, which never collects the child.
-      const parent = spawn("/bin/sh", ["-c", "sleep 0.2 & echo $!; exec sleep 30"], {
+      const parent = spawn("/bin/sh", ["-c", "sleep 30 & echo $!; exec sleep 30"], {
         stdio: ["ignore", "pipe", "ignore"],
       });
       try {
@@ -105,6 +105,8 @@ describe("isLiveProcess", () => {
           ),
         );
         expect(isLiveProcess(pid)).toBe(true);
+        // Ended here, not by a timer: a short sleep was over before the line above on a busy machine.
+        process.kill(pid, "SIGKILL");
         await vi.waitFor(() => expect(isLiveProcess(pid)).toBe(false), { timeout: 5000 });
         expect(isProcessAlive(pid)).toBe(true);
         expect(isLiveProcess(parent.pid as number)).toBe(true);
