@@ -15,8 +15,8 @@ import {
   existsSync,
   mkdirSync,
   openSync,
-  readSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -792,8 +792,7 @@ const nodePrefix = (): string =>
 /** npm's user and global settings; the user's win. A project's .npmrc does not apply to a global install. */
 function npmSettings(): Map<string, string> {
   const user = process.env.npm_config_userconfig?.trim() || join(homedir(), ".npmrc");
-  const global =
-    process.env.npm_config_globalconfig?.trim() || join(nodePrefix(), "etc", "npmrc");
+  const global = process.env.npm_config_globalconfig?.trim() || join(nodePrefix(), "etc", "npmrc");
   return new Map([...readNpmrc(global), ...readNpmrc(user)]);
 }
 

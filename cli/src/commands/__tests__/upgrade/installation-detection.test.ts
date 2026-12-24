@@ -218,9 +218,21 @@ describe("getLatestVersion", () => {
   });
 
   it.each([
-    ["the scope first", "@flisk-sh:registry = https://npm.example.invalid/\nregistry=https://registry.npmjs.org/\n", true],
-    ["the scope last", "registry=https://registry.npmjs.org/\n@flisk-sh:registry=https://npm.example.invalid/\n", true],
-    ["a public scope over a private default", "registry=https://npm.example.invalid/\n@flisk-sh:registry=https://registry.npmjs.org/\n", false],
+    [
+      "the scope first",
+      "@flisk-sh:registry = https://npm.example.invalid/\nregistry=https://registry.npmjs.org/\n",
+      true,
+    ],
+    [
+      "the scope last",
+      "registry=https://registry.npmjs.org/\n@flisk-sh:registry=https://npm.example.invalid/\n",
+      true,
+    ],
+    [
+      "a public scope over a private default",
+      "registry=https://npm.example.invalid/\n@flisk-sh:registry=https://registry.npmjs.org/\n",
+      false,
+    ],
     ["a comment only", `# registry=https://npm.example.invalid/\n${" ".repeat(50_000)}\n`, false],
   ])("reads the registry for @flisk-sh from .npmrc: %s (#883)", async (_name, npmrc, asksNpm) => {
     m.platformMock.isWindows.mockReturnValue(false);
