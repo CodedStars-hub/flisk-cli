@@ -1,0 +1,1 @@
+- `flisk down --purge`, the network cleanup after `flisk down` and `flisk doctor --fix` now use the name this checkout runs as (`FLISK_PROJECT_NAME` or `.flisk/project.local.json`). They used the name in `project.json`, so in a second checkout with its own name they could delete the Docker volumes, networks and images of the first.

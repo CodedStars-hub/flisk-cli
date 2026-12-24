@@ -470,6 +470,19 @@ describe("pruneNetworksOrWarn", () => {
     expect(printed.join("\n")).not.toContain("Kept network");
   });
 
+  it("prunes the networks of the name this checkout really runs as, not the tracked one", () => {
+    paths.findProjectRoot.mockReturnValue(projectRoot);
+    registry.projectNameAt.mockReturnValue("mine");
+    pruneNetworksOrWarn(true, false);
+    pruneNetworksOrWarn(true, false, ["mine_backend"]);
+    planNetworkPruneOrWarn(projectRoot, true);
+    expect(cleanup.pruneProjectNetworks.mock.calls).toEqual([
+      ["mine"],
+      ["mine", undefined, ["mine_backend"]],
+    ]);
+    expect(cleanup.planProjectNetworkPrune).toHaveBeenCalledWith("mine", undefined, ["test-web"]);
+  });
+
   it("explains kept networks for an explicit --prune-networks", () => {
     paths.findProjectRoot.mockReturnValue(projectRoot);
     const printed: string[] = [];

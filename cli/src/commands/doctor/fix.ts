@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 
-import { readProjectConfig } from "../../generator/project-config.js";
 import type { DiscoveredResource, DoctorAction } from "../../types/index.js";
+import { dockerProjectName } from "../../utils/docker-project-name.js";
 import { applyDoctorFixes, planDoctorFixes, projectTiltPids } from "../../utils/doctor-fix.js";
 import { clearDoctorProbes } from "../../utils/doctor-probe-cache.js";
 import { printFixActions } from "../../utils/doctor-render.js";
@@ -29,7 +29,7 @@ export async function planAndRunDoctorFixes(
       let projectName: string | undefined;
       if (projectRoot) {
         try {
-          projectName = readProjectConfig(projectRoot).project.name;
+          projectName = dockerProjectName(projectRoot);
         } catch {
           // An unreadable config is reported by the project checks below.
         }

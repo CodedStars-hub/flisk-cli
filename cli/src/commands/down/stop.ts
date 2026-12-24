@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import chalk from "chalk";
-import { readProjectConfig } from "../../generator/template-engine.js";
 import {
   type CheckoutDatabaseDrop,
   dropCheckoutDatabases,
@@ -10,6 +9,7 @@ import { exportCheckoutEnv } from "../../utils/checkout-id.js";
 import { formatBytes, trimColimaAndMeasure } from "../../utils/colima-disk.js";
 import { checkoutDatabaseSuffix } from "../../utils/database-name.js";
 import { pruneDockerBuildCache } from "../../utils/docker-build-cache.js";
+import { dockerProjectName } from "../../utils/docker-project-name.js";
 import {
   type ComposeFallbackResult,
   planProjectNetworkPrune,
@@ -267,8 +267,8 @@ export function pruneNetworksOrWarn(
   if (!root) return undefined;
   try {
     const result = networkNames
-      ? pruneProjectNetworks(readProjectConfig(root).project.name, undefined, networkNames)
-      : pruneProjectNetworks(readProjectConfig(root).project.name);
+      ? pruneProjectNetworks(dockerProjectName(root), undefined, networkNames)
+      : pruneProjectNetworks(dockerProjectName(root));
     if (!json) {
       if (result.removed.length > 0) {
         console.log(chalk.gray(`Removed networks: ${result.removed.join(", ")}`));
@@ -296,7 +296,7 @@ export function planNetworkPruneOrWarn(
   try {
     // `down` stops this project's stacks before it prunes, so their containers do not keep a network.
     return planProjectNetworkPrune(
-      readProjectConfig(projectRoot).project.name,
+      dockerProjectName(projectRoot),
       undefined,
       projectComposeProjects(projectRoot),
     );

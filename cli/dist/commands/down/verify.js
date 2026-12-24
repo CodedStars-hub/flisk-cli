@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import chalk from "chalk";
-import { readProjectConfig } from "../../generator/template-engine.js";
 import { isSharedPostgresVolume } from "../../utils/checkout-database-purge.js";
 import { dockerProbeFailedWithAccessError, getContainerRuntimeStatus, } from "../../utils/docker.js";
+import { dockerProjectName } from "../../utils/docker-project-name.js";
 import { lookupProjectTiltUpPids, probeProjectIdle, projectComposeProjects, } from "../../utils/down-cleanup.js";
 import { collectLeftovers, formatLeftovers } from "../../utils/down-leftovers.js";
 import { listProjectArtifacts } from "../../utils/project-purge.js";
@@ -60,7 +60,7 @@ export function nothingToStopWithoutDocker(options) {
 export function projectArtifacts(projectRoot) {
     let name;
     try {
-        name = readProjectConfig(projectRoot).project.name.toLowerCase();
+        name = dockerProjectName(projectRoot);
     }
     catch {
         return undefined;
