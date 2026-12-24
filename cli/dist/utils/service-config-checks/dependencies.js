@@ -102,7 +102,7 @@ export function checkUnknownDependsOn(projectRoot = findProjectRoot() ?? process
     const native = isNativeProject(resources);
     const owners = new Set(unknown.map((entry) => entry.resource));
     const candidates = native
-        ? resources.map((r) => r.name).filter((name) => !(owners.size === 1 && owners.has(name)))
+        ? resources.filter((r) => r.config?.enabled !== false && !owners.has(r.name)).map((r) => r.name)
         : [...knownDependsonNames(projectRoot, resources)];
     const valid = [...new Set(candidates)].sort((a, b) => a.localeCompare(b));
     return {
