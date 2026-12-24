@@ -1,5 +1,6 @@
 import { declaredDependsOn, dependencyEdges, unnamedEntries } from "../dependency-graph.js";
 import { formatCount } from "../formatting.js";
+import { isNativeProject } from "../native-service.js";
 import { findProjectRoot } from "../paths.js";
 import { discoverResourcesFromRoot } from "../services.js";
 import { knownDependsonNames } from "../shared-platform-postgres.js";
@@ -98,11 +99,18 @@ export function checkUnknownDependsOn(projectRoot = findProjectRoot() ?? process
         const owner = byName.get(resource);
         return `${owner ? filePath(projectRoot, owner) : resource} dependsOn "${name}": no service named ${name}`;
     });
-    const valid = [...knownDependsonNames(projectRoot, resources)].sort((a, b) => a.localeCompare(b));
+    const native = isNativeProject(resources);
+    const owners = new Set(unknown.map((entry) => entry.resource));
+    const candidates = native
+        ? resources.map((r) => r.name).filter((name) => !(owners.size === 1 && owners.has(name)))
+        : [...knownDependsonNames(projectRoot, resources)];
+    const valid = [...new Set(candidates)].sort((a, b) => a.localeCompare(b));
     return {
         name: "Unknown dependsOn",
         didPass: false,
         message: `${formatCount(unknown.length, "unknown dependsOn", "unknown dependsOn")}:\n    ${lines.join("\n    ")}`,
-        fix: `Change each name to one of: ${valid.join(", ")}`,
+        fix: valid.length > 0
+            ? `Change each name to one of: ${valid.join(", ")}`
+            : "Remove the unknown dependsOn entry or add the missing service",
     };
 }
