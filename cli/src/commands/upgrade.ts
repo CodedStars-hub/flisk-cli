@@ -134,9 +134,8 @@ export function windowsNpmUpgradeMessage(
   platformName: string,
   installInfo: InstallInfo,
 ): string | null {
-  return platformName === "win32" && installInfo.method === "npm"
-    ? "use npm install -g @flisk-sh/flisk@latest"
-    : null;
+  if (platformName !== "win32" || installInfo.method !== "npm") return null;
+  return `use ${formatNpmInstallCommand(npmPrefixForInstallPath(installInfo.path) ?? undefined)}`;
 }
 
 /**
@@ -874,8 +873,9 @@ function formatNpmInstallCommand(prefix?: string): string {
   return `npm install -g --prefix ${formatShellArg(prefix)} @flisk-sh/flisk@latest`;
 }
 
-/** Resolve the npm prefix for a detected npm installation path, or null if unknown. */
-export function npmPrefixForInstallPath(installPath: string): string | null {
+/** Resolve the npm prefix for a detected npm installation path, or null if unknown. A project's own node_modules/.bin has none. */
+export function npmPrefixForInstallPath(installPath?: string): string | null {
+  if (!installPath) return null;
   let resolved = installPath;
   try {
     resolved = realpathSync(installPath);
@@ -887,7 +887,7 @@ export function npmPrefixForInstallPath(installPath: string): string | null {
     "\\node_modules\\",
   ]) {
     const idx = resolved.indexOf(marker);
-    if (idx > 0) return resolved.slice(0, idx);
+    if (idx > 0 && !resolved.startsWith(".bin", idx + marker.length)) return resolved.slice(0, idx);
   }
   const parent = dirname(installPath);
   if (parent.endsWith("/bin") || parent.endsWith("\\bin")) {
@@ -1678,6 +1678,9 @@ export function createUpgradeCommand(): Command {
           if (installInfo.path) {
             console.log(chalk.gray(`   Path: ${installInfo.path}`));
           }
+          const npmPrefix =
+            installInfo.method === "npm" ? npmPrefixForInstallPath(installInfo.path) : null;
+          if (npmPrefix) console.log(chalk.gray(`   Prefix: ${npmPrefix}`));
           if (installInfo.method === "git") {
             console.log(
               chalk.gray(
@@ -1723,7 +1726,7 @@ export function createUpgradeCommand(): Command {
 
       switch (installInfo.method) {
         case "npm":
-          success = await upgradeViaNpm();
+          success = await upgradeViaNpm(npmPrefixForInstallPath(installInfo.path) ?? undefined);
           break;
         case "bun":
           success = await upgradeViaBun();
@@ -1779,6 +1782,23 @@ export function createUpgradeCommand(): Command {
             windowsHide: isWindows(),
           },
         ).trim();
+        // The upgrade was to another version, so the same one means that `flisk` still starts the old installation. A git
+        // install moves by commit and often keeps its version.
+        if (newVersion === currentVersion && !options.force && installInfo.method !== "git") {
+          verifySpinner.warn(
+            `Version is still ${chalk.yellow(newVersion)} (unchanged after upgrade)`,
+          );
+          console.log();
+          console.log(chalk.yellow.bold("⚠️  Upgrade did not change the active Flisk version."));
+          console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
+          console.log();
+          console.log(
+            chalk.yellow(
+              "💡 Tip: Version appears unchanged. You may need to restart your terminal, or another flisk installation earlier on PATH may be shadowing the upgraded one.",
+            ),
+          );
+          process.exit(1);
+        }
         verifySpinner.succeed(`Verified: now running ${chalk.green(newVersion)}`);
 
         console.log();

@@ -101,6 +101,65 @@ describe("package-manager upgrade failures", () => {
       log.mockRestore();
     }
   });
+
+  it("derives custom npm global prefixes on Unix and Windows layouts (#1111)", () => {
+    expect(
+      upgrade.npmPrefixForInstallPath(
+        "/tmp/flisk-old-npm/lib/node_modules/@flisk-sh/flisk/bin/flisk.js",
+      ),
+    ).toBe("/tmp/flisk-old-npm");
+    expect(
+      upgrade.npmPrefixForInstallPath(
+        "C:\\Users\\dev\\.npm-global\\node_modules\\@flisk-sh\\flisk\\bin\\flisk.js",
+      ),
+    ).toBe("C:\\Users\\dev\\.npm-global");
+    expect(upgrade.npmPrefixForInstallPath("/repo/node_modules/.bin/flisk")).toBeNull();
+    expect(upgrade.npmPrefixForInstallPath(undefined)).toBeNull();
+  });
+
+  it("passes --prefix to npm install and legacy uninstall for custom-prefix installs (#1111)", async () => {
+    m.execSyncMock.mockReset();
+    m.execFileSyncMock.mockReset();
+    m.findOnPathMock.mockReturnValue(null);
+
+    const ok = await upgrade.upgradeViaNpm("/tmp/flisk-old-npm");
+    expect(ok).toBe(true);
+    expect(m.execSyncMock).not.toHaveBeenCalled();
+    expect(m.execFileSyncMock).toHaveBeenNthCalledWith(
+      1,
+      "npm",
+      ["uninstall", "-g", "--prefix", "/tmp/flisk-old-npm", LEGACY_PACKAGE],
+      expect.objectContaining({ timeout: 60000 }),
+    );
+    expect(m.execFileSyncMock).toHaveBeenNthCalledWith(
+      2,
+      "npm",
+      ["install", "-g", "--prefix", "/tmp/flisk-old-npm", "@flisk-sh/flisk@latest"],
+      expect.objectContaining({ stdio: ["inherit", "inherit", "pipe"], timeout: 120000 }),
+    );
+  });
+
+  it("prints a --prefix retry hint when a custom-prefix npm upgrade fails (#1111)", async () => {
+    m.execFileSyncMock.mockReset();
+    m.findOnPathMock.mockReturnValue(null);
+    m.execFileSyncMock
+      .mockImplementationOnce(() => "")
+      .mockImplementationOnce(() => {
+        throw new Error("EACCES: permission denied");
+      });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    try {
+      const ok = await upgrade.upgradeViaNpm("/tmp/my npm prefix");
+      expect(ok).toBe(false);
+      const output = log.mock.calls.flat().map(String).join("\n");
+      expect(output).toContain(
+        'npm install -g --prefix "/tmp/my npm prefix" @flisk-sh/flisk@latest',
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
 });
 
 describe("parseChecksums", () => {
@@ -152,6 +211,12 @@ describe("Windows upgrade installation routing", () => {
     expect(upgrade.windowsNpmUpgradeMessage("win32", { method: "npm" })).toBe(
       "use npm install -g @flisk-sh/flisk@latest",
     );
+    expect(
+      upgrade.windowsNpmUpgradeMessage("win32", {
+        method: "npm",
+        path: "C:\\Users\\dev\\.npm-global\\node_modules\\@flisk-sh\\flisk\\bin\\flisk.js",
+      }),
+    ).toBe("use npm install -g --prefix C:\\Users\\dev\\.npm-global @flisk-sh/flisk@latest");
   });
 });
 
