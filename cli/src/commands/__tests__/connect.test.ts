@@ -293,6 +293,21 @@ describe("flisk connect: Codex", () => {
     expect(clean.next.some((line) => line.includes("sets `cwd`"))).toBe(false);
   });
 
+  it("ignores an unreadable ~/.codex/config.toml in project scope (#1213)", () => {
+    const home = tempDir("flisk-connect-home-");
+    // A directory at config.toml fails readFileSync (EISDIR) even under root, matching EPERM/EACCES.
+    fs.mkdirSync(path.join(home, ".codex/config.toml"), { recursive: true });
+    const project = tempDir("flisk-connect-codex-");
+
+    const result = connect("codex", project, home, { dryRun: true });
+    expect(result.changes[0]).toEqual({
+      path: path.join(project, ".codex/config.toml"),
+      kind: "mcp",
+      action: "create",
+    });
+    expect(result.next.some((line) => line.includes("sets `cwd`"))).toBe(false);
+  });
+
   it("--global writes ~/.codex/config.toml without a cwd", () => {
     const home = tempDir("flisk-connect-home-");
     const result = connect("codex", tempDir("flisk-connect-codex-"), home, { scope: "global" });
