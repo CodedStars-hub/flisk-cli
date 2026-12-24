@@ -23,7 +23,10 @@ export type EffectivePreflightScope = PreflightScope | "native";
 export declare const NATIVE_CHECK_IDS: readonly PreflightItem["id"][];
 /** Checks that only the local runtime (starting a stack) needs. */
 export declare const RUNTIME_CHECK_IDS: readonly PreflightItem["id"][];
-/** Checks that writing project configuration needs. */
+/**
+ * Checks that writing project configuration needs. Bun is not one: the services may be Node, Python or a
+ * `command` of your own (#1230). A caller that runs Bun itself asks for it with `requireBun`.
+ */
 export declare const SCAFFOLD_CHECK_IDS: readonly PreflightItem["id"][];
 /** Every check that blocks a cold start, in report order. */
 export declare const MACHINE_CHECK_IDS: readonly PreflightItem["id"][];
@@ -64,10 +67,12 @@ export declare function formatColdPreflight(result: PreflightResult, options?: {
 export declare function assertMachineReadyOrExit(opts?: {
     scope?: PreflightScope;
     hints?: string[];
+    requireBun?: boolean;
 }): Promise<ContainerRuntimeStatus | undefined>;
 export type RuntimePrerequisiteStatus = {
     hasDockerCli: boolean;
     hasTiltCli: boolean;
+    hasBunCli: boolean;
 };
 /**
  * Reports which runtime executables are installed.

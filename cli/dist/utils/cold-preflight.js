@@ -29,8 +29,11 @@ function blockingCheckIds(scope) {
 }
 /** Checks that only the local runtime (starting a stack) needs. */
 export const RUNTIME_CHECK_IDS = ["docker", "compose", "tilt"];
-/** Checks that writing project configuration needs. */
-export const SCAFFOLD_CHECK_IDS = ["node", "bun", "ports"];
+/**
+ * Checks that writing project configuration needs. Bun is not one: the services may be Node, Python or a
+ * `command` of your own (#1230). A caller that runs Bun itself asks for it with `requireBun`.
+ */
+export const SCAFFOLD_CHECK_IDS = ["node", "ports"];
 /** Every check that blocks a cold start, in report order. */
 export const MACHINE_CHECK_IDS = [
     "node",
@@ -288,9 +291,7 @@ export async function runColdPreflight(opts = {}) {
             header = "Cannot start the local processes. Fix the machine checks below.";
         }
         else if (scope === "scaffold") {
-            header = bunFailed
-                ? `Project setup blocked. Bun ${BUN_FLOOR_LABEL} must be installed on PATH.\nFix the machine checks below.`
-                : "Project setup blocked. Fix the machine checks below.";
+            header = "Project setup blocked. Fix the machine checks below.";
         }
         else if (docker?.ok === false) {
             header = `${docker.message}. Flisk cannot start containers.`;
@@ -337,9 +338,13 @@ export function formatColdPreflight(result, options = {}) {
 export async function assertMachineReadyOrExit(opts = {}) {
     const result = await runColdPreflight({ scope: opts.scope });
     const blockingIds = blockingCheckIds(result.scope);
+    const bunBlocks = Boolean(opts.requireBun) && result.items.some((check) => check.id === "bun");
     const machineFailure = result.items.some((check) => blockingIds.includes(check.id));
-    if (machineFailure) {
-        console.error(formatColdPreflight(result));
+    if (machineFailure || bunBlocks) {
+        const header = bunBlocks
+            ? `Project setup blocked. Bun ${BUN_FLOOR_LABEL} must be installed on PATH.\nFix the machine checks below.`
+            : result.header;
+        console.error(formatColdPreflight({ ...result, header }));
         // What to run once the machine checks pass; the caller knows its own next step.
         for (const hint of opts.hints ?? [])
             console.error(`→ ${hint}`);
@@ -357,6 +362,7 @@ export function detectRuntimePrerequisites(find = findOnPath) {
     return {
         hasDockerCli: Boolean(find("docker")),
         hasTiltCli: Boolean(find("tilt")),
+        hasBunCli: Boolean(find("bun")),
     };
 }
 /**
@@ -367,6 +373,9 @@ export function detectRuntimePrerequisites(find = findOnPath) {
  */
 export function formatRuntimeNextSteps(status) {
     const lines = [];
+    if (!status.hasBunCli) {
+        lines.push(`Bun is not installed. Services on Bun (the default for new JavaScript services) need it: ${bunInstallCommand}`);
+    }
     if (!status.hasDockerCli) {
         lines.push(`Docker is not installed. ${DOCTOR_FIXES.dockerMissing}`);
     }

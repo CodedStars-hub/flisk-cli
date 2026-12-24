@@ -203,7 +203,8 @@ async function runTemplateDemo(input: DemoBootstrapInput, templateArg: string): 
   }
 
   const { assertMachineReadyOrExit } = await import("../utils/cold-preflight.js");
-  await assertMachineReadyOrExit({ scope: "scaffold" });
+  // The demo installs and runs its services with Bun, so here it is not optional.
+  await assertMachineReadyOrExit({ scope: "scaffold", requireBun: true });
 
   // A second demo in the same folder gets its own directory instead of failing.
   const { initializeProject, installServiceDependencies, nextAvailableProjectDir, runStackQuiet } =

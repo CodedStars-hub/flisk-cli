@@ -40,7 +40,7 @@ describe("cold preflight", () => {
   // Deliberate additions, removals, renames, or ordering changes must be reflected in these tests.
   it("pins the runtime, scaffold, and machine check ID lists", () => {
     expect(RUNTIME_CHECK_IDS).toEqual(["docker", "compose", "tilt"]);
-    expect(SCAFFOLD_CHECK_IDS).toEqual(["node", "bun", "ports"]);
+    expect(SCAFFOLD_CHECK_IDS).toEqual(["node", "ports"]);
     expect(MACHINE_CHECK_IDS).toEqual(["node", "docker", "compose", "tilt", "bun", "ports"]);
   });
 

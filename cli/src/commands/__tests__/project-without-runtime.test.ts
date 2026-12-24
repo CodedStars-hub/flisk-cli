@@ -185,18 +185,13 @@ describe("flisk project without a local runtime", () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
-  it("still blocks the setup when Bun is missing, because the scaffold scope keeps the Bun check", async () => {
+  it("sets the project up without Bun and says how to install it (#1230)", async () => {
     mocks.findOnPath.mockImplementation(() => null);
 
-    await expect(runProject({ check: false, force: false, yes: true })).rejects.toThrow(
-      "process.exit(1)",
-    );
+    await runProject({ check: false, force: false, yes: true });
 
-    expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(mocks.execFileAsync).not.toHaveBeenCalled();
-    expect(errorOutput()).toContain("Project setup blocked. Bun 1.2+ must be installed on PATH.");
-    expect(errorOutput()).toContain("FAIL bun");
-    // Nothing is written before the gate blocks.
-    expect(existsSync(join(root, ".flisk", "project.json"))).toBe(false);
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(existsSync(join(root, ".flisk", "project.json"))).toBe(true);
+    expect(output()).toContain("Bun is not installed");
   });
 });
