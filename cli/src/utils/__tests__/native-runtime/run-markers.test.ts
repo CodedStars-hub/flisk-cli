@@ -94,6 +94,12 @@ describe("native run markers and the --run selector (#4693)", () => {
     expect(starts.length).toBeGreaterThanOrEqual(2);
     expect(starts).toEqual([...starts].sort((a, b) => a - b));
     for (const run of starts) expect(raw).toContain(`[flisk] run ${run} exited (code 1)`);
+    // Each run closes its writer on crash and the next reopens it: markers and output stay in run order.
+    const positions = starts.flatMap((run) => [
+      raw.indexOf(`[flisk] run ${run} started`),
+      raw.indexOf(`[flisk] run ${run} exited (code 1)`),
+    ]);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(
       native.readNativeLogLines(root, ["crasher"], { tail: 100 }).map((line) => line.run),
     ).toEqual(starts.map(String));
@@ -147,5 +153,41 @@ describe("native run markers and the --run selector (#4693)", () => {
     const runs = native.readNativeLogLines(root, ["leaker"], { tail: 100 });
     expect(runs.filter((line) => line.text === "parent output").length).toBeGreaterThanOrEqual(2);
     expect(runs.map((line) => line.text)).not.toContain("late from descendant");
+  });
+
+  it("drains stdout and stderr, writes the exit marker, and closes the log writer on crash before stop (#867)", async () => {
+    const root = native.createTempDir();
+    native.writeFileSync(
+      native.join(root, "crash.mjs"),
+      'console.log("out line"); console.error("err line"); process.exit(1);\n',
+    );
+    const port = await native.freePort();
+    const notes: string[] = [];
+    const plan = native.planNativeRun([
+      native.nativeService(root, "crasher", {
+        command: `${native.NODE} crash.mjs`,
+        port,
+        healthCheckPath: "/health",
+        restart: "no",
+      }),
+    ]);
+    const supervisor = new native.NativeSupervisor(
+      root,
+      plan.services,
+      { onNote: (_name, note) => notes.push(note) },
+      { readyTimeoutMs: 50, restartDelayMs: 10 },
+    );
+    native.supervisors.push(supervisor);
+    await supervisor.start();
+    await native.waitFor(() => notes.some((note) => note.includes("not restarting")));
+    const writer = (
+      supervisor as unknown as { logWriters: Map<string, { isOpen: boolean }> }
+    ).logWriters.get("crasher");
+    // Closure must happen on the crash itself, not wait for stop() below.
+    await native.waitFor(() => writer?.isOpen === false, 2_000);
+    const raw = native.readFileSync(native.nativeLogPath(root, "crasher"), "utf-8");
+    expect(raw.indexOf("out line")).toBeGreaterThanOrEqual(0);
+    expect(raw.indexOf("err line")).toBeGreaterThan(raw.indexOf("out line"));
+    expect(raw.indexOf("[flisk] run 1 exited (code 1)")).toBeGreaterThan(raw.indexOf("err line"));
   });
 });

@@ -4,12 +4,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { clearMigratorOutputs } from "../migrator-output.js";
 import { removeNativeContainers } from "../native-container.js";
-import {
-  appendNativeRunExit,
-  appendNativeRunStart,
-  latestNativeRunId,
-  maxNativeLogSeq,
-} from "../native-log.js";
+import { latestNativeRunId, maxNativeLogSeq, NativeLogWriter } from "../native-log.js";
 import { type ProcessStartTimeReader, processStartTime } from "../process-identity.js";
 import { createEnvRedactor, OUTPUT_WITHHELD, secretValuesFromEnv } from "../secret-redaction.js";
 import {
@@ -99,8 +94,10 @@ export function restartDelayForCrash(
 
 export class NativeSupervisor {
   private readonly services = new Map<string, RunningService>();
-  /** Known size of each service log, shared by its stdout and stderr writers, for rotation (#3720). */
-  private readonly logSizes = new Map<string, number>();
+  /** One held-open log stream per service, shared by its stdout, stderr and run markers (#867). */
+  private readonly logWriters = new Map<string, NativeLogWriter>();
+  /** Forces a pending exit marker and log close for a service whose streams have not drained yet (#867). */
+  private readonly pendingLogCloses = new Map<string, () => void>();
   /** Last run id handed out per service; seeded from the log files so a new `up` continues the sequence (#4693). */
   private readonly runIds = new Map<string, number>();
   private readonly migratorOutputs = new Map<string, Record<string, string>>();
@@ -396,6 +393,9 @@ export class NativeSupervisor {
     if ([...this.services.values()].some((service) => service.plan.container)) {
       removeNativeContainers(this.projectRoot);
     }
+    // Land any exit marker still waiting on a drain, then flush and close every service log stream (#867).
+    for (const finish of [...this.pendingLogCloses.values()]) finish();
+    await Promise.all([...this.logWriters.values()].map((writer) => writer.close()));
     rmSync(nativeRunStatePath(this.projectRoot), { force: true });
     clearMigratorOutputs(this.projectRoot);
   }
@@ -457,21 +457,35 @@ export class NativeSupervisor {
     return String(next);
   }
 
+  /** The service's log writer, created on its first spawn and held open across restarts (#867). */
+  private logWriterFor(name: string, path: string): NativeLogWriter {
+    let writer = this.logWriters.get(name);
+    if (!writer) {
+      writer = new NativeLogWriter(path);
+      this.logWriters.set(name, writer);
+    }
+    return writer;
+  }
+
   /** A full disk must not turn a run marker into a reason for the service to stop. */
-  private writeRunStart(path: string, runId: string, pid: number | undefined): void {
+  private writeRunStart(writer: NativeLogWriter, runId: string, pid: number | undefined): void {
     try {
-      appendNativeRunStart(path, runId, pid, this.logSizes);
+      writer.writeRunStart(runId, pid);
     } catch {
       // The terminal note and the service still work without the marker.
     }
   }
 
-  private writeRunExit(path: string, runId: string, code: number | null): void {
+  private writeRunExit(writer: NativeLogWriter, runId: string, code: number | null): void {
     try {
-      appendNativeRunExit(path, runId, code, this.logSizes);
+      writer.writeRunExit(runId, code);
     } catch {
       // The terminal note and the service still work without the marker.
     }
+    // The run is over: close its log stream now, crash or clean exit alike, so a service that exhausts
+    // its restarts does not retain the handle until stop(). The next run reopens it on its start marker,
+    // and the writer queues that marker behind this close, so ordering survives a fast restart (#867).
+    void writer.close();
   }
 
   private spawn(service: RunningService): void {
@@ -508,13 +522,34 @@ export class NativeSupervisor {
     service.identityReady = undefined;
     const pid = child.pid;
     const runId = this.nextRunId(plan.name, logPath);
-    this.writeRunStart(logPath, runId, pid);
+    const logWriter = this.logWriterFor(plan.name, logPath);
+    // A previous run still waiting on its streams to drain lands its exit marker and close first,
+    // so it can never appear after this run's start marker (#867).
+    this.pendingLogCloses.get(plan.name)?.();
+    this.writeRunStart(logWriter, runId, pid);
     let exitRecorded = false;
+    let exitFinished = false;
+    let drained: Promise<void> = Promise.resolve();
     // Both a normal exit and a spawn error close the run; recording once avoids two markers when Node emits both.
+    // The marker waits for stdout and stderr to drain so it lands after the run's last lines, but a
+    // descendant that inherited the pipes can hold them open past the exit (#4693): the settle timeout,
+    // the next spawn, or stop() then forces the marker and close, and later output stays out of the log.
     const recordExit = (code: number | null): void => {
       if (exitRecorded) return;
       exitRecorded = true;
-      this.writeRunExit(logPath, runId, code);
+      const finish = (): void => {
+        if (exitFinished) return;
+        exitFinished = true;
+        if (this.pendingLogCloses.get(plan.name) === finish) {
+          this.pendingLogCloses.delete(plan.name);
+        }
+        this.writeRunExit(logWriter, runId, code);
+      };
+      this.pendingLogCloses.set(plan.name, finish);
+      const settle = new Promise<void>((resolve) => {
+        setTimeout(resolve, EXIT_SETTLE_MS).unref?.();
+      });
+      void Promise.race([drained, settle]).then(finish);
     };
     if (pid !== undefined) {
       service.identityReady = this.readStartTime(pid).then((startTime) => {
@@ -546,11 +581,10 @@ export class NativeSupervisor {
       startedNote = `started: ${OUTPUT_WITHHELD}`;
     }
     this.events.onNote?.(plan.name, startedNote);
-    pipeServiceStreams(plan.name, child, {
-      logPath,
+    drained = pipeServiceStreams(plan.name, child, {
       seq: this.seq,
-      isCurrentRun: () => service.child === child,
-      logSizes: this.logSizes,
+      isCurrentRun: () => service.child === child && !exitFinished,
+      logWriter,
       redactLine: this.redactLine,
       onLine: (name, line, stream) => {
         service.lastOutputAt = Date.now();

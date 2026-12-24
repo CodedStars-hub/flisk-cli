@@ -106,7 +106,11 @@ vi.mock("../../utils/services.js", async (importOriginal) => ({
 }));
 // The real emitter writes with writeSync(1) and listens for `exit`; record the one object instead.
 vi.mock("../../utils/json-output.js", () => ({
-  createJsonEmitter: () => (data: unknown) => void json.emitted.push(data),
+  createJsonEmitter:
+    () =>
+    (data: unknown, errors: unknown[] = []) => {
+      json.emitted.push(errors.length > 0 ? { ...(data as object), errors } : data);
+    },
 }));
 
 import { downCommand } from "../down.js";
@@ -508,6 +512,54 @@ describe("flisk down (in-process)", () => {
 
       expect(run.stdout).toContain("api (pid 4242)");
       expect(run.stdout).toContain("not stopped");
+    });
+
+    it("does not report success when a flisk up supervisor survives SIGKILL (exit 1, nothing signalled)", async () => {
+      nativeService.isNativeProject.mockReturnValue(true);
+      native.stopNativeRun.mockResolvedValue({
+        wasRunning: true,
+        services: [],
+        supervisorPid: 4242,
+        supervisorSurvived: true,
+      });
+
+      const run = await runDown([]);
+
+      expect(run.stdout).toContain(
+        "Not stopped: flisk up (pid 4242) is still running after SIGKILL",
+      );
+      expect(run.stdout).not.toContain("Stopped local processes");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("--json reports a surviving supervisor as not ok, with no services stopped", async () => {
+      nativeService.isNativeProject.mockReturnValue(true);
+      native.stopNativeRun.mockResolvedValue({
+        wasRunning: true,
+        services: [],
+        supervisorPid: 4242,
+        supervisorSurvived: true,
+      });
+
+      const run = await runDown(["--json"]);
+
+      expect(run.stdout).toBe("");
+      expect(json.emitted).toEqual([
+        {
+          ok: false,
+          runtime: "native",
+          idle: false,
+          stopped: [],
+          stoppedEventWatchers: [],
+          errors: [
+            expect.objectContaining({
+              code: "DOWN_FAILED",
+              message: expect.stringContaining("flisk up (pid 4242) is still running"),
+            }),
+          ],
+        },
+      ]);
+      expect(process.exitCode).toBe(1);
     });
 
     it("--json reports the stopped services in one envelope", async () => {

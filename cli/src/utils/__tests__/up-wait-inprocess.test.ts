@@ -4,7 +4,15 @@
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,13 +42,43 @@ afterEach(() => {
 });
 
 describe("upAndWait", () => {
+  it("skips idle bytes in a 5 MiB log and joins a result split inside a UTF-8 character", async () => {
+    const path = join(tempDir(), "large.log");
+    const size = 5 * 1024 * 1024;
+    writeFileSync(path, "building...    \n".repeat(size / 16));
+    const json = '{"schemaVersion":1,"data":{"name":"caf\u00e9"}}';
+    const result = Buffer.from(`${json}\n`);
+    const split = result.indexOf(0xc3) + 1;
+    const deps = defaultUpWaitDeps(() => ["flisk"]);
+    const reads: number[] = [];
+    let clock = 0;
+    const outcome = await upAndWait(["up"], 3, {
+      ...deps,
+      logFile: () => path,
+      spawnUp: fakeChild,
+      now: () => clock,
+      readLog(file, offset) {
+        const chunk = deps.readLog(file, offset);
+        reads.push(chunk.length);
+        return chunk;
+      },
+      sleep: async (ms) => {
+        clock += ms;
+        if (reads.length === 2) appendFileSync(path, result.subarray(0, split));
+        if (reads.length === 3) appendFileSync(path, result.subarray(split));
+      },
+    });
+    expect(reads).toEqual([size, 0, split, result.length - split]);
+    expect(outcome).toEqual({ kind: "ready", json });
+  });
+
   it("does not turn a healthy stack into a failure when log cleanup is denied", async () => {
     const logFile = tempDir(); // A directory makes rmSync({ force: true }) fail.
     const child = fakeChild();
     const ready = '{"schemaVersion":1,"data":{"ok":true},"errors":[]}';
     const deps: UpWaitDeps = {
       spawnUp: () => child,
-      readLog: () => ready,
+      readLog: () => Buffer.from(ready),
       sleep: async () => {},
       now: () => 0,
       logFile: () => logFile,
@@ -63,7 +101,7 @@ describe("upAndWait", () => {
           writeFileSync(logFile, `${json}\n`);
           return child;
         },
-        readLog: (path) => readFileSync(path, "utf-8"),
+        readLog: (path, offset) => readFileSync(path).subarray(offset),
         sleep: async () => {},
         now: () => 0,
         logFile: () => logFile,
@@ -81,7 +119,7 @@ describe("upAndWait", () => {
     writeFileSync(logFile, "waiting for database\n");
     const deps: UpWaitDeps = {
       spawnUp: () => child,
-      readLog: (path) => readFileSync(path, "utf-8"),
+      readLog: (path, offset) => readFileSync(path).subarray(offset),
       sleep: async (ms) => {
         clock += ms;
       },
@@ -97,7 +135,7 @@ describe("upAndWait", () => {
     const broken = '{"schemaVersion": 1, "data":';
     const deps: UpWaitDeps = {
       spawnUp: () => child,
-      readLog: () => `starting\n${broken}\n`,
+      readLog: () => Buffer.from(`starting\n${broken}\n`),
       sleep: async () => {},
       now: () => 0,
       logFile: () => "/tmp/up.log",
@@ -139,9 +177,9 @@ describe("defaultUpWaitDeps", () => {
     const dir = tempDir();
     const logFile = join(dir, "up.log");
     const deps = defaultUpWaitDeps(() => ["flisk"]);
-    expect(deps.readLog(logFile)).toBe("");
+    expect(deps.readLog(logFile, 0).toString()).toBe("");
     writeFileSync(logFile, "line one\n");
-    expect(deps.readLog(logFile)).toBe("line one\n");
+    expect(deps.readLog(logFile, 0).toString()).toBe("line one\n");
   });
 
   it("sleeps, tells the time and names a log file in the temp folder", async () => {

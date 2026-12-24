@@ -268,7 +268,8 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
         console.log(
           JSON.stringify(
             createMachineEnvelope({
-              services,
+              // Nothing failed, so no service is reported, even when --service named one.
+              services: [],
               tail,
               since: options.since ?? null,
               run: options.run ?? null,
@@ -491,7 +492,8 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
             JSON.stringify(
               redactValue(
                 createMachineEnvelope({
-                  services,
+                  // With --unhealthy, the services reported are the failing ones, as in the text output and status.
+                  services: unhealthy === undefined ? services : selected,
                   tail,
                   since: options.since ?? null,
                   run: options.run ?? null,
@@ -690,7 +692,7 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
         JSON.stringify(
           redactValue(
             createMachineEnvelope({
-              services,
+              services: unhealthy === undefined ? services : selectedServices,
               tail,
               since: options.since ?? null,
               run: null,

@@ -1,0 +1,1 @@
+- `flisk logs --unhealthy --json` now lists the failing services in `data.services` (intersected with `--service`), as text mode and `flisk status` do. With `--unhealthy`, `data.services` is empty when no selected service fails, so a script that read it as "what I asked for" will see `[]` (#117).

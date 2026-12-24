@@ -292,7 +292,7 @@ describe("upgradeAllInstallations", () => {
 
   it("returns true on dry-run without performing upgrades", async () => {
     const binPath = join(tempDir, "flisk");
-    writeFileSync(binPath, "ELF");
+    writeFileSync(binPath, "\x7fELF");
     m.findAllOnPathMock.mockReturnValue([binPath]);
     m.findOnPathMock.mockReturnValue(null);
     m.execFileSyncMock.mockReturnValue("Mach-O 64-bit arm64");
@@ -308,7 +308,7 @@ describe("upgradeAllInstallations", () => {
 
   it("skips updating binary when already current, and updates npm and bun", async () => {
     const binPath = join(tempDir, "flisk");
-    writeFileSync(binPath, "ELF");
+    writeFileSync(binPath, "\x7fELF");
     const npmPath = join(tempDir, "node_modules", ".bin", "flisk");
     mkdirSync(dirname(npmPath), { recursive: true });
     writeFileSync(npmPath, "#!/bin/sh");

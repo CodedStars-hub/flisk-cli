@@ -67,6 +67,7 @@ const LIST_SHARE = 0.6;
 // outside the scanned folders.
 const SKIPPED = [
 	/(^|\/)CHANGELOG\.md$/,
+	/^docs\/changelog\.d\//,
 	/^docs\/ROADMAP\.md$/,
 	/^docs\/strategy-memo-gap-analysis\.md$/,
 	/^docs\/launch\//,

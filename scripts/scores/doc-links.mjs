@@ -33,6 +33,7 @@ const SKIPPED = [
 	},
 	{ re: /^openspec\//, reason: "proposals and archived changes link to files as they were when written" },
 	{ re: /(^|\/)CHANGELOG\.md$/, reason: "the changelog records paths that no longer exist" },
+	{ re: /^docs\/changelog\.d\/(?!README)/, reason: "entries of the next changelog section" },
 	{ re: /^docs\/benchmarks\/results\//, reason: "recorded results" },
 	{
 		re: /^cli\/(Tiltfile|discovery|engine|ext|specs)(\/|$)/,
