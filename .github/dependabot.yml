@@ -7,6 +7,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    # Every flisk-sh/.github reference must name the same commit, so one pull request moves them all.
+    groups:
+      flisk-shared:
+        patterns: ["flisk-sh/*"]
   - package-ecosystem: bun
     directory: /
     schedule:

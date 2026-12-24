@@ -7,7 +7,7 @@
 # documented `tilt trigger` command rather than depending on Tilt's
 # undocumented internal HTTP API).
 
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS base
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS base
 
 # Pin to the same Tilt version this workspace runs (v0.37.7) so `tilt trigger`
 # talks the same protocol as the real daemon it's connecting to. Installed
