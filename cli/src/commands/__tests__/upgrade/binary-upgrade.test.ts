@@ -359,6 +359,27 @@ describe("upgradeViaBinary", () => {
     },
   );
 
+  it.skipIf(isRoot || process.platform === "win32")(
+    "quotes the read-only installation's manual repair commands (#1108)",
+    async () => {
+      const spacedDir = join(installDir, "flisk bin spaces");
+      mkdirSync(spacedDir, { mode: 0o555 });
+      const spacedBin = join(spacedDir, "flisk");
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const ok = await upgrade.upgradeViaBinary(spacedBin, release);
+        expect(ok).toBe(false);
+        const output = log.mock.calls.flat().map(String).join("\n");
+        expect(output).toContain(`curl -fsSL -o '${spacedBin}' ${release.downloadUrl}`);
+        expect(output).toContain(`chmod +x '${spacedBin}'`);
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        chmodSync(spacedDir, 0o755);
+        log.mockRestore();
+      }
+    },
+  );
+
   it.skipIf(isRoot)("isWritable reflects actual filesystem permissions", () => {
     expect(upgrade.isWritable(installDir)).toBe(true);
     chmodSync(installDir, 0o555);

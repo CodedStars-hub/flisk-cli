@@ -1,0 +1,1 @@
+- `flisk upgrade` now safely quotes paths in manual recovery commands, including paths containing spaces or shell characters.

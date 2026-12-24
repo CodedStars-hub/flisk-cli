@@ -105,7 +105,7 @@ export function classifyRunningInstall(execPath, scriptPath, platformName = proc
 export function windowsNpmUpgradeMessage(platformName, installInfo) {
     if (platformName !== "win32" || installInfo.method !== "npm")
         return null;
-    return `use ${formatNpmInstallCommand(npmPrefixForInstallPath(installInfo.path) ?? undefined)}`;
+    return `use ${formatNpmInstallCommand(npmPrefixForInstallPath(installInfo.path) ?? undefined, true)}`;
 }
 /**
  * The checkout root when a resolved path is the CLI entry of a source checkout
@@ -516,8 +516,9 @@ export async function upgradeViaBinary(fliskPath, release, deps = {}) {
             console.log(chalk.cyan("   Install Flisk in a user-writable directory, then retry the upgrade."));
         }
         else {
-            console.log(chalk.cyan(`   curl -fsSL -o ${fliskPath} ${release.downloadUrl}`));
-            console.log(chalk.cyan(`   chmod +x ${fliskPath}`));
+            const quotedPath = formatShellArg(fliskPath, windowsMode);
+            console.log(chalk.cyan(`   curl -fsSL -o ${quotedPath} ${release.downloadUrl}`));
+            console.log(chalk.cyan(`   chmod +x ${quotedPath}`));
         }
         return false;
     }
@@ -835,18 +836,21 @@ function runNpmGlobal(action, pkg, prefix, options) {
     });
 }
 /** Quotes a path for a command the user can paste, unless every character is safe as it is. */
-function formatShellArg(value) {
-    if (/^[\w@%+=:,./\\-]+$/.test(value))
+function formatShellArg(value, windowsMode = isWindows()) {
+    if (windowsMode) {
+        // Preserve the native Windows quoting used for npm hints; backslashes are folder separators.
+        return value && !/[^\w@%+=:,./\\-]/.test(value) ? value : `"${value}"`;
+    }
+    if (value && !/[^\w@%+=:,./-]/.test(value))
         return value;
-    // Windows paths cannot hold a quote, and a backslash separates folders there.
-    if (isWindows())
-        return `"${value}"`;
-    return `"${value.replace(/([\\"$`])/g, "\\$1")}"`;
+    // A single-quoted POSIX argument prevents whitespace splitting and shell expansion, even for
+    // a path containing a backslash, dollar sign, backtick or interactive history expansion (!).
+    return `'${value.replaceAll("'", "'\\''")}'`;
 }
-function formatNpmInstallCommand(prefix) {
+function formatNpmInstallCommand(prefix, windowsMode = isWindows()) {
     if (!prefix)
         return "npm install -g @flisk-sh/flisk@latest";
-    return `npm install -g --prefix ${formatShellArg(prefix)} @flisk-sh/flisk@latest`;
+    return `npm install -g --prefix ${formatShellArg(prefix, windowsMode)} @flisk-sh/flisk@latest`;
 }
 /** Resolve the npm prefix for a detected npm installation path, or null if unknown. A project's own node_modules/.bin has none. */
 export function npmPrefixForInstallPath(installPath) {
@@ -1537,8 +1541,8 @@ export function createUpgradeCommand() {
         }
         if (!success) {
             console.error(chalk.red("\nUpgrade failed"));
-            if (installInfo.method === "git") {
-                console.log(chalk.cyan(`   Check local changes with: git -C ${installInfo.path} status --short`));
+            if (installInfo.method === "git" && installInfo.path) {
+                console.log(chalk.cyan(`   Check local changes with: git -C ${formatShellArg(installInfo.path)} status --short`));
                 console.log(chalk.cyan("   Commit or stash them, then retry: flisk upgrade"));
             }
             else if (installInfo.method === "binary" && binaryRelease && installInfo.path) {
@@ -1547,10 +1551,12 @@ export function createUpgradeCommand() {
                     console.log(chalk.cyan("   irm https://flisk.sh/install.ps1 | iex"));
                 }
                 else {
-                    console.log(chalk.cyan(`   curl -fsSL -o ${installInfo.path} ${binaryRelease.downloadUrl}`));
-                    console.log(chalk.cyan(`   chmod +x ${installInfo.path}`));
-                    console.log(chalk.cyan(`   rm -rf ${engineDir} && mkdir -p ${engineDir}`));
-                    console.log(chalk.cyan(`   curl -fsSL ${binaryRelease.engineDownloadUrl} | tar -xzf - -C ${engineDir} --strip-components=1`));
+                    const quotedPath = formatShellArg(installInfo.path);
+                    const quotedEngineDir = formatShellArg(engineDir);
+                    console.log(chalk.cyan(`   curl -fsSL -o ${quotedPath} ${binaryRelease.downloadUrl}`));
+                    console.log(chalk.cyan(`   chmod +x ${quotedPath}`));
+                    console.log(chalk.cyan(`   rm -rf ${quotedEngineDir} && mkdir -p ${quotedEngineDir}`));
+                    console.log(chalk.cyan(`   curl -fsSL ${binaryRelease.engineDownloadUrl} | tar -xzf - -C ${quotedEngineDir} --strip-components=1`));
                 }
             }
             process.exit(1);
@@ -1607,7 +1613,7 @@ export function createUpgradeCommand() {
             console.log();
             if (isPermissionError(err) && installInfo.method !== "git" && installInfo.path) {
                 console.log(chalk.yellow("💡 The installed binary isn't executable. Fix it with:"));
-                console.log(chalk.cyan(`   chmod +x ${installInfo.path}`));
+                console.log(chalk.cyan(`   chmod +x ${formatShellArg(installInfo.path)}`));
                 console.log(chalk.white("   then run: flisk version"));
             }
             else {
@@ -1615,7 +1621,7 @@ export function createUpgradeCommand() {
                 console.log(chalk.white("   1. Restart your terminal"));
                 console.log(chalk.white("   2. Run: flisk version"));
                 if (installInfo.method === "git" && installInfo.path) {
-                    console.log(chalk.white(`   3. Compare with: git -C ${installInfo.path} rev-parse HEAD`));
+                    console.log(chalk.white(`   3. Compare with: git -C ${formatShellArg(installInfo.path)} rev-parse HEAD`));
                 }
             }
         }

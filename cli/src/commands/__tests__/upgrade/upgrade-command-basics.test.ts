@@ -213,6 +213,30 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("curl -fsSL -o");
     });
 
+    it.skipIf(process.platform === "win32")(
+      "quotes every recovery command path when a standalone binary upgrade fails (#1108)",
+      async () => {
+        const installDir = join(getTmp(), "flisk bin's $cache!");
+        mkdirSync(installDir);
+        const spacedBin = join(installDir, "flisk");
+        writeFileSync(spacedBin, "\x7fELF");
+        m.findOnPathMock.mockReturnValue(spacedBin);
+        Object.defineProperty(process, "execPath", { value: spacedBin, configurable: true });
+        m.getPackageVersionMock.mockReturnValue("1.3.0");
+        stubFetchLatestThenAssetFailure();
+
+        const res = await runUpgrade(["--yes"]);
+        expect(res.status).toBe(1);
+        const escapedDir = `${getTmp()}/flisk bin'\\''s $cache!`;
+        const binary = `'${escapedDir}/flisk'`;
+        const engine = `'${escapedDir}/flisk-cli'`;
+        expect(res.stdout).toContain(`curl -fsSL -o ${binary} https://`);
+        expect(res.stdout).toContain(`chmod +x ${binary}\n`);
+        expect(res.stdout).toContain(`rm -rf ${engine} && mkdir -p ${engine}\n`);
+        expect(res.stdout).toContain(`tar -xzf - -C ${engine} --strip-components=1`);
+      },
+    );
+
     it("shows Windows PowerShell instructions when binary upgrade fails on Windows", async () => {
       Object.defineProperty(process, "platform", { value: "win32", configurable: true });
       m.platformMock.isWindows.mockReturnValue(true);

@@ -27,8 +27,8 @@ describe("upgradeCommand action handler", () => {
     let fakeBin: string;
 
     beforeEach(() => {
-      gitDir = join(getTmp(), "my-repo");
-      const binDir = join(gitDir, "flisk-cli", "bin");
+      gitDir = join(getTmp(), "my repo");
+      const binDir = join(gitDir, "cli", "bin");
       mkdirSync(join(gitDir, ".git"), { recursive: true });
       mkdirSync(binDir, { recursive: true });
       fakeBin = join(binDir, "flisk");
@@ -142,7 +142,9 @@ describe("upgradeCommand action handler", () => {
       const res = await runUpgrade(["--yes"]);
       expect(res.status).toBe(1);
       expect(res.stderr).toContain("Upgrade failed");
-      expect(res.stdout).toContain("Check local changes with: git -C");
+      expect(res.stdout).toContain(
+        `Check local changes with: git -C '${realpathSync(gitDir)}' status --short`,
+      );
     });
 
     it("successfully upgrades git install and displays git clone details in verification", async () => {
@@ -171,7 +173,7 @@ describe("upgradeCommand action handler", () => {
       const res = await runUpgrade(["--yes"]);
       expect(res.status).toBeUndefined();
       expect(res.stderr).toContain("Verification error");
-      expect(res.stdout).toContain("Compare with: git -C");
+      expect(res.stdout).toContain(`Compare with: git -C '${realpathSync(gitDir)}' rev-parse HEAD`);
     });
   });
 
@@ -179,7 +181,7 @@ describe("upgradeCommand action handler", () => {
     let npmBin: string;
 
     beforeEach(() => {
-      npmBin = join(getTmp(), "node_modules", ".bin", "flisk");
+      npmBin = join(getTmp(), "npm folder", "node_modules", ".bin", "flisk");
       mkdirSync(dirname(npmBin), { recursive: true });
       writeFileSync(npmBin, "#!/bin/sh");
       m.findOnPathMock.mockReturnValue(npmBin);
@@ -305,7 +307,7 @@ describe("upgradeCommand action handler", () => {
       const res = await runUpgrade(["--yes"]);
       expect(res.status).toBeUndefined();
       expect(res.stderr).toContain("Verification error");
-      expect(res.stdout).toContain("chmod +x");
+      expect(res.stdout).toContain(`chmod +x '${npmBin}'`);
     });
 
     it("handles verification failure with generic error", async () => {

@@ -201,7 +201,7 @@ describe("package-manager upgrade failures", () => {
       expect(ok).toBe(false);
       const output = log.mock.calls.flat().map(String).join("\n");
       expect(output).toContain(
-        'npm install -g --prefix "/tmp/my npm prefix" @flisk-sh/flisk@latest',
+        "npm install -g --prefix '/tmp/my npm prefix' @flisk-sh/flisk@latest",
       );
     } finally {
       log.mockRestore();
@@ -209,7 +209,8 @@ describe("package-manager upgrade failures", () => {
   });
 
   it.each([
-    [false, '/tmp/a \\ "b" $c', '"/tmp/a \\\\ \\"b\\" \\$c"'],
+    [false, '/tmp/a \\ "b" $c', `'/tmp/a \\ "b" $c'`],
+    [false, "/tmp/a\\b", "'/tmp/a\\b'"],
     [true, "C:\\Users\\John Doe\\npm", '"C:\\Users\\John Doe\\npm"'],
   ])(
     "quotes the retry hint's prefix for the shell (Windows: %s)",
