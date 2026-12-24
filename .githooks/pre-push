@@ -1,21 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Copyright (c) 2026 Flisk Landscape contributors
 # SPDX-License-Identifier: MIT
-#
-# Pre-push static checks. Deterministic, no AI, no network, no Docker.
-# Runs the Windows engine ratchet on the tree being pushed. The ratchet's pins
-# must match the tree they are pushed with; pins computed on another branch
-# fail here, before the PR does.
-set -euo pipefail
-
-ROOT_DIR="$(git rev-parse --show-toplevel)"
-cd "${ROOT_DIR}"
-
-PY="${PYTHON:-python3}"
-if ! "${PY}" -c 'import pytest' >/dev/null 2>&1; then
-  echo "pre-push: pytest is not installed for ${PY}; skipping the Windows ratchet." >&2
-  echo "pre-push: install it (for example: python3 -m venv .venv && .venv/bin/pip install pytest) or set PYTHON." >&2
-  exit 1
-fi
-
-"${PY}" -m pytest tests/tilt-engine/test_windows_variant_ratchet.py -q -p no:warnings
+# Turned on by `bun install` or `npm install` (scripts/install-git-hooks.mjs). The checks are in scripts/pre-push.mjs.
+command -v node >/dev/null 2>&1 || { echo "pre-push: node is not on the PATH, so the checks are skipped. CI runs them." >&2; exit 0; }
+exec node "$(git rev-parse --show-toplevel)/scripts/pre-push.mjs"

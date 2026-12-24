@@ -9,10 +9,13 @@ import { createHash } from "node:crypto";
 import {
   accessSync,
   chmodSync,
+  closeSync,
   constants,
   createWriteStream,
   existsSync,
   mkdirSync,
+  openSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -46,7 +49,7 @@ import { findAllOnPath, findOnPath } from "../utils/which.js";
 
 /** @internal Exported for unit tests only; not part of the package API. */
 export interface InstallInfo {
-  method: "npm" | "bun" | "git" | "binary" | "homebrew" | "scoop" | "unknown";
+  method: "npm" | "bun" | "npx" | "git" | "binary" | "homebrew" | "scoop" | "unknown";
   path?: string;
   version?: string;
 }
@@ -67,6 +70,9 @@ export function managedUpgradeMessage(installInfo: InstallInfo): string | null {
   if (installInfo.method === "scoop") {
     return "Flisk was installed with Scoop. Upgrade it with: scoop update flisk";
   }
+  if (installInfo.method === "npx") {
+    return "Flisk is running from an ephemeral npx cache, not a global installation. Run the latest version with: npx @flisk-sh/flisk@latest (or install globally with: npm install -g @flisk-sh/flisk@latest)";
+  }
   return null;
 }
 
@@ -74,10 +80,29 @@ export function managedUpgradeMessage(installInfo: InstallInfo): string | null {
 export function isStandaloneBinary(fliskPath: string): boolean {
   if (isWindows() && fliskPath.toLowerCase().endsWith(".exe")) return true;
   try {
-    const fileInfo = execFileSync("file", ["-b", fliskPath], { encoding: "utf-8" });
-    return /Mach-O|ELF/.test(fileInfo);
+    // Read the first eight bytes instead of spawning `file`, which is missing on Windows and
+    // costs a process per PATH candidate.
+    const header = Buffer.alloc(8);
+    const fd = openSync(fliskPath, "r");
+    let bytesRead: number;
+    try {
+      bytesRead = readSync(fd, header, 0, 8, 0);
+    } finally {
+      closeSync(fd);
+    }
+    if (bytesRead < 4) return false;
+    const magic = header.subarray(0, 4).toString("hex");
+    // ELF, and Mach-O thin in both endiannesses at 32 and 64 bits.
+    if (["7f454c46", "feedface", "feedfacf", "cefaedfe", "cffaedfe"].includes(magic)) return true;
+    // PE (Windows executables) start with "MZ".
+    if (header.subarray(0, 2).toString("latin1") === "MZ") return true;
+    // 0xcafebabe is both the Mach-O fat/universal magic and the Java class magic. A fat header
+    // stores a small architecture count in the next word; a class file stores its version there,
+    // and the major version is at least 45.
+    if (magic === "cafebabe") return bytesRead === 8 && header.readUInt32BE(4) < 45;
+    return false;
   } catch (err: unknown) {
-    logVerbose("Binary detection (file command) error", err);
+    logVerbose("Binary detection (magic number read) error", err);
     return false;
   }
 }
@@ -96,52 +121,12 @@ export function classifyRunningInstall(
   }
   // The process that runs flisk.js is the install to upgrade, not whichever flisk is first on PATH (#275).
   if (["node", "node.exe", "bun", "bun.exe"].includes(runningName)) {
+    const checkoutRoot = gitCheckoutRootForPath(scriptPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const packageManager = packageManagerForPath(scriptPath.toLowerCase());
     if (packageManager) return { method: packageManager, path: scriptPath };
   }
   return null;
-}
-
-/** Quotes a shell argument for display hints when it contains whitespace or shell characters. */
-function formatShellArg(value: string): string {
-  if (!/[\s"'$`]/.test(value)) return value;
-  return `"${value.replace(/(["$`])/g, "\\$1")}"`;
-}
-
-/**
- * Derives the npm global prefix (for example `/tmp/flisk-old-npm` or `C:\Users\dev\.npm-global`)
- * from a detected npm installation path, or `null` when no global prefix layout is present.
- *
- * @internal Exported for unit tests only; not part of the package API.
- */
-export function deriveNpmPrefix(installPath?: string): string | null {
-  if (!installPath) return null;
-  let candidate = installPath;
-  try {
-    candidate = realpathSync(installPath);
-  } catch {
-    // Fall back to the provided path when it does not exist on disk (e.g. unit tests).
-  }
-
-  // Unix global prefix layout: <prefix>/lib/node_modules/<pkg>/...
-  const unixMatch = candidate.match(
-    /^(.*)[/\\]lib[/\\]node_modules[/\\](?:@[^/\\]+[/\\])?[^/\\]+(?:[/\\].*)?$/,
-  );
-  if (unixMatch?.[1]) return unixMatch[1];
-
-  // Flat/Windows global prefix layout: <prefix>/node_modules/<pkg>/... (exclude local .bin shims)
-  const flatMatch = candidate.match(
-    /^(.*)[/\\]node_modules[/\\](?!\.bin(?:[/\\]|$))(?:@[^/\\]+[/\\])?[^/\\]+(?:[/\\].*)?$/,
-  );
-  if (flatMatch?.[1]) return flatMatch[1];
-
-  return null;
-}
-
-function formatNpmInstallCommand(prefix: string | null): string {
-  return prefix
-    ? `npm install -g --prefix ${formatShellArg(prefix)} @flisk-sh/flisk@latest`
-    : "npm install -g @flisk-sh/flisk@latest";
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
@@ -150,18 +135,44 @@ export function windowsNpmUpgradeMessage(
   installInfo: InstallInfo,
 ): string | null {
   if (platformName !== "win32" || installInfo.method !== "npm") return null;
-  return `use ${formatNpmInstallCommand(deriveNpmPrefix(installInfo.path))}`;
+  return `use ${formatNpmInstallCommand(npmPrefixForInstallPath(installInfo.path) ?? undefined)}`;
 }
 
-/** The package manager whose global directory a path lives in, or null. Checks `.bun` before `node_modules`. */
-function packageManagerForPath(path: string): "npm" | "bun" | null {
+/**
+ * The checkout root when a resolved path is the CLI entry of a source checkout
+ * (`<root>/cli/bin/<file>` with `<root>/.git`), or null. The clone folder can have any name,
+ * and this is checked before the package-manager paths, so a clone under `.bun` or `node_modules` is still git.
+ */
+function gitCheckoutRootForPath(realPath: string): string | null {
+  if (!/[\\/]cli[\\/]bin[\\/][^\\/]+$/.test(realPath)) return null;
+  const root = resolve(realPath, "..", "..", "..");
+  return existsSync(join(root, ".git")) ? root : null;
+}
+
+/** The package manager whose global directory a path lives in, or null. Checks the npx cache and `.bun` before `node_modules`. */
+function packageManagerForPath(path: string): "npm" | "bun" | "npx" | null {
+  // An npx run lives under ~/.npm/_npx/.../node_modules, but it is ephemeral, not a global npm install (#1115).
+  if (/(^|[\\/])_npx[\\/]/i.test(path)) return "npx";
   if (path.includes(".bun")) return "bun";
   if (path.includes("node_modules") || path.includes(".npm")) return "npm";
   return null;
 }
 
+/**
+ * isStandaloneBinary with an optional per-pass cache keyed by real path, so one detectAllInstallations
+ * run reads each file's header once even when several lookups reach the same binary.
+ */
+function isStandaloneBinaryCached(fliskPath: string, cache?: Map<string, boolean>): boolean {
+  if (!cache) return isStandaloneBinary(fliskPath);
+  const cached = cache.get(fliskPath);
+  if (cached !== undefined) return cached;
+  const result = isStandaloneBinary(fliskPath);
+  cache.set(fliskPath, result);
+  return result;
+}
+
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectInstallation(): InstallInfo {
+export function detectInstallation(standaloneCache?: Map<string, boolean>): InstallInfo {
   const runningPath = process.execPath;
   // Resolve links so a checkout linked into ~/.bun/bin is not mistaken for a Bun package install.
   let scriptPath = process.argv[1] ?? "";
@@ -179,15 +190,11 @@ export function detectInstallation(): InstallInfo {
     // `readlink -f` is not available on macOS. Use Node's cross-platform
     // realpath implementation so standalone binaries are detected there too.
     const realPath = realpathSync(fliskPath);
+    // A bun-linked checkout is git whatever its folder is named (#1113), so check it before the package-manager paths.
+    const checkoutRoot = gitCheckoutRootForPath(realPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const managedMethod = managedMethodForPath(realPath);
     if (managedMethod) return { method: managedMethod, path: realPath };
-    // If the real path contains flisk-cli and has .git, it's a linked git install
-    if (realPath.includes("flisk-cli")) {
-      const possibleGitRoot = resolve(realPath, "..", "..", "..");
-      if (existsSync(join(possibleGitRoot, ".git"))) {
-        return { method: "git", path: possibleGitRoot };
-      }
-    }
 
     // A global install puts a symlink on PATH (/usr/local/bin/flisk, /opt/homebrew/bin/flisk),
     // so the package manager's directory shows up only in the resolved path.
@@ -203,7 +210,7 @@ export function detectInstallation(): InstallInfo {
 
     // Standalone prebuilt binary from flisk-sh/releases (installed to e.g. /usr/local/bin),
     // not a node_modules/.bun link and not sitting inside a git checkout.
-    if (isStandaloneBinary(realPath)) {
+    if (isStandaloneBinaryCached(realPath, standaloneCache)) {
       return { method: "binary", path: realPath };
     }
 
@@ -216,20 +223,21 @@ export function detectInstallation(): InstallInfo {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectInstallationForPath(fliskPath: string): InstallInfo {
+export function detectInstallationForPath(
+  fliskPath: string,
+  standaloneCache?: Map<string, boolean>,
+): InstallInfo {
   try {
     const realPath = realpathSync(fliskPath);
+    const checkoutRoot = gitCheckoutRootForPath(realPath);
+    if (checkoutRoot) return { method: "git", path: checkoutRoot };
     const managedMethod = managedMethodForPath(realPath);
     if (managedMethod) return { method: managedMethod, path: realPath };
-    if (realPath.includes("flisk-cli")) {
-      const possibleGitRoot = resolve(realPath, "..", "..", "..");
-      if (existsSync(join(possibleGitRoot, ".git"))) {
-        return { method: "git", path: possibleGitRoot };
-      }
-    }
     const packageManager = packageManagerForPath(fliskPath) ?? packageManagerForPath(realPath);
     if (packageManager) return { method: packageManager, path: fliskPath };
-    if (isStandaloneBinary(realPath)) return { method: "binary", path: realPath };
+    if (isStandaloneBinaryCached(realPath, standaloneCache)) {
+      return { method: "binary", path: realPath };
+    }
   } catch (err: unknown) {
     logVerbose(`Installation detection failed for ${fliskPath}`, err);
   }
@@ -237,18 +245,39 @@ export function detectInstallationForPath(fliskPath: string): InstallInfo {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export function detectAllInstallations(): InstallInfo[] {
-  const candidates = findAllOnPath(executableName()).map(detectInstallationForPath);
-  const current = detectInstallation();
+export function detectAllInstallations(sharedCache?: Map<string, boolean>): InstallInfo[] {
+  // Collapse PATH aliases that resolve to the same file before classifying, so each binary is read once.
+  const seenRealPaths = new Set<string>();
+  const pathCandidates = findAllOnPath(executableName()).filter((candidate) => {
+    let key = candidate;
+    try {
+      key = realpathSync(candidate);
+    } catch {}
+    if (seenRealPaths.has(key)) return false;
+    seenRealPaths.add(key);
+    return true;
+  });
+  // Share one standalone-binary cache across both lookups so a binary reached by PATH and by the running install is read once.
+  const standaloneCache = sharedCache ?? new Map<string, boolean>();
+  const candidates = pathCandidates.map((candidate) =>
+    detectInstallationForPath(candidate, standaloneCache),
+  );
+  const current = detectInstallation(standaloneCache);
   if (current.method !== "unknown") candidates.unshift(current);
   const unique = new Map<string, InstallInfo>();
   for (const install of candidates) {
     if (install.method === "unknown" || !install.path) continue;
     let key = install.path;
     try {
-      if (install.method === "binary") key = realpathSync(install.path);
+      // A global npm/bun install is a PATH symlink to the real file, and the
+      // running install reports that real file, so resolve links before
+      // deduping or one install counts twice (#1107).
+      if (install.method === "binary" || install.method === "npm" || install.method === "bun") {
+        key = realpathSync(install.path);
+      }
     } catch {}
-    unique.set(`${install.method}:${key}`, install);
+    const mapKey = `${install.method}:${key}`;
+    if (!unique.has(mapKey)) unique.set(mapKey, install);
   }
   return [...unique.values()];
 }
@@ -784,45 +813,122 @@ export async function getLatestVersion(options: { quiet?: boolean } = {}): Promi
  * so npm and bun refuse to install @flisk-sh/flisk next to it (EEXIST) and the upgrade dies
  * before it starts. The removal is best effort: the package is often not installed at all.
  */
-function removeLegacyInstallation(manager: "npm" | "bun", npmPrefix?: string | null): void {
+function removeLegacyInstallation(
+  manager: "npm" | "bun",
+  target?: { npmPrefix?: string; bunInstallDir?: string },
+): void {
   try {
-    if (manager === "npm" && npmPrefix) {
-      execFileSync("npm", ["uninstall", "-g", "--prefix", npmPrefix, LEGACY_PACKAGE], {
+    if (manager === "npm") {
+      runNpmGlobal("uninstall", LEGACY_PACKAGE, target?.npmPrefix, {
         stdio: ["ignore", "ignore", "ignore"],
         timeout: 60000,
-      }); // NOSONAR
+      });
       return;
     }
-    const command =
-      manager === "npm" ? `npm uninstall -g ${LEGACY_PACKAGE}` : `bun remove -g ${LEGACY_PACKAGE}`;
-    execSync(command, { stdio: ["ignore", "ignore", "ignore"], timeout: 60000 });
+    if (target?.bunInstallDir) {
+      execFileSync(findOnPath("bun") ?? "bun", ["remove", "-g", LEGACY_PACKAGE], {
+        stdio: ["ignore", "ignore", "ignore"],
+        timeout: 60000,
+        env: { ...process.env, BUN_INSTALL: target.bunInstallDir },
+      });
+    } else {
+      execSync(`bun remove -g ${LEGACY_PACKAGE}`, {
+        stdio: ["ignore", "ignore", "ignore"],
+        timeout: 60000,
+      });
+    }
   } catch {
     // Not installed under the old name, or the manager is missing. Nothing to remove.
   }
 }
 
+/**
+ * Runs `npm <action> -g <pkg>`, in the given global prefix when there is one. Windows starts npm through a shell (it is a
+ * .cmd file), so there the prefix goes in the environment and no part of the path is read by that shell.
+ */
+function runNpmGlobal(
+  action: "install" | "uninstall",
+  pkg: string,
+  prefix: string | undefined,
+  options: { stdio: ("ignore" | "inherit" | "pipe")[]; timeout: number },
+): void {
+  if (prefix && !isWindows()) {
+    execFileSync(findOnPath("npm") ?? "npm", [action, "-g", "--prefix", prefix, pkg], options);
+    return;
+  }
+  execSync(`npm ${action} -g ${pkg}`, {
+    ...options,
+    ...(prefix ? { env: { ...process.env, npm_config_prefix: prefix } } : {}),
+  });
+}
+
+/** Quotes a path for a command the user can paste, unless every character is safe as it is. */
+function formatShellArg(value: string): string {
+  if (/^[\w@%+=:,./\\-]+$/.test(value)) return value;
+  return `"${value.replace(/(["$`])/g, "\\$1")}"`;
+}
+
+function formatNpmInstallCommand(prefix?: string): string {
+  if (!prefix) return "npm install -g @flisk-sh/flisk@latest";
+  return `npm install -g --prefix ${formatShellArg(prefix)} @flisk-sh/flisk@latest`;
+}
+
+/** Resolve the npm prefix for a detected npm installation path, or null if unknown. A project's own node_modules/.bin has none. */
+export function npmPrefixForInstallPath(installPath?: string): string | null {
+  if (!installPath) return null;
+  let resolved = installPath;
+  try {
+    resolved = realpathSync(installPath);
+  } catch {}
+  for (const marker of [
+    "/lib/node_modules/",
+    "\\lib\\node_modules\\",
+    "/node_modules/",
+    "\\node_modules\\",
+  ]) {
+    const idx = resolved.indexOf(marker);
+    if (idx > 0 && !resolved.startsWith(".bin", idx + marker.length)) return resolved.slice(0, idx);
+  }
+  const parent = dirname(installPath);
+  if (parent.endsWith("/bin") || parent.endsWith("\\bin")) {
+    return dirname(parent);
+  }
+  return null;
+}
+
+/** Resolve the BUN_INSTALL directory for a detected bun installation path, or null if unknown. */
+export function bunInstallDirForPath(installPath: string): string | null {
+  let resolved = installPath;
+  try {
+    resolved = realpathSync(installPath);
+  } catch {}
+  for (const marker of ["/.bun/", "\\.bun\\"]) {
+    const idx = resolved.indexOf(marker);
+    if (idx > 0) return `${resolved.slice(0, idx)}${marker.slice(0, -1)}`;
+  }
+  const parent = dirname(installPath);
+  if (parent.endsWith("/bin") || parent.endsWith("\\bin")) {
+    return dirname(parent);
+  }
+  return null;
+}
+
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeViaNpm(installPath?: string): Promise<boolean> {
-  const prefix = deriveNpmPrefix(installPath);
+export async function upgradeViaNpm(prefix?: string): Promise<boolean> {
   const spinner = startSpinner(
-    prefix ? `Upgrading via npm (prefix: ${prefix})...` : "Upgrading via npm...",
+    prefix ? `Upgrading via npm (${prefix})...` : "Upgrading via npm...",
   );
+  const retryCmd = formatNpmInstallCommand(prefix);
 
   try {
-    removeLegacyInstallation("npm", prefix);
-    if (prefix) {
-      // Pass --prefix via execFileSync so custom prefixes with spaces/special characters are safe.
-      execFileSync("npm", ["install", "-g", "--prefix", prefix, "@flisk-sh/flisk@latest"], {
-        stdio: ["inherit", "inherit", "pipe"],
-        timeout: 120000,
-      }); // NOSONAR
-    } else {
-      execSync("npm install -g @flisk-sh/flisk@latest", {
-        stdio: ["inherit", "inherit", "pipe"],
-        timeout: 120000,
-      });
-    }
-    spinner.succeed("Upgraded successfully via npm");
+    removeLegacyInstallation("npm", prefix ? { npmPrefix: prefix } : undefined);
+    runNpmGlobal("install", "@flisk-sh/flisk@latest", prefix, {
+      stdio: ["inherit", "inherit", "pipe"],
+      timeout: 120000,
+    });
+    spinner.succeed(
+      prefix ? `Upgraded successfully via npm (${prefix})` : "Upgraded successfully via npm",
+    );
     return true;
   } catch (err: unknown) {
     const errorStderr =
@@ -834,7 +940,7 @@ export async function upgradeViaNpm(installPath?: string): Promise<boolean> {
     logVerbose("npm upgrade error", err);
     spinner.fail(`npm upgrade failed: ${getErrorMessage(err)}`);
     console.log(chalk.yellow("\nTo retry manually, install the latest published npm release:"));
-    console.log(chalk.cyan(`   ${formatNpmInstallCommand(prefix)}`));
+    console.log(chalk.cyan(`   ${retryCmd}`));
 
     const errorCode =
       err && typeof err === "object" && "code" in err
@@ -862,29 +968,45 @@ export async function upgradeViaNpm(installPath?: string): Promise<boolean> {
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeViaBun(): Promise<boolean> {
-  const spinner = startSpinner("Upgrading via bun...");
+export async function upgradeViaBun(bunInstallDir?: string): Promise<boolean> {
+  const spinner = startSpinner(
+    bunInstallDir ? `Upgrading via bun (${bunInstallDir})...` : "Upgrading via bun...",
+  );
 
   try {
-    removeLegacyInstallation("bun");
+    removeLegacyInstallation("bun", bunInstallDir ? { bunInstallDir } : undefined);
     execFileSync(findOnPath("bun") ?? "bun", ["install", "-g", "@flisk-sh/flisk@latest"], {
       stdio: "inherit",
       timeout: 120000,
+      ...(bunInstallDir ? { env: { ...process.env, BUN_INSTALL: bunInstallDir } } : {}),
     });
-    spinner.succeed("Upgraded successfully via bun");
+    spinner.succeed(
+      bunInstallDir
+        ? `Upgraded successfully via bun (${bunInstallDir})`
+        : "Upgraded successfully via bun",
+    );
     return true;
   } catch (err: unknown) {
     logVerbose("bun upgrade error", err);
     spinner.fail(`Bun upgrade failed: ${getErrorMessage(err)}`);
     console.log(chalk.yellow("\nTo retry manually, install the latest published Bun release:"));
-    console.log(chalk.cyan("   bun install -g @flisk-sh/flisk@latest"));
+    console.log(
+      chalk.cyan(
+        bunInstallDir
+          ? `   BUN_INSTALL=${formatShellArg(bunInstallDir)} bun install -g @flisk-sh/flisk@latest`
+          : "   bun install -g @flisk-sh/flisk@latest",
+      ),
+    );
     return false;
   }
 }
 
 /** @internal Exported for unit tests only; not part of the package API. */
-export async function upgradeAllInstallations(dryRun: boolean, force = false): Promise<boolean> {
-  const installations = detectAllInstallations();
+export async function upgradeAllInstallations(
+  dryRun: boolean,
+  force = false,
+  installations: InstallInfo[] = detectAllInstallations(),
+): Promise<boolean> {
   if (!installations.length) {
     console.error(chalk.red("Could not find any Flisk installations on PATH."));
     return false;
@@ -915,13 +1037,27 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
   let success = true;
   const completed = new Set<string>();
   for (const install of installations) {
+    const npmPrefix =
+      install.method === "npm" && install.path ? npmPrefixForInstallPath(install.path) : null;
+    const bunDir =
+      install.method === "bun" && install.path ? bunInstallDirForPath(install.path) : null;
     const key =
       install.method === "npm"
-        ? `npm:${deriveNpmPrefix(install.path) ?? "default"}`
+        ? `npm:${npmPrefix ?? "default"}`
         : install.method === "bun"
-          ? install.method
+          ? `bun:${bunDir ?? "default"}`
           : `${install.method}:${install.path}`;
-    if (completed.has(key)) continue;
+    if (completed.has(key)) {
+      if ((install.method === "npm" && !npmPrefix) || (install.method === "bun" && !bunDir)) {
+        console.warn(
+          chalk.yellow(
+            `\nCould not determine ${install.method} target directory for ${install.path}; skipping automatic upgrade.`,
+          ),
+        );
+        success = false;
+      }
+      continue;
+    }
     completed.add(key);
     if (install.method === "git" && install.path) {
       console.log(chalk.cyan(`\nUpdating git install at ${install.path}`));
@@ -948,12 +1084,28 @@ export async function upgradeAllInstallations(dryRun: boolean, force = false): P
         success = (await upgradeViaBinary(install.path, release)) && success;
       }
     } else if (install.method === "npm") {
-      console.log(chalk.cyan("\nUpdating the npm installation..."));
-      success = (await upgradeViaNpm(install.path)) && success;
+      console.log(
+        chalk.cyan(
+          npmPrefix
+            ? `\nUpdating the npm installation at ${npmPrefix}...`
+            : "\nUpdating the npm installation...",
+        ),
+      );
+      success = (await upgradeViaNpm(npmPrefix ?? undefined)) && success;
     } else if (install.method === "bun") {
-      console.log(chalk.cyan("\nUpdating the Bun installation..."));
-      success = (await upgradeViaBun()) && success;
-    } else if (install.method === "homebrew" || install.method === "scoop") {
+      console.log(
+        chalk.cyan(
+          bunDir
+            ? `\nUpdating the Bun installation at ${bunDir}...`
+            : "\nUpdating the Bun installation...",
+        ),
+      );
+      success = (await upgradeViaBun(bunDir ?? undefined)) && success;
+    } else if (
+      install.method === "homebrew" ||
+      install.method === "scoop" ||
+      install.method === "npx"
+    ) {
       console.log(chalk.yellow(`\n${install.path}: ${managedUpgradeMessage(install)}`));
     }
   }
@@ -1241,7 +1393,9 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
   let effective: InstallInfo;
   let installations: Array<{ method: InstallInfo["method"]; path: string }>;
   if (options.all) {
-    const allDetected = detectAllInstallations();
+    // One standalone-header cache for the whole --all run, so the primary lookup does not read the same file again.
+    const standaloneCache = new Map<string, boolean>();
+    const allDetected = detectAllInstallations(standaloneCache);
     if (allDetected.length === 0) {
       writeMachineError(
         new FliskError("Could not find any Flisk installations on PATH.", [
@@ -1254,7 +1408,7 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
       method: item.method,
       path: item.path ?? "",
     }));
-    const primary = detectInstallation();
+    const primary = detectInstallation(standaloneCache);
     effective = primary.method !== "unknown" ? primary : (allDetected[0] as InstallInfo);
   } else {
     const installInfo = detectInstallation();
@@ -1286,8 +1440,7 @@ async function runUpgradeJson(options: UpgradeDryRunOptions): Promise<void> {
     latestBinaryVersion = resolved.latestBinaryVersion;
     latestNpmVersion = resolved.latestNpmVersion;
   } catch (err: unknown) {
-    if (!options.all) writeMachineError(err);
-    logVerbose("Version check failed during --all --dry-run --json", err);
+    writeMachineError(err);
   }
 
   console.log(
@@ -1338,12 +1491,14 @@ export function createUpgradeCommand(): Command {
       const currentVersion = getCurrentVersion();
       console.log(chalk.gray(`Current version: ${currentVersion}`));
 
-      const installInfo = detectInstallation();
+      // One standalone-header cache for the human path too, so the primary lookup and --all listing read each binary once.
+      const standaloneCache = new Map<string, boolean>();
+      const installInfo = detectInstallation(standaloneCache);
       console.log(chalk.gray(`Installation method: ${installInfo.method}`));
       console.log();
 
       if (options.all) {
-        const installations = detectAllInstallations();
+        const installations = detectAllInstallations(standaloneCache);
         if (!installations.length) {
           console.error(chalk.red("Could not find any Flisk installations on PATH."));
           process.exit(1);
@@ -1358,7 +1513,7 @@ export function createUpgradeCommand(): Command {
             process.exit(0);
           }
         }
-        const success = await upgradeAllInstallations(options.dryRun, options.force);
+        const success = await upgradeAllInstallations(options.dryRun, options.force, installations);
         if (!success) process.exit(1);
         return;
       }
@@ -1389,6 +1544,7 @@ export function createUpgradeCommand(): Command {
 
       let latestVersion: string | null = null;
       let binaryRelease: BinaryRelease | null = null;
+      let gitDefaultRef: string | null = null;
 
       if (installInfo.method === "binary" && installInfo.path) {
         if (!options.dryRun) {
@@ -1460,17 +1616,19 @@ export function createUpgradeCommand(): Command {
 
         try {
           execFileSync("git", ["fetch", "origin"], { cwd: installInfo.path, stdio: "pipe" });
+          const defaultRef = resolveGitDefaultRef(installInfo.path);
+          gitDefaultRef = defaultRef;
           const localHash = execFileSync("git", ["rev-parse", "HEAD"], {
             cwd: installInfo.path,
             encoding: "utf-8",
           }).trim();
-          const remoteHash = execFileSync("git", ["rev-parse", "origin/main"], {
+          const remoteHash = execFileSync("git", ["rev-parse", defaultRef], {
             cwd: installInfo.path,
             encoding: "utf-8",
           }).trim();
 
           if (localHash === remoteHash && !options.force) {
-            console.log(chalk.green("\n✅ Already up to date with origin/main!"));
+            console.log(chalk.green(`\n✅ Already up to date with ${defaultRef}!`));
             console.log(chalk.gray(`   Current: ${localHash.substring(0, 7)}`));
             console.log(chalk.gray("\n   Tip: Use --force to pull and rebuild anyway"));
             process.exit(0);
@@ -1520,15 +1678,14 @@ export function createUpgradeCommand(): Command {
           if (installInfo.path) {
             console.log(chalk.gray(`   Path: ${installInfo.path}`));
           }
-          if (installInfo.method === "npm") {
-            const npmPrefix = deriveNpmPrefix(installInfo.path);
-            if (npmPrefix) {
-              console.log(chalk.gray(`   Prefix: ${npmPrefix}`));
-            }
-          }
+          const npmPrefix =
+            installInfo.method === "npm" ? npmPrefixForInstallPath(installInfo.path) : null;
+          if (npmPrefix) console.log(chalk.gray(`   Prefix: ${npmPrefix}`));
           if (installInfo.method === "git") {
             console.log(
-              chalk.gray("   Action: fetch origin, update from origin/HEAD, rebuild, and relink"),
+              chalk.gray(
+                `   Action: fetch origin, update from ${gitDefaultRef ?? "origin/HEAD"}, rebuild, and relink`,
+              ),
             );
           } else if (installInfo.method === "binary" && binaryRelease) {
             console.log(
@@ -1569,7 +1726,7 @@ export function createUpgradeCommand(): Command {
 
       switch (installInfo.method) {
         case "npm":
-          success = await upgradeViaNpm(installInfo.path);
+          success = await upgradeViaNpm(npmPrefixForInstallPath(installInfo.path) ?? undefined);
           break;
         case "bun":
           success = await upgradeViaBun();
@@ -1616,12 +1773,70 @@ export function createUpgradeCommand(): Command {
       console.log();
       const verifySpinner = startSpinner("Verifying upgrade...");
 
-      let newVersion: string;
       try {
-        newVersion = execFileSync(findOnPath(executableName()) ?? executableName(), ["version"], {
-          encoding: "utf-8",
-          windowsHide: isWindows(),
-        }).trim();
+        const newVersion = execFileSync(
+          findOnPath(executableName()) ?? executableName(),
+          ["version"],
+          {
+            encoding: "utf-8",
+            windowsHide: isWindows(),
+          },
+        ).trim();
+        // The upgrade was to another version, so the same one means that `flisk` still starts the old installation. A git
+        // install moves by commit and often keeps its version.
+        if (newVersion === currentVersion && !options.force && installInfo.method !== "git") {
+          verifySpinner.warn(
+            `Version is still ${chalk.yellow(newVersion)} (unchanged after upgrade)`,
+          );
+          console.log();
+          console.log(chalk.yellow.bold("⚠️  Upgrade did not change the active Flisk version."));
+          console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
+          console.log();
+          console.log(
+            chalk.yellow(
+              "💡 Tip: Version appears unchanged. You may need to restart your terminal, or another flisk installation earlier on PATH may be shadowing the upgraded one.",
+            ),
+          );
+          process.exitCode = 1;
+          return;
+        }
+        verifySpinner.succeed(`Verified: now running ${chalk.green(newVersion)}`);
+
+        console.log();
+        console.log(chalk.green.bold("✨ Upgrade complete!"));
+        console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
+
+        console.log();
+        console.log(chalk.cyan.bold("📍 Installation Details:"));
+        if (installInfo.method === "git" && installInfo.path) {
+          console.log(chalk.gray(`   Location: ${installInfo.path}`));
+          console.log(chalk.gray(`   Method:   git clone + bun link`));
+        } else {
+          console.log(chalk.gray(`   Method:   ${installInfo.method}`));
+        }
+        console.log(
+          chalk.gray(
+            `   Binary:   ${installInfo.path ?? findOnPath(executableName()) ?? "unknown"}`,
+          ),
+        );
+
+        console.log();
+        console.log(chalk.cyan.bold("🚀 Quick Start:"));
+        console.log(chalk.white(`   flisk --help         Show all commands`));
+        console.log(chalk.white(`   flisk networks       View service URLs`));
+        console.log(chalk.white(`   flisk doctor         Check environment`));
+
+        if (newVersion === currentVersion && !options.force) {
+          console.log();
+          console.log(
+            chalk.yellow(
+              "💡 Tip: Version appears unchanged. You may need to restart your terminal.",
+            ),
+          );
+        }
+
+        console.log();
+        console.log(chalk.green("Happy coding! 🎉"));
       } catch (err: unknown) {
         verifySpinner.warn("Could not verify new version");
         console.error(chalk.red(`Verification error: ${getErrorMessage(err)}`));
@@ -1642,51 +1857,7 @@ export function createUpgradeCommand(): Command {
             );
           }
         }
-        return;
       }
-
-      if (newVersion === currentVersion && !options.force) {
-        verifySpinner.warn(
-          `Version is still ${chalk.yellow(newVersion)} (unchanged after upgrade)`,
-        );
-        console.log();
-        console.log(chalk.yellow.bold("⚠️  Upgrade did not change the active Flisk version."));
-        console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
-        console.log();
-        console.log(
-          chalk.yellow(
-            "💡 Tip: Version appears unchanged. You may need to restart your terminal, or another flisk installation earlier on PATH may be shadowing the upgraded one.",
-          ),
-        );
-        process.exit(1);
-      }
-
-      verifySpinner.succeed(`Verified: now running ${chalk.green(newVersion)}`);
-
-      console.log();
-      console.log(chalk.green.bold("✨ Upgrade complete!"));
-      console.log(chalk.gray(`   Version: ${currentVersion} → ${newVersion}`));
-
-      console.log();
-      console.log(chalk.cyan.bold("📍 Installation Details:"));
-      if (installInfo.method === "git" && installInfo.path) {
-        console.log(chalk.gray(`   Location: ${installInfo.path}`));
-        console.log(chalk.gray(`   Method:   git clone + bun link`));
-      } else {
-        console.log(chalk.gray(`   Method:   ${installInfo.method}`));
-      }
-      console.log(
-        chalk.gray(`   Binary:   ${installInfo.path ?? findOnPath(executableName()) ?? "unknown"}`),
-      );
-
-      console.log();
-      console.log(chalk.cyan.bold("🚀 Quick Start:"));
-      console.log(chalk.white(`   flisk --help         Show all commands`));
-      console.log(chalk.white(`   flisk networks       View service URLs`));
-      console.log(chalk.white(`   flisk doctor         Check environment`));
-
-      console.log();
-      console.log(chalk.green("Happy coding! 🎉"));
     });
 }
 

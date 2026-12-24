@@ -654,6 +654,20 @@ function reportAlreadyRunning(
   pid: number,
   services?: NonNullable<ReturnType<typeof readNativeRunState>>["services"],
 ): void {
+  const crashLoops = run.input.selected.flatMap(({ name }) => {
+    const service = services?.[name];
+    return service?.crashLooping
+      ? [{ name, reason: "crash-looping", exitCode: service.lastExitCode ?? null }]
+      : [];
+  });
+  if (crashLoops.length > 0) {
+    run.fail(
+      "UP_RESOURCE_FAILED",
+      `Local services are crash-looping: ${crashLoops.map(({ name }) => name).join(", ")}.`,
+      { alreadyRunning: true, pid, failures: withUpFailureCodes(crashLoops) },
+      crashLoops.map(({ name }) => `flisk logs --service ${name} --run previous`),
+    );
+  }
   if (run.input.only?.length) {
     const missing = run.input.selected
       .map((service) => service.name)
@@ -685,7 +699,7 @@ export async function nativeUpExistingRun(run: NativeUpRun): Promise<void> {
   // The lock makes the check exclusive, so two starts racing on empty run state cannot both begin (#3727).
   const lock = acquireNativeUpLock(projectRoot, isProcessAlive);
   if (lock.busyPid !== undefined) {
-    const running = run.input.only?.length ? readNativeRunState(projectRoot) : undefined;
+    const running = readNativeRunState(projectRoot);
     reportAlreadyRunning(
       run,
       lock.busyPid,
@@ -954,6 +968,12 @@ export async function nativeUpStart(run: NativeUpRun): Promise<void> {
     run.upLock = undefined;
   }
   if (run.stopping) return;
+  const startupStates = nativeServiceStates(projectRoot, run.serviceNames);
+  for (const [name, state] of Object.entries(startupStates)) {
+    if (state.crashLooping && !started.some((failure) => failure.name === name)) {
+      started.push({ name, reason: "crash-looping", exitCode: state.lastExitCode ?? null });
+    }
+  }
   if (started.length > 0) {
     // The supervisor is stopped right after this report, so advice to restart one service cannot apply.
     const logDir = join(NATIVE_DIR, "logs");

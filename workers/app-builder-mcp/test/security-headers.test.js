@@ -11,7 +11,7 @@ const EXPECTED = {
   "strict-transport-security": "max-age=31536000; includeSubDomains",
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
-  "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https: wss:; media-src 'self' https:; frame-src 'self' https:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https:",
+  "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https://flisk.si; img-src 'self' data: blob: https:; font-src https://raw.githubusercontent.com; connect-src 'self' https: wss:; media-src 'self' https:; frame-src 'self' https:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https:",
 };
 
 const check = (res) => {
@@ -77,3 +77,10 @@ test("the home page carries the Flisk analytics beacon for build.flisk.si", asyn
   assert.match(await res.text(), /<script defer data-domain="build\.flisk\.si" src="https:\/\/flisk\.sh\/a\.js"><\/script>/);
 });
 
+
+test("the home page loads the shared Flisk header and footer, and its CSP lets them run", async () => {
+  const res = await worker.fetch(new Request("https://build.flisk.si/"), {}, { waitUntil() {} });
+  assert.match(res.headers.get("content-security-policy"), /script-src [^;]*\shttps:(\s|;|$)/);
+  const html = await res.text();
+  for (const name of ["bar", "footer"]) assert.ok(html.includes(`<script src="https://flisk.si/assets/${name}.js" defer></script>`), name);
+});

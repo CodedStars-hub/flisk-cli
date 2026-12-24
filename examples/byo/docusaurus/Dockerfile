@@ -6,7 +6,7 @@ ENV DO_NOT_TRACK=1 CI=true
 RUN mkdir -p /work && chown node:node /work
 USER node
 WORKDIR /work
-RUN npx --yes create-docusaurus@latest app classic --typescript --skip-install </dev/null
+RUN npx --ignore-scripts --yes create-docusaurus@latest app classic --typescript --skip-install </dev/null
 WORKDIR /work/app
 # The scaffolder writes no lockfile, so there is nothing for `npm ci` to install from.
 RUN npm install --ignore-scripts --no-audit --no-fund

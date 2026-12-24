@@ -14,6 +14,7 @@ import { createJsonEmitter } from "../utils/json-output.js";
 import { writeMachineError } from "../utils/machine-output.js";
 import { readNativeRunState, stopNativeRun } from "../utils/native-runtime.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { readProjectJson } from "../utils/project-reader.js";
 import { projectNameAt } from "../utils/project-registry.js";
 import { addProjectOption } from "../utils/project-resolution.js";
 import { isNativeRun, resolveDownProject } from "./down/find.js";
@@ -28,6 +29,7 @@ import {
   purgeOwnershipRefusal,
   stopInferredProject,
   stopTiltStack,
+  supervisorSurvivalError,
 } from "./down/stop.js";
 import {
   describeArtifacts,
@@ -89,6 +91,15 @@ export const downCommand = addProjectOption(
     // the root wherever it appears, so `flisk down --project <path>` arrives in the global options.
     const project: string | undefined = options.project ?? command.optsWithGlobals().project;
     const resolvedRoot = await resolveDownProject({ ...options, project });
+
+    // A corrupt project.json must fail here, not report "Nothing is running" for the wrong
+    // project (#978). --json gets the machine envelope, like resolveDownProject's failures.
+    try {
+      readProjectJson(resolvedRoot, { rejectInvalid: true });
+    } catch (error) {
+      if (options.json) writeMachineError(error);
+      throw error;
+    }
 
     const shouldPruneCache = Boolean(options.pruneCache);
     const rawCacheUntil =
@@ -193,16 +204,22 @@ export const downCommand = addProjectOption(
           ),
         );
       }
-      emit?.({
-        ok: true,
-        runtime: "native",
-        idle: !stopped.wasRunning,
-        stopped: stopped.services,
-        stoppedEventWatchers: stoppedNativeWatchers,
-        ...(stopped.stale ? { stale: true } : {}),
-        ...(stopped.unverified?.length ? { unverified: stopped.unverified } : {}),
-        ...(dockerOnly ? { warnings: [dockerOnly] } : {}),
-      });
+      // A supervisor that survived SIGKILL leaves its run in place: the report is not ok and the exit status is 1.
+      const survived = stopped.supervisorSurvived === true;
+      if (survived) process.exitCode = 1;
+      emit?.(
+        {
+          ok: !survived,
+          runtime: "native",
+          idle: !stopped.wasRunning,
+          stopped: stopped.services,
+          stoppedEventWatchers: stoppedNativeWatchers,
+          ...(stopped.stale ? { stale: true } : {}),
+          ...(stopped.unverified?.length ? { unverified: stopped.unverified } : {}),
+          ...(dockerOnly ? { warnings: [dockerOnly] } : {}),
+        },
+        survived ? [supervisorSurvivalError(stopped)] : [],
+      );
       return;
     }
     // `--purge` deletes the volume, networks and images of the project NAME, so refuse while another folder

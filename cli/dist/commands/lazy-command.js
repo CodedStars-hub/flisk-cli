@@ -15,6 +15,7 @@ export const LAZY_COMMANDS = {
     export: { module: "./export.js", exportName: "exportCommand" },
     import: { module: "./import.js", exportName: "importCommand" },
     open: { module: "./open.js", exportName: "openCommand" },
+    ship: { module: "./ship.js", exportName: "shipCommand" },
     status: { module: "./status.js", exportName: "statusCommand" },
     stack: { module: "./stack.js", exportName: "stackCommand" },
     resource: { module: "./resource.js", exportName: "resourceCommand" },
@@ -72,9 +73,7 @@ export async function runLazyCommand(spec, argv) {
     // parses exactly those, with no executable or script path in front.
     await program.parseAsync([...argv], { from: "user" });
 }
-async function importLazyModule(name, path) {
-    if (name === "wait")
-        return await import("./wait.js");
+export async function importLazyModule(name, path) {
     switch (name) {
         case "stacks":
             return await import("./stacks.js");
@@ -86,6 +85,8 @@ async function importLazyModule(name, path) {
             return await import("./up.js");
         case "down":
             return await import("./down.js");
+        case "wait":
+            return await import("./wait.js");
         case "mcp":
             return await import("./mcp.js");
         case "connect":
@@ -100,6 +101,8 @@ async function importLazyModule(name, path) {
             return await import("./import.js");
         case "open":
             return await import("./open.js");
+        case "ship":
+            return await import("./ship.js");
         case "status":
             return await import("./status.js");
         case "stack":

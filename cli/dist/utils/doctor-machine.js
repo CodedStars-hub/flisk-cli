@@ -4,6 +4,7 @@ import { projectNeedsDatabaseKeys } from "./capabilities.js";
 import { MASTER_CONFIG_FILES } from "./constants.js";
 import { projectConfigEnablesVerdaccio } from "./doctor/process.js";
 import { validateEnvFile } from "./env-validator.js";
+import { FliskError } from "./flisk-error.js";
 import { evaluateFliskVersion } from "./flisk-version.js";
 import { fetchLatestVersion, isOlderVersion } from "./latest-version.js";
 import { findProjectRoot, getPackageVersion } from "./paths.js";
@@ -82,10 +83,25 @@ export function checkEnvironmentVariables() {
             message: ".env not created yet; a container flisk up writes it with generated defaults",
         };
     }
-    const validation = validateEnvFile(projectRoot, {
-        databaseKeys: projectNeedsDatabaseKeys(projectRoot),
-        verdaccio: projectConfigEnablesVerdaccio(projectRoot),
-    });
+    let validation;
+    try {
+        validation = validateEnvFile(projectRoot, {
+            databaseKeys: projectNeedsDatabaseKeys(projectRoot),
+            verdaccio: projectConfigEnablesVerdaccio(projectRoot),
+        });
+    }
+    catch (error) {
+        // A malformed .env (for example an unterminated quoted value) is a finding
+        // for this check to report, not a reason for the whole doctor run to abort.
+        if (!(error instanceof FliskError))
+            throw error;
+        return {
+            name: "Environment Variables",
+            didPass: false,
+            message: error.message,
+            fix: error.suggestions.join("\n") || "Edit .env and fix the value named above",
+        };
+    }
     if (validation.missing.length > 0) {
         return {
             name: "Environment Variables",

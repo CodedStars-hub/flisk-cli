@@ -3,13 +3,35 @@
 Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/package/@flisk-sh/flisk?activeTab=versions) and the [binary releases](https://github.com/flisk-sh/releases/releases).
 
 ## Unreleased
+- `flisk networks` and `flisk down` now fail on a corrupt `.flisk/project.json` with the parse error and exit 1, instead of falling back to a folder-derived project name or reporting "Nothing is running". With `--json` both return `data: null` and a `CONFIG_INVALID` error, matching `status`, `stacks` and `resources` (#978).
 
+- The MCP `agent_sessions` tool now accepts and validates the same session IDs as the CLI, including leading underscores, and rejects dotted or oversized IDs before starting the CLI (#1207).
+
+- The MCP `tool_add` tool now checks optional resource names with the same validator as `resource_create`, rejecting invalid names before launching the CLI and publishing the name constraints in its input schema (#1211).
+
+## 1.4.89 (2026-12-22)
+
+- A denied Premium key no longer causes up to six requests on every run. Flisk stops at the first answer that refuses the whole key (project limit reached, or the key is expired, deleted, unknown or not active yet) and remembers a denial for 10 minutes in `~/.flisk/cache/denied-<hash>.json`, which holds no part of the key. A renewed key works within 10 minutes, a new key at once, and a project that is already registered keeps its Premium resources when another project is refused at the limit.
+- `flisk down` kills a `flisk up` supervisor that ignores SIGTERM and no longer prints "Stopped local processes" while it is still running. If it survives SIGKILL, down signals no services, keeps its run record, exits 1 and reports `ok: false` in `--json` (#812).
+
+## 1.4.88 (2026-12-21)
+
+- Same code as 1.4.87. The release was started twice from one tested release candidate (`release/1.4.87-rc2`), so it went out under two version numbers.
+
+## 1.4.87 (2026-12-21)
+
+- `flisk demo` without Docker is now a small stack instead of a single read-only page. It starts three local processes: the menu website, its API, and a `kitchen` worker with no port. Click a dish on the page to order it, and the order goes from the website to the API, where the worker picks it up, cooks it and marks it ready. A "Your stack" panel shows each service with its port or pid, and whether the worker checked in. The menu now lives in `data/menu.json` in the demo folder. The API reads it on every request, so an edit shows on the page within two seconds, and a broken file is reported on the page with the JSON error. A rerun of `flisk demo` rewrites the app files but keeps your `data/menu.json`.
+- `flisk upgrade` and `flisk upgrade --dry-run` no longer hardcode `origin/main` in the git preflight check. They resolve origin's default branch with `resolveGitDefaultRef()` (origin/HEAD, then origin/main, then origin/master), so a checkout whose default branch is `master` compares against `origin/master` instead of warning that the git remote could not be checked. The up-to-date message and the dry run plan name the resolved ref (#1112).
+- `flisk up` no longer pulls Docker Model Runner models that are already present locally: it lists them once with `docker model list --json` and pulls only the missing ones, up to three at a time with async `docker model pull` calls (the event loop stays free), and all attempts share one 10-minute deadline instead of three stacked ones (#884).
+- `flisk wait` is covered by a test that imports every lazy command module, so a command listed in `--help` can no longer lose its lazy-import entry and fail with "No lazy import for command" (#693).
 - The command registry now exposes `flisk ui` help and options without loading Ink, React or Yoga. The dashboard renderer loads after terminal, Tilt and project checks pass (#893).
 - `flisk resource <name> --type backend --language rattle` scaffolds a backend in [Rattle](https://github.com/anthropics/rattle), the verified Rust-like language: `src/main.rt`, a standard-library (`std::net`) HTTP server with `GET /health`, `PORT` and the local frontend CORS rule. Its image builds on linux/amd64 with a Rattle toolchain that `.github/workflows/rattle-toolchain.yml` bootstraps from source (only when the compiler would differ), publishes as a `rattle-toolchain-<commit>-<recipe>` release asset and pins in `rattle_toolchain.star` by pull request, so nobody has to build the compiler by hand. Until the first toolchain is pinned, a Rattle image fails its build with that reason.
 
 - `flisk ui` on the CONFIG tab no longer switches to another service when you press `j`/`k`, the arrow keys, Enter or Space while viewing one service's `service.json`. No list is shown in that detail view, so those keys now do nothing there; Esc still returns to the service picker (#1059).
 
 - `flisk import` now resolves non-secret `${VAR}` and `${VAR:-default}` placeholders in written `service.json` manifests from `.env` (never `process.env`), keeps secret-looking placeholders as `.env` references, preserves `$$` escapes, reports unresolved and secret-skipped placeholders in text and `--json` output, and `flisk config verify` / the service config gate flag unresolved placeholders in `service.json` (#589).
+- `flisk upgrade` detects a standalone binary by reading its first bytes (ELF, Mach-O, PE) instead of spawning `file` for every PATH candidate, so a run no longer starts a process per install and fails on Windows, where `file` does not exist (#882).
+
 - A freshly scaffolded service now passes its own `bun run typecheck`. The generated `tsconfig.test.json` lists `"types": ["node", "bun"]`, so the scaffolded test file's `bun:test` import resolves instead of failing with `Cannot find module 'bun:test'` on untouched code (#1004).
 - `flisk doctor` no longer lists warnings under `Fix first`. Only blocking failures go there; a warning's command (for example the low-disk cleanup) is listed under its own `Warnings` heading. A run whose only findings are warnings now ends with a yellow `⚠ Doctor passed with 1 warning.` instead of a green `✓ Doctor passed.`, so the text no longer contradicts itself. `ready`, the exit code and the JSON `fixFirst` list are unchanged (#126).
 - Bash and PowerShell completion look up the stacks and resources only when the positional or `--stack`/`--only` value needs them, so completing a command or flag name no longer starts `flisk` (#892).
@@ -54,6 +76,7 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 - `flisk doctor` on Windows no longer blocks the event loop, and its independent probes now run together: `docker info`, `netsh`, `docker ps`, `git config`, the three port probes and the two DNS lookups start at the same time with async `execFile`. A hung Docker daemon now costs one 10 s timeout for the whole report instead of one per probe, and the single `docker ps` is still shared with the port-holder lookup (#863).
 - `flisk doctor` now scans each backend `src/` tree once per run: the health-route, migration and frontend-URL checks share one run-scoped source scan (`createDoctorSourceScan`) with a single skip policy (unconditionally skipped: `.next/` and hidden directories; individually recognisable generated files under `build/`/`coverage/` — compiled JS with a sourcemap sibling or a TypeScript counterpart, sourcemaps and coverage reports — are filtered out, while application source sharing those directories is still checked), so a source file is listed and read at most once per run instead of twice through two independent walkers (#879).
 - `ensureGeneratedRootIgnored` now passes only untracked candidates to `git check-ignore --stdin -z` and skips `check-ignore` altogether when every generated root candidate is already tracked, reducing git spawns from 2 to 1 in all-tracked repositories while keeping the batched `ls-files` + `check-ignore` cap (at most 2 git spawns per call) (#880).
+- Host-port planning probes a saved plan's HTTP, HTTPS and Postgres ports concurrently, and probes fallback-range candidates in concurrent batches, instead of one port at a time, so a re-check or a fallback scan takes about one probe timeout rather than the sum of them. The first free port in candidate order is still chosen (#873).
 - The MCP `up` tool keeps one log per project in the temp dir: a new start replaces the project's earlier `flisk-mcp-up-*.log`, and the log is removed when the start fails (an error result, an exit without a result, or a spawn error) as it already was on success. Only the log of a start still running when the wait ends is kept and returned. While it waits, `up` reads only the bytes appended since its last poll instead of the whole log every 250 ms (#891).
 - `flisk mcp check` no longer waits about 93 s on a server that accepts the connection and never answers. Each request is limited to 10 s (it was 30 s), a request that reaches the limit is not retried, and the requests after it are not sent, so a hung server fails the check after one timeout. The new `--timeout <seconds>` flag (1 to 600) sets the limit (#888).
 - `discoverServiceManifestPaths` now shares the per-root discovery cache with `discoverResourcesWithProblems` and `clearDiscoveryResultCache`, so commands like `flisk config regenerate` and `flisk up --dry-run` walk the project tree once instead of multiple times (#878).
@@ -853,7 +876,6 @@ Security and supply-chain hotfix on top of 1.4.75, published to npm as 1.4.76, 1
 - Stabilize doctor exits: 0 ready, 1 blocking findings, 2 invalid arguments/internal check failures. Invalid `--ping-timeout` now exits 2 instead of 1 and rejects fractional/unit-suffixed values.
 - Add versioned `--json` envelopes to `flisk status`, `flisk resources`, and `flisk networks`; existing `networks --json` array consumers can migrate with `--json-legacy` through CLI 1.4.x. The compatibility flag is scheduled for removal in 1.5.0.
 - Add `flisk config verify --json` with drift summaries and unified diffs for missing or stale master outputs; verification remains read-only, and structured command/internal failures use exits 1/2.
-
 
 ## 1.3.77 (2026-09-30)
 

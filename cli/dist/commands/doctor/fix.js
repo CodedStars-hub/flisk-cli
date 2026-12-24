@@ -5,6 +5,7 @@ import { applyDoctorFixes, planDoctorFixes, projectTiltPids } from "../../utils/
 import { clearDoctorProbes } from "../../utils/doctor-probe-cache.js";
 import { printFixActions } from "../../utils/doctor-render.js";
 import { promptConfirm } from "../../utils/prompt.js";
+import { clearFindOnPathCache } from "../../utils/which.js";
 /**
  * The `--fix` stage: plan the repairs (unused Docker networks, leftover doctor probes),
  * apply them, and print them in text mode. Runs before the checks so the checks report
@@ -59,6 +60,10 @@ export async function planAndRunDoctorFixes(options, projectRoot, nativeResource
                 },
             ];
         }
+        // A repair can install a program into a PATH directory ahead of the one a cached lookup found, so the
+        // lookups made by the checks that follow must scan PATH again.
+        if (!options.dryRun)
+            clearFindOnPathCache();
         if (!options.json && fixActions && fixActions.length > 0) {
             printFixActions(fixActions, options.dryRun);
         }

@@ -33,6 +33,7 @@ export const LAZY_COMMANDS: Readonly<Record<string, { module: string; exportName
   export: { module: "./export.js", exportName: "exportCommand" },
   import: { module: "./import.js", exportName: "importCommand" },
   open: { module: "./open.js", exportName: "openCommand" },
+  ship: { module: "./ship.js", exportName: "shipCommand" },
   status: { module: "./status.js", exportName: "statusCommand" },
   stack: { module: "./stack.js", exportName: "stackCommand" },
   resource: { module: "./resource.js", exportName: "resourceCommand" },
@@ -98,8 +99,7 @@ export async function runLazyCommand(spec: CommandSpec, argv: readonly string[])
   await program.parseAsync([...argv], { from: "user" });
 }
 
-async function importLazyModule(name: string, path: string): Promise<CommandModule> {
-  if (name === "wait") return await import("./wait.js");
+export async function importLazyModule(name: string, path: string): Promise<CommandModule> {
   switch (name) {
     case "stacks":
       return await import("./stacks.js");
@@ -111,6 +111,8 @@ async function importLazyModule(name: string, path: string): Promise<CommandModu
       return await import("./up.js");
     case "down":
       return await import("./down.js");
+    case "wait":
+      return await import("./wait.js");
     case "mcp":
       return await import("./mcp.js");
     case "connect":
@@ -125,6 +127,8 @@ async function importLazyModule(name: string, path: string): Promise<CommandModu
       return await import("./import.js");
     case "open":
       return await import("./open.js");
+    case "ship":
+      return await import("./ship.js");
     case "status":
       return await import("./status.js");
     case "stack":

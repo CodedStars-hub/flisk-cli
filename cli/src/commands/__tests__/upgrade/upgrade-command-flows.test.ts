@@ -40,6 +40,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "abcdef1234567\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "abcdef1234567\n";
         return "";
       });
@@ -53,6 +54,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "abcdef1234567\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "abcdef1234567\n";
         return "";
       });
@@ -67,6 +69,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "aaaaaaa111111\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "bbbbbbb222222\n";
         return "";
       });
@@ -75,7 +78,43 @@ describe("upgradeCommand action handler", () => {
       expect(res.status).toBe(0);
       expect(res.stdout).toContain("Release channel: git (origin)");
       expect(res.stdout).toContain("Updates available:");
-      expect(res.stdout).toContain("Action: fetch origin, update from origin/HEAD");
+      expect(res.stdout).toContain("Action: fetch origin, update from origin/main");
+    });
+
+    it("compares against origin/master in preflight when the default branch is master", async () => {
+      m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
+        if (args[0] === "fetch") return "";
+        if (args[0] === "symbolic-ref") return "origin/master\n";
+        if (args[0] === "rev-parse" && args[1] === "HEAD") return "abcdef1234567\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/master") return "abcdef1234567\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/main") {
+          throw new Error("fatal: ambiguous argument 'origin/main'");
+        }
+        return "";
+      });
+
+      const res = await runUpgrade([]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Already up to date with origin/master!");
+    });
+
+    it("names origin/master in the dry run plan when the default branch is master", async () => {
+      m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
+        if (args[0] === "fetch") return "";
+        if (args[0] === "symbolic-ref") return "origin/master\n";
+        if (args[0] === "rev-parse" && args[1] === "HEAD") return "aaaaaaa111111\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/master") return "bbbbbbb222222\n";
+        if (args[0] === "rev-parse" && args[1] === "origin/main") {
+          throw new Error("fatal: ambiguous argument 'origin/main'");
+        }
+        return "";
+      });
+
+      const res = await runUpgrade(["--dry-run"]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain("Updates available:");
+      expect(res.stdout).toContain("Action: fetch origin, update from origin/master");
+      expect(res.stderr).not.toContain("Could not check git remote");
     });
 
     it("warns and continues when git remote check fails", async () => {
@@ -94,6 +133,7 @@ describe("upgradeCommand action handler", () => {
       m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
         if (args[0] === "fetch") return "";
         if (args[0] === "rev-parse" && args[1] === "HEAD") return "aaaaaaa111111\n";
+        if (args[0] === "symbolic-ref") return "origin/main\n";
         if (args[0] === "rev-parse" && args[1] === "origin/main") return "bbbbbbb222222\n";
         if (args[0] === "status" && args[1] === "--porcelain") return " M cli/src/foo.ts";
         return "";
@@ -473,7 +513,7 @@ describe("upgradeCommand action handler", () => {
 
     function setupBinaryInstall(currentVersion: string): string {
       const binaryPath = join(realpathSync(getTmp()), "flisk");
-      writeFileSync(binaryPath, "ELF");
+      writeFileSync(binaryPath, "\x7fELF");
       m.findOnPathMock.mockReturnValue(binaryPath);
       Object.defineProperty(process, "execPath", { value: binaryPath, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");
@@ -624,6 +664,38 @@ describe("upgradeCommand action handler", () => {
       });
     });
 
+    it("reports a failed version lookup in the JSON envelope with --dry-run --json --all (#1109)", async () => {
+      const npmBin = join(getTmp(), "node_modules", ".bin", "flisk");
+      const bunBin = join(getTmp(), ".bun", "bin", "flisk");
+      mkdirSync(dirname(npmBin), { recursive: true });
+      mkdirSync(dirname(bunBin), { recursive: true });
+      writeFileSync(npmBin, "#!/bin/sh");
+      writeFileSync(bunBin, "#!/bin/sh");
+      m.findOnPathMock.mockReturnValue(npmBin);
+      m.findAllOnPathMock.mockReturnValue([npmBin, bunBin]);
+      m.getPackageVersionMock.mockReturnValue("1.3.0");
+      m.npmViewMock.mockImplementation(() => {
+        throw Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" });
+      });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+      const res = await runUpgrade(["--dry-run", "--json", "--all"]);
+
+      expect(res.status).toBe(1);
+      expect(res.stderr).toBe("Could not determine latest version\n");
+      expect(JSON.parse(res.stdout)).toEqual({
+        schemaVersion: 1,
+        data: null,
+        errors: [
+          expect.objectContaining({
+            code: "COMMAND_FAILED",
+            message: "Could not determine latest version",
+            suggestions: expect.arrayContaining([expect.stringContaining("npm registry access")]),
+          }),
+        ],
+      });
+    });
+
     function setupGitCheckout(): string {
       const gitDir = join(getTmp(), "json-repo");
       const binDir = join(gitDir, "flisk-cli", "bin");
@@ -638,7 +710,7 @@ describe("upgradeCommand action handler", () => {
 
     it("reports a release lookup failure, not an unsupported OS, on a supported platform", async () => {
       const binaryPath = join(realpathSync(getTmp()), "flisk");
-      writeFileSync(binaryPath, "ELF");
+      writeFileSync(binaryPath, "\x7fELF");
       m.findOnPathMock.mockReturnValue(binaryPath);
       Object.defineProperty(process, "execPath", { value: binaryPath, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");

@@ -28,4 +28,12 @@ describe("install-deps.sh template", () => {
       expect(lines[end]).toMatch(/# NOSONAR S6505: \S/);
     }
   });
+
+  it("passes bun install only flags it supports (no --concurrent-tasks, #993)", () => {
+    for (const text of texts) {
+      expect(text).not.toContain("--concurrent-tasks");
+      expect(text).toContain('--network-concurrency "$BUN_INSTALL_CONCURRENCY"');
+      expect(text).toContain('--concurrent-scripts "$BUN_INSTALL_CONCURRENCY"');
+    }
+  });
 });

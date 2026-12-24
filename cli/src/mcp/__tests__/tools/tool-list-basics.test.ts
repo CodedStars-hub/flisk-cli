@@ -130,6 +130,41 @@ describe("tool list", () => {
     });
   });
 
+  it.each(["_sess_1", "-sess", "ABC_123", "s".repeat(128)])(
+    "forwards valid agent session IDs %s unchanged",
+    async (sessionId) => {
+      const { tools, seen } = recordingTools('{"schemaVersion":1,"data":[],"errors":[]}');
+      const tool = tools.find((t) => t.name === "agent_sessions");
+      await tool?.handler({ resource: "bot", sessionId });
+      expect(seen).toEqual([
+        {
+          args: ["agent", "sessions", "bot", `--session-id=${sessionId}`, "--json"],
+          cwd: undefined,
+        },
+      ]);
+    },
+  );
+
+  it.each(["sess.123", "", "a/b", "a b", "s".repeat(129), 123])(
+    "rejects invalid agent session IDs %j before spawning the CLI",
+    async (sessionId) => {
+      const { tools, seen } = recordingTools("");
+      const tool = tools.find((t) => t.name === "agent_sessions");
+      await expect(tool?.handler({ resource: "bot", sessionId })).rejects.toThrow(
+        /Invalid session id/,
+      );
+      expect(seen).toEqual([]);
+    },
+  );
+
+  it("advertises the agent session ID constraint without requiring it", () => {
+    const tool = createFliskTools().find((t) => t.name === "agent_sessions");
+    expect(tool?.inputSchema).toMatchObject({
+      required: ["resource"],
+      properties: { sessionId: { pattern: "^[A-Za-z0-9_-]{1,128}$", maxLength: 128 } },
+    });
+  });
+
   it("forwards problemsOnly and noPing flags to doctor command", async () => {
     const seen: { args: string[]; cwd?: string }[] = [];
     const tools = createFliskTools(async (args, options) => {

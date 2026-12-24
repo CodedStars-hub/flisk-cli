@@ -4,7 +4,7 @@ RUN apk add --no-cache git
 RUN mkdir -p /work && chown node:node /work
 USER node
 WORKDIR /work
-RUN npx --yes nuxi@latest init app --template minimal --no-install --packageManager npm --gitInit=false </dev/null
+RUN npx --ignore-scripts --yes nuxi@latest init app --template minimal --no-install --packageManager npm --gitInit=false </dev/null
 WORKDIR /work/app
 # The scaffolder writes no lockfile, so there is nothing for `npm ci` to install from.
 RUN npm install --ignore-scripts

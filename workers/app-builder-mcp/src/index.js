@@ -18,14 +18,13 @@ const PAGE = `<!doctype html>
 <title>Flisk Build: make an app from plain words</title>
 <meta name="description" content="Tell your AI what app you want. It plans the parts and gives you the exact commands to build and run it on your own computer.">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://flisk.si/assets/fonts/flisk-sans.css?v=1">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font:16px/1.25 Figtree,ui-sans-serif,system-ui,sans-serif;color:#1c1c1c;background:#fcfbf8;color-scheme:light}
+body{font:400 16px/1.25 "Flisk Sans",ui-sans-serif,system-ui,sans-serif;letter-spacing:normal;color:#1c1c1c;background:#fcfbf8;color-scheme:light}
 a{color:inherit;text-decoration:none}
 header{position:absolute;z-index:2;top:12px;left:53px;right:53px;height:32px;display:flex;align-items:center;justify-content:space-between}
-.logo{display:flex;align-items:center;gap:5px;font-weight:600;font-size:22px;letter-spacing:-.04em}
+.logo{display:flex;align-items:center;gap:5px;font-weight:600;font-size:22px;letter-spacing:-.016em}
 nav{position:absolute;left:50%;transform:translateX(-50%);display:flex;font-size:14px;color:#2f2e2c;white-space:nowrap}
 nav a{padding:0 12px;line-height:32px}
 .acts{display:flex;gap:13px;font-size:14px}
@@ -47,10 +46,10 @@ radial-gradient(13.5% 41.7% at 50% 78.5%,#f782e5c4 0%,#f782e5aa 25%,#f782e579 45
 radial-gradient(20.2% 18.1% at 15% 71.6%,#ff81e0ff 0%,#ff81e0de 25%,#ff81e09e 45%,#ff81e04f 65%,#ff81e01a 82%,#ff81e000 100%),
 radial-gradient(40.5% 26.2% at 50.1% 25.9%,#fcf6f9ff 0%,#fcf6f9de 25%,#fcf6f99e 45%,#fcf6f94f 65%,#fcf6f91a 82%,#fcf6f900 100%),
 linear-gradient(180deg,#fcfbf8 22%,#f7f7f7 30%,#cedbf9 38%,#93b2fb 46%,#6093ff 54%,#5b7fec 62%,#be87f1 70%,#ff82e1 78%,#fd81e4 86%,#fd6fd0 93%,#ff4995 100%)}
-h1{position:absolute;left:0;right:0;top:258px;font-size:52px;line-height:52px;font-weight:600;letter-spacing:-.04em;white-space:nowrap}
+h1{position:absolute;left:0;right:0;top:258px;font-size:52px;line-height:52px;font-weight:450;letter-spacing:-.016em;white-space:nowrap}
 .sub{position:absolute;left:16px;right:16px;top:322px;line-height:20px;color:#63635f}
 form{position:absolute;left:50%;transform:translateX(-50%);top:382px;width:659px;max-width:calc(100% - 24px);background:#fff;border-radius:28px;padding:12px;box-shadow:0 10px 30px #1c1c1c1a;text-align:left}
-textarea{display:block;width:100%;height:40px;max-height:176px;overflow-y:auto;margin-bottom:4px;border:0;outline:0;resize:none;background:none;color:inherit;font:16px/24px Figtree,ui-sans-serif,system-ui,sans-serif;padding:8px 8px 0}
+textarea{display:block;width:100%;height:40px;max-height:176px;overflow-y:auto;margin-bottom:4px;border:0;outline:0;resize:none;background:none;color:inherit;font:400 16px/24px "Flisk Sans",ui-sans-serif,system-ui,sans-serif;padding:8px 8px 0}
 textarea::placeholder{color:#6f6f6b}
 form:focus-within{box-shadow:0 10px 30px #1c1c1c33;outline:3px solid #086fff;outline-offset:3px}
 .note{font-size:12px;color:#a33;padding:0 8px}
@@ -58,13 +57,13 @@ form:focus-within{box-shadow:0 10px 30px #1c1c1c33;outline:3px solid #086fff;out
 .ic{width:32px;height:32px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:none;cursor:pointer;color:#77776f}
 .plus{box-shadow:0 0 0 1px #0000000f;margin-right:auto}
 .ic svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
-select{border:0;background:none;color:#6f6f6b;font:14px Figtree,ui-sans-serif,sans-serif;height:32px;cursor:pointer;appearance:none;-webkit-appearance:none;padding-right:20px}
+select{border:0;background:none;color:#6f6f6b;font:14px "Flisk Sans",ui-sans-serif,sans-serif;height:32px;cursor:pointer;appearance:none;-webkit-appearance:none;padding-right:20px}
 .chev{width:12px;height:12px;flex:none;margin:0 6px 0 -24px;pointer-events:none;fill:none;stroke:#6f6f6b;stroke-width:1.4;stroke-linecap:round}
 .send{background:#0b0b0b;color:#fff}
 textarea:placeholder-shown~.row .send{display:none}
 textarea:not(:placeholder-shown)~.row .mic{display:none}
 section{max-width:44rem;margin:0 auto;padding:3rem 1.25rem 4rem;color:#5f5f5d;font-size:.9rem;line-height:1.6}
-section h2{color:#1c1c1c;font-size:1.25rem}
+section h2{color:#1c1c1c;font-size:1.25rem;font-weight:450;letter-spacing:-.016em}
 section p{margin-top:.8rem}
 section a{text-decoration:underline}
 code{font:13px ui-monospace,Menlo,monospace;word-break:break-all}
@@ -72,7 +71,7 @@ code{font:13px ui-monospace,Menlo,monospace;word-break:break-all}
 @media(max-width:640px){.hero:before{inset:0 -45%}h1{top:200px;font-size:36px;line-height:40px;white-space:normal;padding:0 16px}.sub{top:292px}form{top:360px}}
 </style>
 <script defer data-domain="build.flisk.si" src="https://flisk.sh/a.js"></script>
-</head>
+<script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script></head>
 <body>
 <header>
 <a class="logo" href="/"><img src="/icon.svg" alt="" width="22" height="22">Flisk</a>
@@ -101,7 +100,7 @@ code{font:13px ui-monospace,Menlo,monospace;word-break:break-all}
 <p>Tools: plan_app, list_app_starters</p>
 <p>Try it without an AI: <code>npx @flisk-sh/flisk demo</code></p>
 <p><a href="${SOURCE}">See how to add it</a></p>
-<p>Privacy: the MCP server stores and logs nothing, with no account and no key. What you type in the box above goes to chat.flisk.si.</p>
+<p>Privacy: the MCP server stores and logs nothing, with no account and no key. What you type in the box above goes to chat.flisk.si. The typeface, Flisk Sans, loads from GitHub (raw.githubusercontent.com, with its stylesheet from flisk.si), so GitHub receives your IP address.</p>
 </section>
 </main>
 <script>

@@ -69,4 +69,10 @@ export interface ServiceRuntimeState {
   blockedBy?: string[];
   /** The exit code of the process that ran most recently, when one is on record. */
   exitCode?: number | null;
+  /** Automatic retries of a local process during the current supervised run. */
+  restartCount?: number;
+  /** Last recorded exit code, including when the replacement process is currently ready. */
+  lastExitCode?: number | null;
+  /** Repeated automatic restarts within the crash-loop detection window. */
+  crashLooping?: boolean;
 }

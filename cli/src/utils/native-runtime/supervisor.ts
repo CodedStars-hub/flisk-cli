@@ -4,12 +4,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { clearMigratorOutputs } from "../migrator-output.js";
 import { removeNativeContainers } from "../native-container.js";
-import {
-  appendNativeRunExit,
-  appendNativeRunStart,
-  latestNativeRunId,
-  maxNativeLogSeq,
-} from "../native-log.js";
+import { latestNativeRunId, maxNativeLogSeq, NativeLogWriter } from "../native-log.js";
 import { type ProcessStartTimeReader, processStartTime } from "../process-identity.js";
 import { createEnvRedactor, OUTPUT_WITHHELD, secretValuesFromEnv } from "../secret-redaction.js";
 import {
@@ -74,10 +69,12 @@ const DEFAULT_RESTART_DELAY_MS = 250;
 const MAX_RESTART_DELAY_MS = 5_000;
 /** How long an exited `docker run` waits for its last stderr line before onExit decides (#530). */
 const EXIT_SETTLE_MS = 1_000;
-/** A process that ran at least this long before exiting crashed "slowly": its restart delay starts over. */
 /** How often startup checks for the next process after one exited before it was ready. */
 const STARTUP_RETRY_POLL_MS = 25;
+/** A process that ran at least this long resets the consecutive quick-crash limit. */
 const QUICK_CRASH_MS = 10_000;
+const CRASH_LOOP_WINDOW_MS = 60_000;
+const CRASH_LOOP_THRESHOLD = 3;
 /**
  * The notice a wrapper such as `bun run` prints when the signal Flisk sent it ends its script (#113). During a stop that is
  * the clean shutdown, not a failure, so the terminal line is dropped. The log keeps it, and a real crash never matches.
@@ -97,8 +94,10 @@ export function restartDelayForCrash(
 
 export class NativeSupervisor {
   private readonly services = new Map<string, RunningService>();
-  /** Known size of each service log, shared by its stdout and stderr writers, for rotation (#3720). */
-  private readonly logSizes = new Map<string, number>();
+  /** One held-open log stream per service, shared by its stdout, stderr and run markers (#867). */
+  private readonly logWriters = new Map<string, NativeLogWriter>();
+  /** Forces a pending exit marker and log close for a service whose streams have not drained yet (#867). */
+  private readonly pendingLogCloses = new Map<string, () => void>();
   /** Last run id handed out per service; seeded from the log files so a new `up` continues the sequence (#4693). */
   private readonly runIds = new Map<string, number>();
   private readonly migratorOutputs = new Map<string, Record<string, string>>();
@@ -158,6 +157,9 @@ export class NativeSupervisor {
         plan,
         startedAt: 0,
         quickCrashes: 0,
+        restartCount: 0,
+        restartTimestamps: [],
+        crashLooping: false,
         gaveUp: false,
         isReady: false,
         reprobeFailures: 0,
@@ -379,6 +381,7 @@ export class NativeSupervisor {
         wave.map(async (name) => {
           const service = this.services.get(name) as RunningService;
           if (service.restartTimer) clearTimeout(service.restartTimer);
+          this.stopStabilityTimer(service);
           this.stopReprobe(service);
           const pid = service.child?.pid;
           if (pid && service.child?.exitCode === null && service.child.signalCode === null) {
@@ -390,6 +393,9 @@ export class NativeSupervisor {
     if ([...this.services.values()].some((service) => service.plan.container)) {
       removeNativeContainers(this.projectRoot);
     }
+    // Land any exit marker still waiting on a drain, then flush and close every service log stream (#867).
+    for (const finish of [...this.pendingLogCloses.values()]) finish();
+    await Promise.all([...this.logWriters.values()].map((writer) => writer.close()));
     rmSync(nativeRunStatePath(this.projectRoot), { force: true });
     clearMigratorOutputs(this.projectRoot);
   }
@@ -451,25 +457,40 @@ export class NativeSupervisor {
     return String(next);
   }
 
+  /** The service's log writer, created on its first spawn and held open across restarts (#867). */
+  private logWriterFor(name: string, path: string): NativeLogWriter {
+    let writer = this.logWriters.get(name);
+    if (!writer) {
+      writer = new NativeLogWriter(path);
+      this.logWriters.set(name, writer);
+    }
+    return writer;
+  }
+
   /** A full disk must not turn a run marker into a reason for the service to stop. */
-  private writeRunStart(path: string, runId: string, pid: number | undefined): void {
+  private writeRunStart(writer: NativeLogWriter, runId: string, pid: number | undefined): void {
     try {
-      appendNativeRunStart(path, runId, pid, this.logSizes);
+      writer.writeRunStart(runId, pid);
     } catch {
       // The terminal note and the service still work without the marker.
     }
   }
 
-  private writeRunExit(path: string, runId: string, code: number | null): void {
+  private writeRunExit(writer: NativeLogWriter, runId: string, code: number | null): void {
     try {
-      appendNativeRunExit(path, runId, code, this.logSizes);
+      writer.writeRunExit(runId, code);
     } catch {
       // The terminal note and the service still work without the marker.
     }
+    // The run is over: close its log stream now, crash or clean exit alike, so a service that exhausts
+    // its restarts does not retain the handle until stop(). The next run reopens it on its start marker,
+    // and the writer queues that marker behind this close, so ordering survives a fast restart (#867).
+    void writer.close();
   }
 
   private spawn(service: RunningService): void {
     const { plan } = service;
+    this.stopStabilityTimer(service);
     const logPath = nativeLogPath(this.projectRoot, plan.name);
     if (plan.job) prepareJobRun(this.projectRoot, plan, this.migratorOutputs);
     service.startedAt = Date.now();
@@ -501,13 +522,34 @@ export class NativeSupervisor {
     service.identityReady = undefined;
     const pid = child.pid;
     const runId = this.nextRunId(plan.name, logPath);
-    this.writeRunStart(logPath, runId, pid);
+    const logWriter = this.logWriterFor(plan.name, logPath);
+    // A previous run still waiting on its streams to drain lands its exit marker and close first,
+    // so it can never appear after this run's start marker (#867).
+    this.pendingLogCloses.get(plan.name)?.();
+    this.writeRunStart(logWriter, runId, pid);
     let exitRecorded = false;
+    let exitFinished = false;
+    let drained: Promise<void> = Promise.resolve();
     // Both a normal exit and a spawn error close the run; recording once avoids two markers when Node emits both.
+    // The marker waits for stdout and stderr to drain so it lands after the run's last lines, but a
+    // descendant that inherited the pipes can hold them open past the exit (#4693): the settle timeout,
+    // the next spawn, or stop() then forces the marker and close, and later output stays out of the log.
     const recordExit = (code: number | null): void => {
       if (exitRecorded) return;
       exitRecorded = true;
-      this.writeRunExit(logPath, runId, code);
+      const finish = (): void => {
+        if (exitFinished) return;
+        exitFinished = true;
+        if (this.pendingLogCloses.get(plan.name) === finish) {
+          this.pendingLogCloses.delete(plan.name);
+        }
+        this.writeRunExit(logWriter, runId, code);
+      };
+      this.pendingLogCloses.set(plan.name, finish);
+      const settle = new Promise<void>((resolve) => {
+        setTimeout(resolve, EXIT_SETTLE_MS).unref?.();
+      });
+      void Promise.race([drained, settle]).then(finish);
     };
     if (pid !== undefined) {
       service.identityReady = this.readStartTime(pid).then((startTime) => {
@@ -539,11 +581,10 @@ export class NativeSupervisor {
       startedNote = `started: ${OUTPUT_WITHHELD}`;
     }
     this.events.onNote?.(plan.name, startedNote);
-    pipeServiceStreams(plan.name, child, {
-      logPath,
+    drained = pipeServiceStreams(plan.name, child, {
       seq: this.seq,
-      isCurrentRun: () => service.child === child,
-      logSizes: this.logSizes,
+      isCurrentRun: () => service.child === child && !exitFinished,
+      logWriter,
       redactLine: this.redactLine,
       onLine: (name, line, stream) => {
         service.lastOutputAt = Date.now();
@@ -578,6 +619,7 @@ export class NativeSupervisor {
       }
       this.onExit(service, child, code, signal);
     });
+    // Publish the new PID and restart metadata even while the identity lookup and readiness probe are pending.
     this.saveState();
   }
 
@@ -588,7 +630,10 @@ export class NativeSupervisor {
     signal: NodeJS.Signals | null,
   ): void {
     if (this.stopping || service.child !== child || service.restarting) return;
+    if (service.restartTimer) clearTimeout(service.restartTimer);
+    service.restartTimer = undefined;
     this.stopReprobe(service);
+    this.stopStabilityTimer(service);
     service.isReady = false;
     service.lastExitCode = code;
     service.lastExit = { code, signal };
@@ -649,6 +694,7 @@ export class NativeSupervisor {
     // 127 is deterministic: the same command fails the same way on every restart, so fail on the first attempt (#116).
     if (service.lastExitCode === 127) {
       service.gaveUp = true;
+      this.saveState();
       this.events.onNote?.(
         service.plan.name,
         `${how}${missing}; the command cannot run as written, so it is not restarted. Fix it, then run flisk up again.`,
@@ -657,21 +703,45 @@ export class NativeSupervisor {
     }
     if (service.quickCrashes >= MAX_QUICK_CRASHES) {
       service.gaveUp = true;
+      this.saveState();
       this.events.onNote?.(
         service.plan.name,
         `${how}${missing}; it exited ${MAX_QUICK_CRASHES} times in a row, so it is not restarted. Fix it, then run flisk up again.`,
       );
       return;
     }
-    const delay = restartDelayForCrash(service.quickCrashes, this.options.restartDelayMs);
+    const delay = this.retryDelay(service);
     this.events.onNote?.(service.plan.name, `${how}${missing}; restarting in ${delay / 1000}s`);
-    service.restartTimer = setTimeout(() => this.respawn(service), delay);
+    service.restartTimer = setTimeout(() => this.respawn(service, true), delay);
+  }
+
+  /** Include crashes after the quick-crash interval when calculating the next retry delay. */
+  private retryDelay(service: RunningService): number {
+    const cutoff = Date.now() - CRASH_LOOP_WINDOW_MS;
+    service.restartTimestamps = service.restartTimestamps.filter((time) => time > cutoff);
+    const count = service.plan.container
+      ? service.quickCrashes
+      : Math.max(service.quickCrashes, service.restartTimestamps.length + 1);
+    return restartDelayForCrash(count, this.options.restartDelayMs);
   }
 
   /** Starts a service again after it exited, and reports when it is ready again. */
-  private respawn(service: RunningService): void {
+  private respawn(service: RunningService, crashRetry = false): void {
     service.restartTimer = undefined;
     if (this.stopping) return;
+    if (crashRetry && !service.plan.container) {
+      const now = Date.now();
+      service.restartCount += 1;
+      service.lastRestartAt = now;
+      service.restartTimestamps = service.restartTimestamps.filter(
+        (time) => time > now - CRASH_LOOP_WINDOW_MS,
+      );
+      service.restartTimestamps.push(now);
+      if (!service.crashLooping && service.restartTimestamps.length >= CRASH_LOOP_THRESHOLD) {
+        service.crashLooping = true;
+        this.events.onNote?.(service.plan.name, "crash-looping; retrying with backoff");
+      }
+    }
     this.spawn(service);
     const child = service.child;
     void waitForServiceReady(service.plan, {
@@ -684,7 +754,7 @@ export class NativeSupervisor {
       timeoutMs: this.options.readyTimeoutMs,
     }).then(async (isReady) => {
       await service.identityReady;
-      if (!isReady || this.stopping) return;
+      if (!isReady || this.stopping || service.child !== child || !isChildRunning(child)) return;
       service.isReady = true;
       this.saveState();
       this.events.onNote?.(service.plan.name, "ready again");
@@ -699,6 +769,7 @@ export class NativeSupervisor {
    */
   private startReprobe(service: RunningService): void {
     this.stopReprobe(service);
+    this.startStabilityTimer(service);
     if (
       this.stopping ||
       service.plan.healthCheckDisabled ||
@@ -723,6 +794,35 @@ export class NativeSupervisor {
     service.reprobeTimer = undefined;
   }
 
+  private stopStabilityTimer(service: RunningService): void {
+    if (service.stabilityTimer) clearTimeout(service.stabilityTimer);
+    service.stabilityTimer = undefined;
+  }
+
+  /** A successful probe alone cannot clear a crash loop. The same child must stay ready for a full window. */
+  private startStabilityTimer(service: RunningService): void {
+    if (!service.crashLooping || service.stabilityTimer || !service.isReady || this.stopping)
+      return;
+    const child = service.child;
+    service.stabilityTimer = setTimeout(() => {
+      service.stabilityTimer = undefined;
+      if (
+        this.stopping ||
+        service.restarting ||
+        service.child !== child ||
+        !isChildRunning(child) ||
+        !service.isReady
+      )
+        return;
+      service.crashLooping = false;
+      service.restartTimestamps = [];
+      service.quickCrashes = 0;
+      this.saveState();
+      this.events.onNote?.(service.plan.name, "stable again; crash loop cleared");
+    }, CRASH_LOOP_WINDOW_MS);
+    service.stabilityTimer.unref();
+  }
+
   private async reprobeOnce(
     service: RunningService,
     settings: { intervalMs: number; retries: number; onFailure: "report" | "restart" },
@@ -737,6 +837,7 @@ export class NativeSupervisor {
       service.reprobeFailures = 0;
       service.unhealthyReason = undefined;
       service.isReady = true;
+      this.startStabilityTimer(service);
       this.saveState();
       this.events.onNote?.(service.plan.name, "ready again");
       this.resumeDependents(service.plan.name);
@@ -748,6 +849,7 @@ export class NativeSupervisor {
     const reason = reprobeFailureReason(service.plan, service.reprobeFailures);
     service.unhealthyReason = reason;
     service.isReady = false;
+    this.stopStabilityTimer(service);
     this.saveState();
     this.events.onNote?.(service.plan.name, `unhealthy: ${reason}`);
     if (settings.onFailure === "restart" && service.plan.restart) {
@@ -769,7 +871,7 @@ export class NativeSupervisor {
       );
       return;
     }
-    const delay = restartDelayForCrash(service.quickCrashes, this.options.restartDelayMs);
+    const delay = this.retryDelay(service);
     this.events.onNote?.(
       service.plan.name,
       `unhealthy (${reason}); restarting in ${delay / 1000}s`,
@@ -783,7 +885,7 @@ export class NativeSupervisor {
         try {
           const pid = child?.pid;
           if (pid && isChildRunning(child)) await stopProcessGroup(pid, this.options.stopTimeoutMs);
-          if (!this.stopping) this.respawn(service);
+          if (!this.stopping) this.respawn(service, true);
         } finally {
           // The old process's exit is expected: onExit ignores it while `restarting` is set.
           service.restarting = false;

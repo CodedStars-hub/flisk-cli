@@ -5,7 +5,7 @@ ENV STRAPI_TELEMETRY_DISABLED=true CI=true
 RUN mkdir -p /work && chown node:node /work
 USER node
 WORKDIR /work
-RUN npx --yes create-strapi-app@latest app --non-interactive --typescript --use-npm --no-run \
+RUN npx --ignore-scripts --yes create-strapi-app@latest app --non-interactive --typescript --use-npm --no-run \
     --skip-cloud --no-example --no-git-init --dbclient sqlite </dev/null
 WORKDIR /work/app
 # The generated .env has `DATABASE_FILENAME=` (empty), which makes config/database.ts resolve the SQLite path to the app folder

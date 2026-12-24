@@ -66,6 +66,14 @@ describe("lightweight command specs", () => {
       .filter((name) => !(name in LAZY_COMMANDS));
     expect(missing).toEqual([]);
   });
+
+  it("imports every lazy command module and finds its exported Command (#693)", async () => {
+    const { LAZY_COMMANDS, importLazyModule } = await import("../lazy-command.js");
+    for (const [name, entry] of Object.entries(LAZY_COMMANDS)) {
+      const mod = await importLazyModule(name, entry.module);
+      expect(mod[entry.exportName], `flisk ${name}: ${entry.exportName}`).toBeDefined();
+    }
+  });
 });
 
 const cliDir = resolve(fileURLToPath(new URL("../../..", import.meta.url)));

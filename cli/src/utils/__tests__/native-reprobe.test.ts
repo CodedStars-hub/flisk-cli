@@ -191,7 +191,12 @@ describe("native ready-service re-probe (#4692)", () => {
 
     writeFileSync(join(root, "hang"), "");
     await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(nativeServiceStates(root, ["api"]).api).toEqual({ status: "ready" });
+    expect(nativeServiceStates(root, ["api"]).api).toEqual({
+      status: "ready",
+      restartCount: 0,
+      lastExitCode: null,
+      crashLooping: false,
+    });
     expect(notes.some((note) => note.includes("unhealthy"))).toBe(false);
     expect(existsSync(join(root, "hang"))).toBe(false);
   }, 20_000);

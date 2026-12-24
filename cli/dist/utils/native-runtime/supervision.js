@@ -66,14 +66,36 @@ export function signalGroup(pid, signal, platform = process.platform, killTree =
         }
     }
 }
-async function waitForExit(pid, timeoutMs) {
+/**
+ * True while the process runs. A zombie (exited, not yet reaped by its parent) counts as gone: its services are stopped and
+ * nothing is left to signal. On Linux `kill(pid, 0)` still succeeds for a zombie, so the state in /proc is read as well.
+ */
+export function isLiveProcess(pid) {
+    if (!isProcessAlive(pid))
+        return false;
+    try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        // The state follows the command name, which is wrapped in parentheses and may contain spaces.
+        const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+        return state !== "Z" && state !== "X";
+    }
+    catch {
+        return true;
+    }
+}
+/**
+ * Waits until `isLive` reports the process gone. A service is waited on until the kernel has reaped it (`isProcessAlive`), so
+ * nothing is still present under its pid when the stop returns. A supervisor that is not our child may stay a zombie, so
+ * `terminateSupervisorProcess` passes `isLiveProcess`, which counts a zombie as gone.
+ */
+async function waitForExit(pid, timeoutMs, isLive = isProcessAlive) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        if (!isProcessAlive(pid))
+        if (!isLive(pid))
             return true;
         await sleep(100);
     }
-    return !isProcessAlive(pid);
+    return !isLive(pid);
 }
 /** SIGTERM to the process group, SIGKILL after the timeout. */
 export async function stopProcessGroup(pid, timeoutMs = STOP_TIMEOUT_MS, canSignal = async () => true) {
@@ -101,13 +123,23 @@ export async function terminateSupervisorProcess(pid, timeoutMs, platform = proc
             // Gone between the check and the signal.
         }
     }
-    await waitForExit(pid, timeoutMs);
+    return waitForExit(pid, timeoutMs, isLiveProcess);
+}
+/** SIGKILL to a supervisor that did not exit on SIGTERM; its services are stopped by the caller, not by it. */
+function killSupervisorProcess(pid) {
+    try {
+        process.kill(pid, "SIGKILL");
+    }
+    catch {
+        // Gone between the check and the signal.
+    }
 }
 const defaultStopDeps = {
-    isAlive: isProcessAlive,
+    isAlive: isLiveProcess,
     startTimeOf: (pid) => processStartTime(pid),
     bootTimeMs,
     terminateSupervisor: (pid, timeoutMs) => terminateSupervisorProcess(pid, timeoutMs),
+    killSupervisor: killSupervisorProcess,
     stopGroup: (pid, startTime) => stopProcessGroup(pid, STOP_TIMEOUT_MS, async () => (await processStartTime(pid)) === startTime),
 };
 /**
@@ -164,8 +196,29 @@ export async function stopNativeRun(projectRoot, options = {}) {
     const checks = await Promise.all(Object.entries(state.services).map(async ([name, service]) => service.pid !== undefined && (await isOurs(name, service.pid, service.startTime))
         ? { name, pid: service.pid, startTime: service.startTime }
         : undefined));
+    let supervisorSurvived = false;
     if (state.pid !== process.pid && (await isOurs("flisk up", state.pid, state.pidStartTime))) {
-        await deps.terminateSupervisor(state.pid, timeoutMs);
+        const exited = await deps.terminateSupervisor(state.pid, timeoutMs);
+        // A supervisor that ignored SIGTERM is killed, after its identity is checked again, so the stop cannot hit a reused pid.
+        if (!exited &&
+            deps.isAlive(state.pid) &&
+            (await deps.startTimeOf(state.pid)) === state.pidStartTime) {
+            deps.killSupervisor(state.pid);
+            const deadline = Date.now() + timeoutMs;
+            while (deps.isAlive(state.pid) && Date.now() < deadline)
+                await sleep(100);
+            supervisorSurvived = deps.isAlive(state.pid);
+        }
+    }
+    // A supervisor that survived SIGKILL still owns its services and may restart them, so nothing is signalled and the record is kept.
+    if (supervisorSurvived) {
+        return {
+            wasRunning: ours > 0,
+            services: [],
+            supervisorPid: state.pid,
+            ...(unverified.length > 0 ? { unverified } : {}),
+            supervisorSurvived: true,
+        };
     }
     // The supervisor already stopped dependents first when it could; what is left has no order on record, so stop it together.
     await Promise.all(checks.map(async (service) => {
@@ -175,7 +228,9 @@ export async function stopNativeRun(projectRoot, options = {}) {
             await deps.stopGroup(service.pid, service.startTime);
         }
     }));
-    forget();
+    // A supervisor that survived SIGKILL keeps its record, so a later `down` can try again.
+    if (!supervisorSurvived)
+        forget();
     if (ours === 0 && reused > 0 && unverified.length === 0) {
         return { wasRunning: false, stale: true, services: [] };
     }
@@ -184,6 +239,7 @@ export async function stopNativeRun(projectRoot, options = {}) {
         services: checks.filter((service) => service !== undefined).map((service) => service.name),
         supervisorPid: state.pid,
         ...(unverified.length > 0 ? { unverified } : {}),
+        ...(supervisorSurvived ? { supervisorSurvived: true } : {}),
     };
 }
 /**
@@ -319,6 +375,9 @@ export async function restartSupervisedService(host, name, id) {
         service.isReady = false;
         service.gaveUp = false;
         service.quickCrashes = 0;
+        service.restartTimestamps = [];
+        service.crashLooping = false;
+        service.lastRestartAt = undefined;
         service.waitingFor = undefined;
         host.note(name, "restarting (requested)");
         host.spawn(service);
