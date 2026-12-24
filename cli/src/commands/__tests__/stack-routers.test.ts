@@ -106,11 +106,46 @@ if '-orders-api-project.rule=' not in entry: fail('the per-backend -project rout
 `);
   });
 
-  it("scopes an explicit traefik.host to the backend API path when the stack has two backends", () => {
-    expectPasses(`${entryFor("{'_stackBackendCount': 2, 'traefik': {'host': 'orders.test.local'}}")}
+  it("keeps an explicit traefik.host with only that host as its rule when no other backend uses it", () => {
+    expectPasses(`${entryFor("{'_stackBackendCount': 2, '_traefikHostCount': 1, 'traefik': {'host': 'orders.test.local'}}")}
+if '-orders-api.rule=Host(\`orders.test.local\`)"' not in entry: fail('the explicit router should match only its own host')
+if 'shop.backend' in entry: fail('the shared stack host is still in a rule')
+if '-orders-api-management.rule=' in entry: fail('the shared -management router is still emitted')
+`);
+  });
+
+  it("scopes an explicit traefik.host to the backend API path when two backends share the host", () => {
+    expectPasses(`${entryFor("{'_stackBackendCount': 2, '_traefikHostCount': 2, 'traefik': {'host': 'orders.test.local'}}")}
 if '-orders-api.rule=Host(\`orders.test.local\`) && (Path(\`/api/orders\`) || PathPrefix(\`/api/orders/\`))"' not in entry: fail('the explicit router should scope the host to this backend path')
 if 'shop.backend' in entry: fail('the shared stack host is still in a rule')
 if '-orders-api-management.rule=' in entry: fail('the shared -management router is still emitted')
+`);
+  });
+
+  it("counts the backends that set the same explicit traefik.host", () => {
+    expectPasses(`
+load(${registrationStar}, 'count_routable_backends_by_explicit_host')
+config = {'resources': [{'name': 'orders-api'}, {'name': 'billing-api'}, {'name': 'solo-api'}, {'name': 'plain-api'}, {'name': 'jobs'}]}
+manifests = {
+    'orders-api': {'appType': 'backend', 'traefik': {'host': 'api.test.local'}},
+    'billing-api': {'appType': 'backend', 'traefik': {'host': 'api.test.local', 'pathPrefix': '/billing'}},
+    'solo-api': {'appType': 'backend', 'traefik': {'host': 'solo.test.local'}},
+    'plain-api': {'appType': 'backend'},
+    'jobs': {'appType': 'worker', 'traefik': {'host': 'solo.test.local'}},
+}
+counts = count_routable_backends_by_explicit_host([config], manifests)
+if counts != {'api.test.local': 2, 'solo.test.local': 1}: fail('wrong counts: ' + str(counts))
+`);
+  });
+
+  it("counts one explicit host across letter case and across stacks", () => {
+    expectPasses(`
+load(${registrationStar}, 'count_routable_backends_by_explicit_host')
+shop = {'resources': [{'name': 'orders-api'}]}
+billing = {'resources': [{'name': 'billing-api', '_manifest': {'appType': 'backend', 'traefik': {'host': 'API.test.local'}}}]}
+manifests = {'orders-api': {'appType': 'backend', 'traefik': {'host': 'api.test.local'}}}
+counts = count_routable_backends_by_explicit_host([shop, billing], manifests)
+if counts != {'api.test.local': 2}: fail('wrong counts: ' + str(counts))
 `);
   });
 
