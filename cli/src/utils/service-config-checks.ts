@@ -7,6 +7,7 @@
 export {
   checkCircularDependencies,
   checkDependsOnShape,
+  checkDisabledDependsOn,
   checkUnknownDependsOn,
 } from "./service-config-checks/dependencies.js";
 

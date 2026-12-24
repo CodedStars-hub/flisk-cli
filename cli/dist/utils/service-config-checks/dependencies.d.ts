@@ -11,3 +11,8 @@ export declare function checkCircularDependencies(projectRoot?: string, resource
  * A self-dependency is a real service name, so it stays a cycle for checkCircularDependencies.
  */
 export declare function checkUnknownDependsOn(projectRoot?: string, resources?: DiscoveredResource[]): CheckResult;
+/**
+ * Local runtime only: an enabled service cannot start while a service it dependsOn is disabled, in service.json or
+ * service.local.json. The Docker runtime starts such a dependent without it, so this must not fail there.
+ */
+export declare function checkDisabledDependsOn(projectRoot?: string, resources?: DiscoveredResource[]): CheckResult;
