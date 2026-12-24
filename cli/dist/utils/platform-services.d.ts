@@ -18,6 +18,11 @@ export interface PlatformServiceNeeds {
     database: PlatformServiceNeed;
 }
 /**
+ * Resources that explicitly declare a `database` resource, `featuresEnabled: ["database-management"]`,
+ * or a `dependsOn` reference to `postgres`, `database-management`, or a `database` resource.
+ */
+export declare function explicitSharedPostgresUsers(resources: readonly DiscoveredResource[]): string[];
+/**
  * What the resources need. Backends, workers, agents, migrators and MCP servers use the shared PostgreSQL. A frontend is
  * a gateway user but not a database user unless it opts in through `database-management` in `featuresEnabled` or a
  * `dependsOn` of `postgres`/`database-management`/a `database` resource. Bring-your-own resources are only gateway users

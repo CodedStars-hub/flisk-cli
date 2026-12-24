@@ -350,5 +350,39 @@ describe("Optional Database Capability", () => {
         rmSync(root, { recursive: true, force: true });
       }
     });
+
+    it("warns in checkSharedPlatformPostgres when capabilities.database is false despite a database resource or dependsOn postgres (#1260)", () => {
+      const root = mkdtempSync(join(tmpdir(), "flisk-test-disabled-db-warn-"));
+      try {
+        writeProject(root);
+        expect(disableDatabaseCapability(root)).toBe(true);
+        mkdirSync(join(root, "services", "db"), { recursive: true });
+        writeFileSync(
+          join(root, "services", "db", "service.json"),
+          JSON.stringify({ appName: "db", appType: "database", schemaVersion: 1 }),
+        );
+        mkdirSync(join(root, "services", "api"), { recursive: true });
+        writeFileSync(
+          join(root, "services", "api", "service.json"),
+          JSON.stringify({
+            appName: "api",
+            appType: "backend",
+            port: 4000,
+            dependsOn: ["postgres"],
+            schemaVersion: 1,
+          }),
+        );
+
+        const result = checkSharedPlatformPostgres(root);
+        expect(result.didPass).toBe(true);
+        expect(result.isWarning).toBe(true);
+        expect(result.isSkipped).toBeUndefined();
+        expect(result.message).toContain("capabilities.database: false");
+        expect(result.message).toContain("db");
+        expect(result.message).toContain("api");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
   });
 });
