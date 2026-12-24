@@ -1,0 +1,1 @@
+- Flisk runs on Node.js 20.9 and newer; before, it needed 22.12. `flisk doctor` warns on Node 20, which no longer gets security fixes.

@@ -25,7 +25,7 @@
 
 Flisk is a command-line tool for local development. It runs your whole multi-service app locally with one command: every part (API, website, workers, AI agents, database) on your computer. Docker is optional: a small app runs as plain local processes, and a bigger one gets containers, one address in front of every part and live reload on Docker and Tilt. Have a `docker-compose.yml`? `flisk import` reads it. Otherwise describe each part in a small `service.json`; for the Docker path Flisk writes the Dockerfiles, the Compose file and the Tiltfile from it, and keeps them in sync. An MCP server lets Claude Code, Cursor and Codex start it, read its logs and fix it. It is free and MIT-licensed. It does not deploy: production stays with your own tools.
 
-Try it first. One command, nothing to install except Node.js 22.12+, and no Docker needed:
+Try it first. One command, nothing to install except Node.js 20.9+, and no Docker needed:
 
 ```bash
 npx @flisk-sh/flisk demo
@@ -88,7 +88,7 @@ flisk resource shop-web --type frontend --stack shop --yes
 flisk up shop
 ```
 
-That starts an orders API and a storefront behind one gateway, with Postgres and live reload, and prints their URLs. It needs [Docker](docs/start/words.md#docker), [Tilt](https://docs.tilt.dev/install.html), Node.js 22.12+ and [Bun](https://bun.sh/) 1.2+; `flisk doctor` says what is missing. A small app can skip Docker and [run as local processes](docs/run-without-docker.md).
+That starts an orders API and a storefront behind one gateway, with Postgres and live reload, and prints their URLs. It needs [Docker](docs/start/words.md#docker), [Tilt](https://docs.tilt.dev/install.html), Node.js 20.9+ and [Bun](https://bun.sh/) 1.2+; `flisk doctor` says what is missing. A small app can skip Docker and [run as local processes](docs/run-without-docker.md).
 
 Two ways in: `flisk project` starts a new app from scratch (above); `flisk import` starts from an app you already have. Already have a Compose file? `npx @flisk-sh/flisk import . && npx @flisk-sh/flisk up` (add `--dry-run` to `import` to preview).
 
@@ -301,7 +301,7 @@ Agents get durable checkpoint volumes that survive `flisk down`, sticky session 
 | Tool | Version | Install | Needed for |
 |------|---------|---------|------------|
 | **Your app's runtime** | whatever your app uses | Node.js, Python, Go, Bun, ... | Every path: it runs your code |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | npm install (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | npm install (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Docker + Tilt path only |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: the Docker + Tilt path runs in WSL2 Ubuntu, so use the Linux line there; native PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Docker + Tilt path only |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Bun install (`bun add -g @flisk-sh/flisk`), or generated JavaScript services |
@@ -321,7 +321,7 @@ Set up your machine. Pick your system:
 
 Get your Mac ready once. Paste each grey box into the [terminal](docs/start/words.md#terminal) (press Cmd+Space, type `Terminal`, press Enter) and press Enter.
 
-**1. [Node.js](docs/start/words.md#nodejs) 22.12+** from [nodejs.org](https://nodejs.org/), plus your app's own language if it is not JavaScript. That is all a small app needs: the [simplest path](docs/start/simplest.md).
+**1. [Node.js](docs/start/words.md#nodejs) 20.9+** from [nodejs.org](https://nodejs.org/), plus your app's own language if it is not JavaScript. That is all a small app needs: the [simplest path](docs/start/simplest.md).
 
 **2. Only for bigger apps** (a [database](docs/start/words.md#database), one address in front of every part, or the same [container](docs/start/words.md#container) you deploy): start Docker Desktop, OrbStack, Colima or Kiri, and install Tilt:
 
@@ -361,7 +361,7 @@ Install the CLI with npm, with Bun, as a prebuilt binary that needs no Node.js o
 npm install -g @flisk-sh/flisk
 ```
 
-This downloads Flisk with [npm](docs/start/words.md#npm), which comes with Node.js 22.12+. Check it with `flisk --version`: it prints a version number. Update later with `flisk upgrade`. Pinning a version and uninstalling: [install with npm](docs/install/npm.md).
+This downloads Flisk with [npm](docs/start/words.md#npm), which comes with Node.js 20.9+. Check it with `flisk --version`: it prints a version number. Update later with `flisk upgrade`. Pinning a version and uninstalling: [install with npm](docs/install/npm.md).
 
 **For developers:** public npm is the recommended default; to install through GitHub Packages instead, configure registry authentication as described in [GitHub Packages installation](docs/github-packages.md).
 

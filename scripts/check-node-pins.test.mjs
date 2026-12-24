@@ -22,7 +22,7 @@ test("latestByMajor finds the newest release of each line", () => {
 	assert.equal(latest.get(24), "24.22.3");
 });
 
-test("stalePins reports a pin behind its line, but not the engines floor or a current pin", () => {
+test("stalePins reports a pin behind its line, but not an engines floor or a current pin", () => {
 	const latest = latestByMajor(index);
 	const pins = [
 		{ file: "a.yml", line: 3, version: "22.12.0" },
@@ -30,8 +30,8 @@ test("stalePins reports a pin behind its line, but not the engines floor or a cu
 		{ file: "b.yml", line: 5, version: "24.22.3" },
 		{ file: "c.yml", line: 2, version: "20.1.0" },
 	];
-	assert.deepEqual(stalePins(pins, latest, "22.12.0"), ["a.yml:9: node-version 22.23.4 is behind 22.23.5, the newest release of Node 22"]);
-	assert.equal(stalePins([pins[0]], latest, null).length, 1);
+	assert.deepEqual(stalePins(pins, latest, ["20.1.0", "22.12.0"]), ["a.yml:9: node-version 22.23.4 is behind 22.23.5, the newest release of Node 22"]);
+	assert.equal(stalePins([pins[0]], latest, []).length, 1);
 });
 
 test("floorOf reads a >= engines range and nothing else", () => {

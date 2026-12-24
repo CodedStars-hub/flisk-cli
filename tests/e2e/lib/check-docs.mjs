@@ -124,7 +124,7 @@ function checkVersionFloors() {
     "Docker Compose": versionStr(floors.DOCKER_COMPOSE),
     Bun: versionStr(floors.BUN),
     Tilt: versionStr(floors.TILT),
-    "Node.js": "22.12",
+    "Node.js": "20.9",
   };
 
   const docFiles = [path.join(root, "README.md"), path.join(root, "docs", "quickstart.md")].filter(

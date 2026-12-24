@@ -32,7 +32,7 @@ flisk up shop
 | Інструмент | Версія | Встановлення | Потрібно для |
 |------|---------|---------|------------|
 | **Рантайм вашого застосунку** | той, що використовує ваш застосунок | Node.js, Python, Go, Bun, ... | Кожен шлях: він запускає ваш код |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | Встановлення через npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | Встановлення через npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Лише для шляху Docker + Tilt |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: шлях Docker + Tilt працює в Ubuntu на WSL2, тож використовуйте там рядок для Linux; нативний PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Лише для шляху Docker + Tilt |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Встановлення через Bun (`bun add -g @flisk-sh/flisk`) або згенеровані JavaScript-сервіси |

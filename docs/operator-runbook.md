@@ -19,7 +19,7 @@ One page for whoever installs, supports, or releases the Flisk CLI. Details live
 
 | Tool | Minimum |
 | --- | --- |
-| Node.js | 22.12 |
+| Node.js | 20.9 |
 | Docker Engine | 25.0 |
 | Docker Compose | 2.20.2 |
 | Tilt | 0.25.0 |

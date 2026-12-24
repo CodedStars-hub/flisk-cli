@@ -32,7 +32,7 @@ flisk up shop
 | الأداة | الإصدار | التثبيت | مطلوبة من أجل |
 |------|---------|---------|------------|
 | **بيئة تشغيل تطبيقك** | ما يستخدمه تطبيقك | Node.js، Python، Go، Bun، ... | كل المسارات: هي التي تشغّل شيفرتك |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | التثبيت عبر npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | التثبيت عبر npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+، Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | مسار Docker وTilt فقط |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: يعمل مسار Docker وTilt داخل Ubuntu على WSL2 — استخدم سطر Linux هناك؛ تثبيت PowerShell أصلي: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | مسار Docker وTilt فقط |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | التثبيت عبر Bun (`bun add -g @flisk-sh/flisk`)، أو خدمات JavaScript المولَّدة |

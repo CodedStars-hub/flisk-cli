@@ -9,7 +9,7 @@
 
 Install Flisk with [npm](../start/words.md#npm), the app store for JavaScript tools that comes with Node.js. Open your [terminal](../start/words.md#terminal) (on a Mac, press Cmd+Space, type `Terminal` and press Enter; on Windows, use the Ubuntu app from the [Windows setup](../setup/windows.md)), paste the grey box and press Enter.
 
-**Needs:** Node.js 22.12 or newer ([nodejs.org](https://nodejs.org/)).
+**Needs:** Node.js 20.9 or newer ([nodejs.org](https://nodejs.org/)).
 
 ```bash
 npm install -g @flisk-sh/flisk

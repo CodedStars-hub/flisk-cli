@@ -131,7 +131,13 @@ export const EXPECTED = [
 		file: ".github/workflows/ci.yml",
 		kind: "node-version",
 		value: "22.12.0",
-		reason: "the published-package smoke and audit run on the oldest Node that cli/package.json engines.node allows (>=22.12.0)",
+		reason: "the published-package smoke and audit run on the oldest Node that the pinned published version allows (>=22.12.0)",
+	},
+	{
+		file: ".github/workflows/ci.yml",
+		kind: "node-version",
+		value: "20.9.0",
+		reason: "the packed CLI is tested on the oldest Node that cli/package.json engines.node allows (>=20.9.0)",
 	},
 ];
 

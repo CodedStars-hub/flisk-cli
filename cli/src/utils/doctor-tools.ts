@@ -220,7 +220,7 @@ export function checkPackageRunner(
     didPass: false,
     message: "Neither npx nor bunx is on PATH - flisk import and flisk export cannot run",
     fix:
-      "Install Node.js 22.12 or later, which provides npx: https://nodejs.org/\n  Or install Bun, which provides bunx: " +
+      "Install Node.js 20.9 or later, which provides npx: https://nodejs.org/\n  Or install Bun, which provides bunx: " +
       bunInstallCommand +
       "\n  Verify: npx --version or bunx --version",
   };

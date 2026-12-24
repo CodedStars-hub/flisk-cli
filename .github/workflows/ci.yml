@@ -683,6 +683,14 @@ jobs:
           test -f flisk-example/TILT_TECH_STACK.star
           echo "✅ Installed package copies the bundled example"
 
+      # Some computers come with an old Node that their user did not choose (docs/design/adr-node-20.md).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20.9.0
+
+      - name: Run the packed CLI on the oldest supported Node
+        run: bash scripts/e2e/oldest-node-smoke.sh "$(compgen -G "$RUNNER_TEMP/cli-tarball/*.tgz" | head -1)"
+
   # Audits the contents of the pinned version already on npm (what npmx.dev shows) with the
   # same checks the package job runs on this branch's tarball. No pull request can change a
   # published tarball, so this job is not in the summary gate: it stays red, visibly, until a

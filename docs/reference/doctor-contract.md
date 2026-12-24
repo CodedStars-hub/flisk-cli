@@ -61,6 +61,10 @@ With `--fix`, `data.actions` is added (additive within schema version 1): an arr
 
 A `Flisk installs` check warns (non-blocking) when more than one distinct `flisk` binary is on `PATH`, naming each path and version.
 
+## Node.js version
+
+A `Node.js` check names the Node.js version that runs the CLI. On Node 20 it is a non-blocking warning, because Flisk works there but that line no longer gets security fixes; `--strict` escalates it to a failure.
+
 ## Package runner
 
 A `Package Runner` check reports which package runner `flisk import` and `flisk export` would use: it passes when `npx` is on `PATH`, and passes naming `bunx` when only `bunx` is found, since the commands run packages through it. When neither is on `PATH` it is a non-blocking warning (the rest of the CLI still works), which `--strict` escalates to a failure.

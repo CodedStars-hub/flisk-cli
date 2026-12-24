@@ -4,6 +4,7 @@
 
 import "./utils/env-compat-init.js";
 import "./utils/engine-env-init.js";
+import "./utils/node20-compat-init.js";
 import pkg from "../package.json" with { type: "json" };
 import { runDemoBootstrap } from "./boot/demo.js";
 import { checkHelpGates } from "./boot/error-gate.js";

@@ -11,6 +11,7 @@ import { checkIdleProjects } from "../../../utils/doctor-idle.js";
 import { checkLatestFliskVersion, checkPublishedBindAddress, checkWslProjectLocation, } from "../../../utils/doctor-machine.js";
 import { checkNativeCommands, checkNativeRuntime } from "../../../utils/doctor-native.js";
 import { checkBun, checkDockerVersions, checkPackageRunner, checkTilt, } from "../../../utils/doctor-tools.js";
+import { checkNodeVersion } from "../../../utils/node-floor.js";
 import { findProjectRoot } from "../../../utils/paths.js";
 import { checkToolchains } from "../../../utils/toolchain.js";
 import { checkDockerWslIntegration } from "../../../utils/wsl-integration.js";
@@ -36,6 +37,11 @@ const packageRunnerCheck = {
     name: "Package Runner",
     requires: null,
     run: (ctx) => checkPackageRunner({ strict: ctx.options.strict }),
+};
+const nodeVersionCheck = {
+    name: "Node.js",
+    requires: null,
+    run: (ctx) => checkNodeVersion({ strict: ctx.options.strict }),
 };
 /** The machine table for a Docker stack: the host probes, then the container-runtime gated checks. */
 export const CONTAINER_MACHINE_CHECKS = [
@@ -78,6 +84,7 @@ export const CONTAINER_MACHINE_CHECKS = [
         run: (ctx) => checkDockerVersions(ctx.cachedExec),
     },
     { name: "Bun", requires: null, run: () => checkBun() },
+    nodeVersionCheck,
     packageRunnerCheck,
     wslProjectLocationCheck,
     {
@@ -126,6 +133,7 @@ export function nativeMachineChecks(resources) {
         },
         { name: "Service commands", requires: null, run: () => checkNativeCommands(resources) },
         { name: "Service toolchains", requires: null, run: () => checkToolchains(resources) },
+        nodeVersionCheck,
         packageRunnerCheck,
         wslProjectLocationCheck,
         { name: "Flisk installs", requires: null, run: () => checkDuplicateFliskInstalls() },

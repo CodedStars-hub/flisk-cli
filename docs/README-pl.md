@@ -32,7 +32,7 @@ flisk up shop
 | Narzędzie | Wersja | Instalacja | Potrzebne do |
 |------|---------|---------|------------|
 | **Środowisko uruchomieniowe twojej aplikacji** | to, którego używa twoja aplikacja | Node.js, Python, Go, Bun, ... | Każda ścieżka: uruchamia twój kod |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | Instalacja przez npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | Instalacja przez npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Tylko ścieżka Docker + Tilt |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: ścieżka Docker + Tilt działa w Ubuntu na WSL2, więc użyj tam linii dla Linuksa; natywny PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Tylko ścieżka Docker + Tilt |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Instalacja przez Bun (`bun add -g @flisk-sh/flisk`) lub wygenerowane usługi JavaScript |

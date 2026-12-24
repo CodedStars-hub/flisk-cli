@@ -10,7 +10,7 @@ You do not need to know Docker. If you work with an AI coding agent, every lab h
 
 Install these once:
 
-- [Node.js](https://nodejs.org/) 22.12 or newer
+- [Node.js](https://nodejs.org/) 20.9 or newer
 - [Docker](https://docs.docker.com/get-docker/), running (Engine 25+, Compose 2.20.2+)
 - [Tilt](https://docs.tilt.dev/install.html)
 - [Bun](https://bun.sh/) 1.2 or newer

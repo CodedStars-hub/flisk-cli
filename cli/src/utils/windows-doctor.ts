@@ -99,7 +99,7 @@ export function checkWindowsRuntimeTools(): CheckResult {
       name: "Windows Runtime Tools",
       didPass: false,
       message: "node.exe not found on PATH for this npm installation.",
-      fix: "Install Node.js 22.12+: https://nodejs.org/\nOr use Bun (includes Node.js): https://bun.sh/install",
+      fix: "Install Node.js 20.9+: https://nodejs.org/\nOr use Bun (includes Node.js): https://bun.sh/install",
     };
   }
   return {

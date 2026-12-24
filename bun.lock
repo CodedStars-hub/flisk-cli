@@ -5,7 +5,7 @@
     "": {
       "name": "@flisk-sh/flisk",
       "dependencies": {
-        "commander": "^15.0.0",
+        "commander": "^14.0.3",
       },
       "devDependencies": {
         "@types/node": "^26.6.5",
@@ -23,7 +23,7 @@
         "flisk": "bin/flisk.js",
       },
       "dependencies": {
-        "commander": "^15.0.0",
+        "commander": "^14.0.3",
       },
       "devDependencies": {
         "@biomejs/biome": "^2.5.13",
@@ -386,7 +386,7 @@
 
     "code-excerpt": ["code-excerpt@4.0.0", "", { "dependencies": { "convert-to-spaces": "^2.0.1" } }, "sha512-xxodCmBen3iy2i0WtAK8FlFNrRzjUqjRsMfho58xT/wvZU1YTM3fCnRjcy1gJPMepaRlgm/0e6w8SpWHpn3/cA=="],
 
-    "commander": ["commander@15.1.0", "", {}, "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="],
+    "commander": ["commander@14.0.3", "", {}, "sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw=="],
 
     "content-type": ["content-type@2.1.0", "", {}, "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag=="],
 

@@ -10,7 +10,7 @@
 
 Get your Omarchy computer ready for Flisk. You do this once. [Omarchy](https://omarchy.org/) is Arch Linux with Hyprland, so the usual Arch packages work. Run these in a [terminal](../start/words.md#terminal) (press Super+Enter to open one): copy each grey box, paste it and press Enter. A command that starts with `sudo` runs as the computer's administrator, so it asks for your password. Never written code? [Start here](../start/first-time.md).
 
-**1. Node.js 22.12 or newer**, plus your app's own runtime. [Node.js](../start/words.md#nodejs) is a free program that Flisk runs on, and [npm](../start/words.md#npm) comes with it. If your app is written in something else, such as Python, install that too. For a small app, that is all you need: the [simplest path](../start/simplest.md) runs each [part of your app](../start/words.md#app-parts) as a normal program on your computer (your services run as local processes). This command installs Node.js and npm with `pacman`, Arch's own app installer:
+**1. Node.js 20.9 or newer**, plus your app's own runtime. [Node.js](../start/words.md#nodejs) is a free program that Flisk runs on, and [npm](../start/words.md#npm) comes with it. If your app is written in something else, such as Python, install that too. For a small app, that is all you need: the [simplest path](../start/simplest.md) runs each [part of your app](../start/words.md#app-parts) as a normal program on your computer (your services run as local processes). This command installs Node.js and npm with `pacman`, Arch's own app installer:
 
 ```bash
 sudo pacman -S --needed nodejs npm

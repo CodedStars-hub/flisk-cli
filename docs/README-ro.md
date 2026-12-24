@@ -32,7 +32,7 @@ flisk up shop
 | Unealtă | Versiune | Instalare | Necesară pentru |
 |------|---------|---------|------------|
 | **Runtime-ul aplicației tale** | orice folosește aplicația ta | Node.js, Python, Go, Bun, ... | Orice cale: îți rulează codul |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | Instalare cu npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | Instalare cu npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Doar pentru calea Docker + Tilt |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: calea Docker + Tilt rulează în Ubuntu pe WSL2, așa că folosește acolo linia pentru Linux; instalare nativă în PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Doar pentru calea Docker + Tilt |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Instalare cu Bun (`bun add -g @flisk-sh/flisk`) sau servicii JavaScript generate |

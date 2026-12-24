@@ -32,7 +32,7 @@ flisk up shop
 | Công cụ | Phiên bản | Cài đặt | Cần cho |
 |------|---------|---------|------------|
 | **Runtime của ứng dụng bạn** | bất kỳ runtime nào ứng dụng bạn dùng | Node.js, Python, Go, Bun, ... | Mọi cách chạy: nó chạy mã của bạn |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | Cài đặt bằng npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | Cài đặt bằng npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Chỉ cách chạy Docker + Tilt |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: cách chạy Docker + Tilt chạy trong Ubuntu trên WSL2, nên dùng dòng lệnh Linux ở đó; cài đặt native trong PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Chỉ cách chạy Docker + Tilt |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Cài đặt bằng Bun (`bun add -g @flisk-sh/flisk`), hoặc các dịch vụ JavaScript được tạo |

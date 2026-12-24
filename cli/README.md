@@ -6,7 +6,7 @@ Flisk runs your whole app on your computer with one command. It is not a deploy 
 
 New to contributing? Start with the [step-by-step contributor guide](../docs/contributing/README.md). To add a Vite frontend framework, see the [frontend provider guide](../docs/frontend-framework-providers.md).
 
-**Try it with no Docker:** `npx @flisk-sh/flisk demo` needs only Node.js 22.12+. Without Docker or Tilt (or on native Windows) it starts a small menu app as two local processes in about a second and opens it; with Docker and Tilt it starts the full restaurant demo. `flisk up --dry-run` previews any project without Docker or Tilt.
+**Try it with no Docker:** `npx @flisk-sh/flisk demo` needs only Node.js 20.9+. Without Docker or Tilt (or on native Windows) it starts a small menu app as two local processes in about a second and opens it; with Docker and Tilt it starts the full restaurant demo. `flisk up --dry-run` previews any project without Docker or Tilt.
 
 **Pick your own stack:** `npx @flisk-sh/flisk create` asks what you are building with arrow keys and Enter, and offers every website framework, API language and starter Flisk's generators know (type to filter). The default runs on your computer with no Docker, Tilt or database; choose "I know what I want: let me choose every part" to pick the framework and language, or to add queues, databases, workers and agents (those use Docker and Tilt). `--dry-run` shows the commands it would run.
 

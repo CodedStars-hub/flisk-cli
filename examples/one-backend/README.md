@@ -4,7 +4,7 @@ This example is one authored `service.json` and one small Hono service. Flisk cr
 
 ## Prerequisites
 
-Install Docker (Desktop, OrbStack, or Colima), Tilt 0.25.0 or newer, Bun 1.2.0 or newer, Node.js 22.12 or newer, and the Flisk CLI. Ports 80, 443, and 5432 must be available.
+Install Docker (Desktop, OrbStack, or Colima), Tilt 0.25.0 or newer, Bun 1.2.0 or newer, Node.js 20.9 or newer, and the Flisk CLI. Ports 80, 443, and 5432 must be available.
 
 From the repository root:
 

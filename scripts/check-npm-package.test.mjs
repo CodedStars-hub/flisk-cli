@@ -22,7 +22,7 @@ const MANIFEST = {
   name: "@flisk-sh/flisk",
   version: "0.0.0",
   type: "module",
-  engines: { node: ">=22.12.0" },
+  engines: { node: ">=20.9.0" },
   bin: { flisk: "cli/bin/flisk.js" },
   main: "./cli/dist/types/index.js",
 };

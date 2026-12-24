@@ -32,7 +32,7 @@ flisk up shop
 | Εργαλείο | Έκδοση | Εγκατάσταση | Χρειάζεται για |
 |------|---------|---------|------------|
 | **Το runtime της εφαρμογής σας** | ό,τι χρησιμοποιεί η εφαρμογή σας | Node.js, Python, Go, Bun, ... | Κάθε διαδρομή: εκτελεί τον κώδικά σας |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | Εγκατάσταση με npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | Εγκατάσταση με npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Μόνο για τη διαδρομή Docker + Tilt |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: η διαδρομή Docker + Tilt τρέχει σε Ubuntu στο WSL2, οπότε χρησιμοποιήστε εκεί τη γραμμή για Linux· εγγενής εγκατάσταση σε PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Μόνο για τη διαδρομή Docker + Tilt |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Εγκατάσταση με Bun (`bun add -g @flisk-sh/flisk`) ή παραγόμενες υπηρεσίες JavaScript |

@@ -42,8 +42,6 @@ export type PreflightResult = {
     header: string;
     footer: string;
 };
-/** Returns whether a Node version is below the CLI's 22.12 minimum. */
-export declare function nodeTooOld(version: string): boolean;
 /** Requires a Docker engine and Compose version check to complete successfully. */
 export declare function requireVerifiedDockerVersions(result: CheckResult): CheckResult;
 export declare function usesPrisma(projectRoot: string): boolean;

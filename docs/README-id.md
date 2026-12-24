@@ -32,7 +32,7 @@ flisk up shop
 | Alat | Versi | Instalasi | Diperlukan untuk |
 |------|---------|---------|------------|
 | **Runtime aplikasi Anda** | apa pun yang digunakan aplikasi Anda | Node.js, Python, Go, Bun, ... | Setiap jalur: menjalankan kode Anda |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | Instalasi dengan npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | Instalasi dengan npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Hanya untuk jalur Docker + Tilt |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: jalur Docker + Tilt berjalan di Ubuntu pada WSL2, jadi gunakan baris Linux di sana; instalasi PowerShell native: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Hanya untuk jalur Docker + Tilt |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Instalasi dengan Bun (`bun add -g @flisk-sh/flisk`) atau layanan JavaScript yang dihasilkan |

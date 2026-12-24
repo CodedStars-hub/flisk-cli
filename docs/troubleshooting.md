@@ -181,7 +181,7 @@ All **read from source, not reproduced** except where stated. Defined in [`docto
 | `Tilt CLI not found` (reproduced) | The Tilt install script, as in the entry above |
 | `Tilt <version> is below the required v0.25.0 floor` | Install Tilt v0.25.0 or newer: https://docs.tilt.dev/install.html |
 | `Bun is not available` / `Bun <version> is below the required 1.2.0 floor` | `curl -fsSL https://bun.sh/install \| bash`, or install Bun 1.2.0 or newer. Checked only when the project has generated JavaScript services |
-| `Package Runner` warns `Neither npx nor bunx is on PATH` when `flisk import` and `flisk export` cannot run (doctor still reports ready) | Install Node.js 22.12 or later, which provides npx, or install Bun, which provides bunx: `curl -fsSL https://bun.sh/install \| bash`. When only bunx is present the check passes and the commands run through it |
+| `Package Runner` warns `Neither npx nor bunx is on PATH` when `flisk import` and `flisk export` cannot run (doctor still reports ready) | Install Node.js 20.9 or later, which provides npx, or install Bun, which provides bunx: `curl -fsSL https://bun.sh/install \| bash`. When only bunx is present the check passes and the commands run through it |
 
 Podman: doctor prints `Podman is running` when it is the runtime it finds, and `Docker daemon is not running` otherwise. Whether a Podman setup can run a whole stack was not checked.
 

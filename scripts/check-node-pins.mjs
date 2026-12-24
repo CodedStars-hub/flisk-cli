@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: MIT
 // Fails when a pinned `node-version:` under .github/ is behind the newest patch release of its line on nodejs.org.
 // A pin never takes a Node security fix by itself, so this runs on a schedule (.github/workflows-disabled/node-pins.yml).
-// The one pin allowed to lag is the `engines.node` floor in cli/package.json, which tests the oldest Node we support.
+// Two pins may lag: the `engines.node` floor in cli/package.json, which tests the oldest Node we support, and the floor of
+// the published package that .github/npm-package-smoke pins.
 //   node scripts/check-node-pins.mjs [--root <repo dir>]
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -48,10 +49,10 @@ export function floorOf(enginesNode) {
 	return m ? m[1] : null;
 }
 
-// One message per pin that is behind its line's newest release; the engines floor and lines absent from the index are exempt.
-export function stalePins(pins, latest, floor) {
+// One message per pin that is behind its line's newest release; the engines floors and lines absent from the index are exempt.
+export function stalePins(pins, latest, floors) {
 	return pins.flatMap(({ file, line, version }) => {
-		if (version === floor) return [];
+		if (floors.includes(version)) return [];
 		const newest = latest.get(Number(version.split(".")[0]));
 		if (!newest || compare(version, newest) >= 0) return [];
 		return [`${file}:${line}: node-version ${version} is behind ${newest}, the newest release of Node ${version.split(".")[0]}`];
@@ -68,10 +69,12 @@ function main() {
 			readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.ya?ml$/.test(e.name) ? [path.join(d, e.name)] : []));
 		for (const f of walk(abs)) files.push({ file: path.relative(root, f), text: readFileSync(f, "utf8") });
 	}
-	const floor = floorOf(JSON.parse(readFileSync(path.join(root, "cli/package.json"), "utf8")).engines?.node);
+	const json = (f) => JSON.parse(readFileSync(path.join(root, f), "utf8"));
+	const published = json(".github/npm-package-smoke/package-lock.json").packages["node_modules/@flisk-sh/flisk"];
+	const floors = [json("cli/package.json"), published].map((p) => floorOf(p?.engines?.node));
 	return fetch(INDEX_URL).then(async (res) => {
 		if (!res.ok) throw new Error(`${INDEX_URL}: HTTP ${res.status}`);
-		const problems = stalePins(findPins(files), latestByMajor(await res.json()), floor);
+		const problems = stalePins(findPins(files), latestByMajor(await res.json()), floors);
 		for (const p of problems) console.log(p);
 		if (problems.length) {
 			console.log(`\n${problems.length} stale Node pin(s). Move them as docs/releasing.md describes, and the matching EXPECTED entries in scripts/scores/action-consistency.mjs.`);

@@ -10,7 +10,7 @@
 
 Get your Mac ready for Flisk. You do this once. Every grey box below is a [command](../start/words.md#command): copy it, paste it into the [terminal](../start/words.md#terminal) and press Enter. To open the terminal, press Cmd+Space, type `Terminal` and press Enter. Never written code? [Start here](../start/first-time.md).
 
-**1. Node.js 22.12 or newer** from [nodejs.org](https://nodejs.org/). [Node.js](../start/words.md#nodejs) is a free program that Flisk runs on: download it and install it like any other app. If your app is written in something else, such as Python, install that too. For a small app, that is all you need: the [simplest path](../start/simplest.md) runs each [part of your app](../start/words.md#app-parts) as a normal program on your Mac.
+**1. Node.js 20.9 or newer** from [nodejs.org](https://nodejs.org/). [Node.js](../start/words.md#nodejs) is a free program that Flisk runs on: download it and install it like any other app. If your app is written in something else, such as Python, install that too. For a small app, that is all you need: the [simplest path](../start/simplest.md) runs each [part of your app](../start/words.md#app-parts) as a normal program on your Mac.
 
 **For developers:** the simplest path needs only Node.js and your app's own runtime; your services run as local processes.
 

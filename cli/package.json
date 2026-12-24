@@ -58,7 +58,7 @@
     "prepack": "bash ../scripts/stage-npm-engine.sh && npm run build"
   },
   "dependencies": {
-    "commander": "^15.0.0"
+    "commander": "^14.0.3"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.13",
@@ -78,6 +78,6 @@
     "vitest": "5.1.2"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=20.9.0"
   }
 }

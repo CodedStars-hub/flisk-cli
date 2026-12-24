@@ -25,13 +25,13 @@ Every grey box below is a [command](words.md#command): click its copy button, pa
 ## 2. Install Node.js
 
 Flisk is installed with [Node.js](words.md#nodejs). Download it from [nodejs.org](https://nodejs.org/) (the "LTS" button,
-version 22.12 or newer) and install it like any other app. Check it worked:
+version 20.9 or newer) and install it like any other app. Check it worked:
 
 ```bash
 node --version
 ```
 
-You should see a version number, like `v22.12.0` or higher.
+You should see a version number, like `v20.9.0` or higher.
 
 ## 3. Install Flisk
 

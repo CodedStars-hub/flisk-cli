@@ -19,7 +19,7 @@ This page is the setup path, from installing Flisk to a first `doctor` and `up`.
 
 ## 1. Install Flisk
 
-Install the CLI with npm (Node.js 22.12 or newer):
+Install the CLI with npm (Node.js 20.9 or newer):
 
 ```bash
 npm install -g @flisk-sh/flisk

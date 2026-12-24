@@ -32,7 +32,7 @@ flisk up shop
 | ടൂൾ | പതിപ്പ് | ഇൻസ്റ്റാൾ ചെയ്യുന്ന വിധം | എന്തിന് വേണ്ടി |
 |------|---------|---------|------------|
 | **നിങ്ങളുടെ ആപ്പിന്റെ റൺടൈം** | നിങ്ങളുടെ ആപ്പ് ഉപയോഗിക്കുന്നത് | Node.js, Python, Go, Bun, ... | എല്ലാ വഴിക്കും: നിങ്ങളുടെ കോഡ് പ്രവർത്തിപ്പിക്കുന്നു |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | npm ഇൻസ്റ്റാൾ (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | npm ഇൻസ്റ്റാൾ (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | Docker + Tilt വഴിക്ക് മാത്രം |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: Docker + Tilt വഴി WSL2 Ubuntu-വിൽ പ്രവർത്തിക്കുന്നു, അതിനാൽ അവിടെ Linux വരി ഉപയോഗിക്കുക; നേറ്റീവ് PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | Docker + Tilt വഴിക്ക് മാത്രം |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | Bun ഇൻസ്റ്റാൾ (`bun add -g @flisk-sh/flisk`), അല്ലെങ്കിൽ ജനറേറ്റ് ചെയ്ത JavaScript സർവീസുകൾ |

@@ -72,7 +72,7 @@ await build({
   splitting: true,
   format: "esm",
   platform: "node",
-  target: "node22",
+  target: "node20.9",
   minify: false,
   // sigstore (about 1.8 MB) is only used by `flisk upgrade` on the standalone
   // binary, which `bun build --compile` builds from src/ with sigstore inlined. The

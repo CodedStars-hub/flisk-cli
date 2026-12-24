@@ -64,6 +64,10 @@ function splitDidYouMean(message) {
         return { message };
     return { message: match[1], didYouMean: match[2] };
 }
+/** Names the extra arguments at the end of Commander's message, which Commander 14 only counts. */
+function nameExcessArguments(message, args) {
+    return message.replace(/^error: too many arguments[^\n]* but got \d+(?=\.)/, (counted) => `${counted}: ${args.join(", ")}`);
+}
 /**
  * Routes a command's usage errors (unknown option or command, missing argument or option
  * value, excess arguments) to the `{schemaVersion, data: null, errors}` envelope on stdout when
@@ -76,7 +80,9 @@ export function routeUsageErrorsToJson(command, hint) {
     const output = command.configureOutput();
     const outputError = output.outputError ?? ((str, write) => write(str));
     const writeErr = output.writeErr ?? ((str) => process.stderr.write(str));
-    const rewriteMessage = (str) => command.parent === null ? rewriteUnknownCommandMessage(str) : str;
+    const rewriteMessage = (str) => command.parent === null
+        ? rewriteUnknownCommandMessage(str)
+        : nameExcessArguments(str, command.args);
     command.configureOutput({
         outputError: (str, write) => {
             if (isJsonRequested(command))

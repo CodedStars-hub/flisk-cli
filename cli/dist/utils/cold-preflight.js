@@ -13,6 +13,7 @@ import { cacheExecAsync, createAsyncCommandCache, createHostCommandCache, fetchS
 import { describeHostPortPlan, getHostPortPlan, hostPortPlanFix } from "./host-port-config.js";
 import { bunInstallCommand } from "./install-commands.js";
 import { isNativeProject } from "./native-service.js";
+import { NODE_FLOOR_LABEL, nodeTooOld } from "./node-floor.js";
 import { findProjectRoot } from "./paths.js";
 import { readProjectNameOrUndefined } from "./project-reader.js";
 import { serviceManifestTypoNotes } from "./service-manifest.js";
@@ -49,13 +50,6 @@ function item(id, result) {
         message: result.message,
         fix: result.fix,
     };
-}
-/** Returns whether a Node version is below the CLI's 22.12 minimum. */
-export function nodeTooOld(version) {
-    const [major = 0, minor = 0] = String(version)
-        .split(".")
-        .map((part) => Number.parseInt(part, 10));
-    return (!Number.isFinite(major) || !Number.isFinite(minor) || major < 22 || (major === 22 && minor < 12));
 }
 async function safeCheck(id, check, fallback) {
     try {
@@ -165,7 +159,7 @@ export async function runColdPreflight(opts = {}) {
         ok: !nodeTooOld(nodeVersion),
         message: nodeVersion,
         fix: nodeTooOld(nodeVersion)
-            ? `Install Node.js 22.12+ (current: ${nodeVersion}). https://nodejs.org`
+            ? `Install Node.js ${NODE_FLOOR_LABEL}+ (current: ${nodeVersion}). https://nodejs.org`
             : undefined,
     });
     // Every cache is local to this invocation. A second command (or process) always

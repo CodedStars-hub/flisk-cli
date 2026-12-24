@@ -200,7 +200,7 @@ export async function runResourcesList(options) {
 }
 // Commander marks every `--no-` option as negated, which would make it share the `stack` key with
 // `--stack <stack>` and conflict with itself. `Option.negate` is a public, typed field (commander
-// typings, ^15), so it is cleared here to give `--no-stack` its own `noStack` key and let
+// typings, ^14), so it is cleared here to give `--no-stack` its own `noStack` key and let
 // `.conflicts("stack")` work. `resources-options.test.ts` pins this coupling: a Commander change
 // that breaks it fails the tests instead of silently dropping the conflict check.
 export function createNoStackOption(description) {

@@ -226,7 +226,7 @@ Change three values at the top: `FLISK_VERSION`, `FLISK_STACK` and `HEALTH_SERVI
 
 | Method | Used in the workflow | Notes |
 | --- | --- | --- |
-| `npm install --global @flisk-sh/flisk@<version>` | Yes | Needs Node.js 22.12+ ([README](../README.md#installation)); `actions/setup-node` with `node-version: 22` is what this repository's workflows use. Pinning the version is [documented](upgrading.md#install-a-specific-version). |
+| `npm install --global @flisk-sh/flisk@<version>` | Yes | Needs Node.js 20.9+ ([README](../README.md#installation)); `actions/setup-node` with `node-version: 22` is what this repository's workflows use. Pinning the version is [documented](upgrading.md#install-a-specific-version). |
 | `curl -fsSL https://flisk.sh/install.sh \| sh` | No | Prebuilt binary, no Node.js. Whether it can install an older version is [not documented](upgrading.md#install-a-specific-version), so it cannot be pinned the same way. Its script was not audited ([security](security.md)). |
 | Tilt 0.37.8 release archive | Yes | The version and SHA-256 that this repository's [`setup-tilt` action](../.github/actions/setup-tilt/action.yml) pins. To take a newer Tilt, change both. |
 

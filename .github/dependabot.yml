@@ -16,6 +16,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    # Commander 15 does not install on Node 20 (docs/design/adr-node-20.md).
+    ignore:
+      - dependency-name: commander
+        versions: [">=15"]
   - package-ecosystem: docker
     directory: /runtime/engine/assets/docker/wake-gateway
     schedule:

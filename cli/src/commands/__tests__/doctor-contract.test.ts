@@ -124,7 +124,7 @@ describe("doctor environment contract", () => {
       expect(result.name).toBe("Package Runner");
       expect(result.message).toContain("Neither npx nor bunx");
       expect(result.message).toContain("flisk import and flisk export");
-      expect(result.fix).toContain("Node.js 22.12");
+      expect(result.fix).toContain("Node.js 20.9");
       expect(result.fix).toContain("Bun");
     } finally {
       rmSync(dir, { recursive: true, force: true });

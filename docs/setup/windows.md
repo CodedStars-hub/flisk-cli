@@ -44,7 +44,7 @@ Run every Flisk command from Ubuntu, not from PowerShell. The [Windows & WSL2 gu
 
 ## Native Windows: local-process projects
 
-If your project's services each declare a `command`, or you only want to try `flisk demo`, you can stay in PowerShell. Install Node.js 22.12+ from [nodejs.org](https://nodejs.org/) (or Bun 1.2+ with the Windows PowerShell installer), then install Flisk:
+If your project's services each declare a `command`, or you only want to try `flisk demo`, you can stay in PowerShell. Install Node.js 20.9+ from [nodejs.org](https://nodejs.org/) (or Bun 1.2+ with the Windows PowerShell installer), then install Flisk:
 
 ```powershell
 powershell -c "irm bun.sh/install.ps1 | iex"   # Bun 1.2+, optional

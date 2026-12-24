@@ -32,7 +32,7 @@ flisk up shop
 | เครื่องมือ | เวอร์ชัน | การติดตั้ง | จำเป็นสำหรับ |
 |------|---------|---------|------------|
 | **รันไทม์ของแอปคุณ** | ตามที่แอปของคุณใช้ | Node.js, Python, Go, Bun, ... | ทุกวิธี: ใช้รันโค้ดของคุณ |
-| **Node.js** | 22.12+ | [nodejs.org](https://nodejs.org/) | ติดตั้งผ่าน npm (`npm install -g @flisk-sh/flisk`) |
+| **Node.js** | 20.9+ | [nodejs.org](https://nodejs.org/) | ติดตั้งผ่าน npm (`npm install -g @flisk-sh/flisk`) |
 | **Docker** | Engine 25+, Compose 2.20.2+ | [docker.com](https://www.docker.com/products/docker-desktop/) | เฉพาะวิธี Docker + Tilt |
 | **Tilt** | 0.25+ | macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh \| bash`. Windows: วิธี Docker + Tilt รันอยู่ใน Ubuntu บน WSL2 จึงใช้บรรทัดของ Linux ในนั้น; ติดตั้งแบบเนทีฟใน PowerShell: `iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.ps1'))` | เฉพาะวิธี Docker + Tilt |
 | **Bun** | 1.2+ | macOS/Linux: `curl -fsSL https://bun.sh/install \| bash`. Windows PowerShell: `powershell -c "irm bun.sh/install.ps1 \| iex"` | ติดตั้งผ่าน Bun (`bun add -g @flisk-sh/flisk`) หรือบริการ JavaScript ที่ Flisk สร้างให้ |

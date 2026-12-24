@@ -77,7 +77,7 @@ The fix it prints is the one above. Start Docker Desktop first if it is not runn
 
 ## 3. Install Node.js, Tilt and Git in Ubuntu
 
-Flisk needs Node.js 22.12 or newer, [Tilt](start/words.md#tilt) and Git inside Ubuntu. They are separate from anything installed on Windows.
+You need Node.js 22.12 or newer, [Tilt](start/words.md#tilt) and Git inside Ubuntu. They are separate from anything installed on Windows.
 
 ```bash
 sudo apt update && sudo apt install -y git curl

@@ -22,7 +22,7 @@ Local development orchestration: `flisk up` reads `service.json` files, writes t
 
 | Method | Command | Needs |
 | --- | --- | --- |
-| npm | `npm install -g @flisk-sh/flisk` | Node.js 22.12+ |
+| npm | `npm install -g @flisk-sh/flisk` | Node.js 20.9+ |
 | Prebuilt binary | `curl -fsSL https://flisk.sh/install.sh \| sh` | no Node or Bun |
 
 The legacy `install.sh` in this repo only hands off to the official installer.
