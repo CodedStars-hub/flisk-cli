@@ -1,0 +1,1 @@
+- A backend that is the only one using its `traefik.host` answers on every path of that host again. Since 1.4.79, in a stack with two or more backends, such a host only matched `/api/<name>`, so `/` and `/health` returned 404. A host that two backends share is still split by path (#1203).
