@@ -40,7 +40,7 @@ describe("every backend generator remains selectable and produces a valid local 
   // Python and Rattle dev commands installed for their scaffolds to be checked.
   let restorePrograms = () => {};
   beforeAll(() => {
-    restorePrograms = installFakePrograms(["uvicorn", "rattle-build"]);
+    restorePrograms = installFakePrograms(["go", "uvicorn", "rattle-build"]);
   });
   afterAll(() => restorePrograms());
   const dirOf = inTempDir();

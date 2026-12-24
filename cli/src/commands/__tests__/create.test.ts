@@ -715,11 +715,11 @@ function inTempDir() {
 
 describe("flisk create (the real CLI, no terminal)", () => {
   // Create gates on the programs the local project needs (#1114); a runner need not have
-  // uvicorn installed for the Python scaffold below to be checked. The missing-program cases
+  // Go or uvicorn installed for the scaffolds below to be checked. The missing-program cases
   // stay isolated in create-missing-program.test.ts.
   let restorePrograms = () => {};
   beforeAll(() => {
-    restorePrograms = installFakePrograms(["uvicorn"]);
+    restorePrograms = installFakePrograms(["go", "uvicorn"]);
   });
   afterAll(() => restorePrograms());
   const dirOf = inTempDir();
