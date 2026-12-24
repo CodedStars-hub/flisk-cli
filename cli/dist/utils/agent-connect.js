@@ -196,16 +196,21 @@ function planTomlConfig(file, block, force) {
 /** True when `~/.codex/config.toml` already sets a `cwd` on the flisk server; Codex merges it into the project entry. */
 function globalCodexSetsCwd(homeDir) {
     const file = path.join(homeDir, ".codex/config.toml");
-    if (!existsSync(file))
+    try {
+        if (!existsSync(file))
+            return false;
+        const lines = readFileSync(file, "utf-8").split("\n");
+        const start = lines.findIndex((line) => TOML_HEADER.test(line));
+        if (start === -1)
+            return false;
+        let end = lines.findIndex((line, index) => index > start && TOML_ANY_HEADER.test(line));
+        if (end === -1)
+            end = lines.length;
+        return lines.slice(start + 1, end).some((line) => /^\s*cwd\s*=/.test(line));
+    }
+    catch {
         return false;
-    const lines = readFileSync(file, "utf-8").split("\n");
-    const start = lines.findIndex((line) => TOML_HEADER.test(line));
-    if (start === -1)
-        return false;
-    let end = lines.findIndex((line, index) => index > start && TOML_ANY_HEADER.test(line));
-    if (end === -1)
-        end = lines.length;
-    return lines.slice(start + 1, end).some((line) => /^\s*cwd\s*=/.test(line));
+    }
 }
 function planSkills(projectRoot, dirs, force) {
     return agentSkillFiles(dirs).map(({ rel, contents }) => {
