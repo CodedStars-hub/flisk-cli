@@ -120,6 +120,62 @@ describe("flisk down --purge", () => {
 
       const output = log.mock.calls.map((call) => call.join(" ")).join("\n");
       expect(output).toContain("Kept volume v1: volume is in use");
+      expect(output).toContain("Purge failed:");
+      expect(process.exitCode).toBe(1);
+      process.exitCode = undefined;
+    });
+
+    it("drops checkout databases before tilt down removes the Postgres container (#984)", async () => {
+      const tempDir = setupTestProject();
+      listProjectArtifactsMock.mockReturnValue(ARTIFACTS);
+      removeProjectArtifactsMock.mockReturnValue({
+        removed: { ...ARTIFACTS, volumes: [] },
+        kept: [],
+      });
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      try {
+        await downCommand.parseAsync(["node", "flisk", "--purge"], { from: "node" });
+
+        expect(dropCheckoutDatabasesMock.mock.invocationCallOrder[0]).toBeLessThan(
+          runTiltMock.mock.invocationCallOrder[0] ?? 0,
+        );
+        expect(process.exitCode).toBeUndefined();
+      } finally {
+        process.exitCode = undefined;
+        process.chdir(originalCwd);
+        rmSync(tempDir, { recursive: true, force: true });
+        log.mockRestore();
+      }
+    });
+
+    it("sets exit code 1 when dropping checkout databases fails (#984)", async () => {
+      const tempDir = setupTestProject();
+      listProjectArtifactsMock.mockReturnValue(ARTIFACTS);
+      removeProjectArtifactsMock.mockReturnValue({
+        removed: { ...ARTIFACTS, volumes: [] },
+        kept: [],
+      });
+      dropCheckoutDatabasesMock.mockReturnValue({
+        suffix: "",
+        dropped: [],
+        kept: [{ name: "acme_db", reason: "database is being accessed by other users" }],
+      });
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      try {
+        await downCommand.parseAsync(["node", "flisk", "--purge"], { from: "node" });
+
+        const output = log.mock.calls.map((call) => call.join(" ")).join("\n");
+        expect(output).toContain("Kept database acme_db");
+        expect(output).toContain("Purge failed:");
+        expect(process.exitCode).toBe(1);
+      } finally {
+        process.exitCode = undefined;
+        process.chdir(originalCwd);
+        rmSync(tempDir, { recursive: true, force: true });
+        log.mockRestore();
+      }
     });
 
     it("with --dry-run lists what it would delete and deletes nothing", async () => {

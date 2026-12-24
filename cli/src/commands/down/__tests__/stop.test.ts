@@ -523,13 +523,36 @@ describe("purgeOrWarn", () => {
   it("removes the project objects and reports what was kept", () => {
     const printed: string[] = [];
     vi.spyOn(console, "log").mockImplementation((text) => printed.push(String(text)));
-    const result = purgeOrWarn(projectRoot, false);
+    const result = purgeOrWarn(projectRoot, false, {
+      suffix: "",
+      dropped: ["app_db"],
+      kept: [],
+    });
     expect(result?.removed.containers).toEqual(["web"]);
     expect(printed.join("\n")).toContain("Removed 3 Docker objects of test-project");
     expect(printed.join("\n")).toContain("containers: web");
     expect(printed.join("\n")).toContain("volumes: db-data");
     expect(printed.join("\n")).toContain("images: img:1");
     expect(printed.join("\n")).toContain("Kept image img:2: in use by another container");
+    expect(printed.join("\n")).toContain("Purge failed:");
+    expect(result?.failed).toBe(true);
+  });
+
+  it("reports failed=false when all artifacts are removed and databases dropped", () => {
+    const printed: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((text) => printed.push(String(text)));
+    purge.removeProjectArtifacts.mockReturnValue({
+      removed: { containers: ["web"], volumes: ["db-data"], networks: [], images: [] },
+      kept: [],
+    });
+    const result = purgeOrWarn(projectRoot, false, {
+      suffix: "",
+      dropped: ["app_db"],
+      kept: [],
+    });
+    expect(result?.failed).toBe(false);
+    expect(printed.join("\n")).toContain("volumes: db-data");
+    expect(printed.join("\n")).not.toContain("Purge failed:");
   });
 });
 

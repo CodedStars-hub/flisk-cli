@@ -20,6 +20,7 @@ import { addProjectOption } from "../utils/project-resolution.js";
 import { isNativeRun, resolveDownProject } from "./down/find.js";
 import {
   dockerOnlyFlagsNote,
+  dropProjectCheckoutDatabases,
   planNetworkPruneOrWarn,
   printNativeStop,
   pruneBuildCacheWithConsent,
@@ -375,6 +376,10 @@ export const downCommand = addProjectOption(
         return;
       }
 
+      // Drop checkout databases before `tilt down` removes the shared Postgres container (#984).
+      const preDroppedDatabases =
+        options.purge && !idle ? dropProjectCheckoutDatabases(projectRoot) : undefined;
+
       const { stoppedTilt, composeFallback } = await stopTiltStack(projectRoot, {
         idle,
         json: Boolean(options.json),
@@ -396,7 +401,11 @@ export const downCommand = addProjectOption(
           ? pruneNetworksOrWarn(options.json, options.pruneNetworks === true)
           : undefined;
       // After the stack is down: containers no longer hold the volumes and networks.
-      const purged = options.purge ? purgeOrWarn(projectRoot, options.json) : undefined;
+      const purged = options.purge
+        ? purgeOrWarn(projectRoot, options.json, preDroppedDatabases)
+        : undefined;
+      const purgeFailed = Boolean(options.purge && (!purged || purged.failed));
+      if (purgeFailed) process.exitCode = 1;
 
       const cachePruneResult = shouldPruneCache
         ? await pruneBuildCacheWithConsent(cacheUntil, {
@@ -418,7 +427,7 @@ export const downCommand = addProjectOption(
         ? composeFallback.stopped
         : stoppedTilt.map((pid) => `tilt:${pid}`);
       emit?.({
-        ok: true,
+        ok: !purgeFailed,
         runtime: "docker",
         idle: false,
         stopped,

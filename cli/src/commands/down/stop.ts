@@ -308,20 +308,51 @@ export function planNetworkPruneOrWarn(
   }
 }
 
+/**
+ * Drop this checkout's logical databases from the project's shared Postgres container.
+ * Run before `tilt down` so the container is still alive instead of already removed (#984).
+ */
+export function dropProjectCheckoutDatabases(
+  projectRoot: string,
+): CheckoutDatabaseDrop | undefined {
+  let name: string;
+  try {
+    name = readProjectConfig(projectRoot).project.name.toLowerCase();
+  } catch {
+    return undefined;
+  }
+  return dropCheckoutDatabases(name, checkoutDatabaseSuffix(projectRoot));
+}
+
+function didPurgeFail(
+  found: NonNullable<ReturnType<typeof projectArtifacts>>,
+  result: PurgeResult,
+  databases: CheckoutDatabaseDrop,
+): boolean {
+  if (result.kept.length > 0 || databases.kept.length > 0) return true;
+  if (!databases.skipped) return false;
+  // When the shared volume is kept for another checkout, dropping this checkout's databases was required.
+  if (found.sharedVolumeProtected) return true;
+  // For a sole checkout, an absent container is only harmless when no Postgres volume was left behind;
+  // any other skip reason (Docker/Postgres error) is a failure.
+  return databases.skipped !== "The shared Postgres container does not exist";
+}
+
 /** Delete this checkout's databases and this project's Docker volumes, networks and images for `--purge`; undefined when the project name cannot be read. */
 export function purgeOrWarn(
   projectRoot: string,
   json: boolean,
-): (PurgeResult & { databases?: CheckoutDatabaseDrop }) | undefined {
+  preDroppedDatabases?: CheckoutDatabaseDrop,
+): (PurgeResult & { databases?: CheckoutDatabaseDrop; failed: boolean }) | undefined {
   const found = projectArtifacts(projectRoot);
   if (!found) {
     if (!json) console.log(chalk.yellow("Could not read the project name; nothing purged."));
     return undefined;
   }
-  // Drop logical databases while the shared Postgres container is still running; the volume stays so other
-  // checkouts of this project keep their data (#4698).
-  const databases = dropCheckoutDatabases(found.name, checkoutDatabaseSuffix(projectRoot));
+  const databases =
+    preDroppedDatabases ?? dropCheckoutDatabases(found.name, checkoutDatabaseSuffix(projectRoot));
   const result = removeProjectArtifacts(found.artifacts);
+  const failed = didPurgeFail(found, result, databases);
   if (!json) {
     if (databases.dropped.length > 0) {
       console.log(
@@ -346,8 +377,13 @@ export function purgeOrWarn(
     for (const kept of result.kept) {
       console.log(chalk.yellow(`Kept ${kept.kind.slice(0, -1)} ${kept.name}: ${kept.reason}`));
     }
+    if (failed) {
+      console.log(
+        chalk.red("Purge failed: some project data or Docker objects could not be removed."),
+      );
+    }
   }
-  return { ...result, databases };
+  return { ...result, databases, failed };
 }
 
 /** The `--prune-cache` outcome folded into the JSON emit: reclaimed space, or why the prune was skipped. */

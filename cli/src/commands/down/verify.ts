@@ -1,8 +1,11 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import chalk from "chalk";
 import { readProjectConfig } from "../../generator/template-engine.js";
 import { isSharedPostgresVolume } from "../../utils/checkout-database-purge.js";
+import { checkoutDatabaseSuffix } from "../../utils/database-name.js";
 import {
   type ContainerRuntimeStatus,
   dockerProbeFailedWithAccessError,
@@ -69,10 +72,27 @@ export function nothingToStopWithoutDocker(options: {
   }
 }
 
+function canonicalCheckoutPath(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
+function hasOtherCheckout(
+  projectRoot: string,
+  recordRoots: readonly string[] | undefined,
+): boolean {
+  if (checkoutDatabaseSuffix(projectRoot)) return true;
+  const here = canonicalCheckoutPath(projectRoot);
+  return (recordRoots ?? []).some((root) => canonicalCheckoutPath(root) !== here);
+}
+
 /** This project's Docker objects for `--purge`; undefined when the project name cannot be read. */
 export function projectArtifacts(
   projectRoot: string,
-): { name: string; artifacts: ProjectArtifacts } | undefined {
+): { name: string; artifacts: ProjectArtifacts; sharedVolumeProtected: boolean } | undefined {
   let name: string;
   try {
     name = readProjectConfig(projectRoot).project.name.toLowerCase();
@@ -89,14 +109,18 @@ export function projectArtifacts(
     knownNames,
     roots: [...new Set([...(record?.roots ?? []), projectRoot])],
   });
-  // A linked worktree and the main checkout share this volume. Removing it would destroy the other checkout's
-  // databases even after we drop only this checkout's logical databases (#4698).
+  // Only protect the shared Postgres volume when another checkout or linked worktree shares it (#4698).
+  // A sole checkout's `flisk down --purge` must remove the Postgres data volume too (#984).
+  const sharedVolumeProtected = hasOtherCheckout(projectRoot, record?.roots);
   return {
     name,
-    artifacts: {
-      ...artifacts,
-      volumes: artifacts.volumes.filter((volume) => !isSharedPostgresVolume(volume, name)),
-    },
+    sharedVolumeProtected,
+    artifacts: sharedVolumeProtected
+      ? {
+          ...artifacts,
+          volumes: artifacts.volumes.filter((volume) => !isSharedPostgresVolume(volume, name)),
+        }
+      : artifacts,
   };
 }
 

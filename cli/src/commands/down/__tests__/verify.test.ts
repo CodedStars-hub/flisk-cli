@@ -136,6 +136,50 @@ describe("projectArtifacts", () => {
     writeFileSync(join(projectRoot, ".flisk", "project.json"), "{not json");
     expect(projectArtifacts(projectRoot)).toBeUndefined();
   });
+
+  it("keeps the Postgres data volume when this checkout is the sole root (#984)", () => {
+    registry.readProjectRecords.mockReturnValue([
+      {
+        name: "test-project",
+        stacks: ["app"],
+        roots: [projectRoot],
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    purge.listProjectArtifacts.mockReturnValue({
+      containers: [],
+      volumes: ["test-project-database-management_test_project_postgres_data"],
+      networks: [],
+      images: [],
+    });
+
+    const found = projectArtifacts(projectRoot);
+    expect(found?.sharedVolumeProtected).toBe(false);
+    expect(found?.artifacts.volumes).toEqual([
+      "test-project-database-management_test_project_postgres_data",
+    ]);
+  });
+
+  it("protects the shared Postgres volume when another checkout root exists (#4698)", () => {
+    registry.readProjectRecords.mockReturnValue([
+      {
+        name: "test-project",
+        stacks: ["app"],
+        roots: ["/other-checkout", projectRoot],
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    purge.listProjectArtifacts.mockReturnValue({
+      containers: [],
+      volumes: ["test-project-database-management_test_project_postgres_data"],
+      networks: [],
+      images: [],
+    });
+
+    const found = projectArtifacts(projectRoot);
+    expect(found?.sharedVolumeProtected).toBe(true);
+    expect(found?.artifacts.volumes).toEqual([]);
+  });
 });
 
 describe("describeArtifacts", () => {
