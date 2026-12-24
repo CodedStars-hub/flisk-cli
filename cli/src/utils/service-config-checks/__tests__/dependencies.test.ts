@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkCircularDependencies,
   checkDependsOnShape,
+  checkDisabledDependsOn,
   checkUnknownDependsOn,
 } from "../dependencies.js";
 import { tempProject } from "./helpers.js";
@@ -128,5 +129,21 @@ describe("checkUnknownDependsOn", () => {
     service("api", { dependsOn: ["api"] });
     expect(checkUnknownDependsOn(project.root).didPass).toBe(true);
     expect(checkCircularDependencies(project.root).didPass).toBe(false);
+  });
+});
+
+describe("checkDisabledDependsOn (#1252)", () => {
+  it("fails when an enabled service dependsOn a disabled service", () => {
+    service("db", { enabled: false });
+    service("api", { port: 4001, dependsOn: ["db"] });
+    const failing = checkDisabledDependsOn(project.root);
+    expect(failing.didPass).toBe(false);
+    expect(failing.message).toContain('dependsOn "db": "db" is disabled');
+  });
+
+  it("passes when every dependency is enabled", () => {
+    service("db", { enabled: true });
+    service("api", { port: 4001, dependsOn: ["db"] });
+    expect(checkDisabledDependsOn(project.root).didPass).toBe(true);
   });
 });
