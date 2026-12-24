@@ -95,3 +95,15 @@ This repo is worked on by several agents at once. To keep their runs independent
 - Never share `cli/dist/` rebuilds: each agent runs `npm --prefix cli run build` in its own worktree and commits only its own output.
 - Rebase on `main` before `npm --prefix cli run check:dist`, so the dist check compares against the newest source.
 - Safe to run in parallel across worktrees: `npm run typecheck`, `npm --prefix cli run lint`, `npm --prefix cli test` and `npm run check:static`; they write only inside their own worktree.
+
+<!-- gel:principles:start -->
+## Flisk principles
+
+These hold for every Flisk repository. This repository's own documents win where they differ.
+
+- Before you change what a person sees, or decide what to build: [product principles](https://github.com/flisk-sh/.github/blob/main/docs/PRODUCT.md) and [design principles](https://github.com/flisk-sh/.github/blob/main/docs/DESIGN.md).
+- Before you add or judge a security measure: the [threat model](https://github.com/flisk-sh/.github/blob/main/docs/SECURITY.md). It says what we accept, too.
+- Before you open a pull request: run `/code-review` on the change and check the result in the running product ([why](https://github.com/flisk-sh/.github/blob/main/docs/adr/0009-claude-reviews-and-the-merge-job-approves.md)).
+
+GEL writes this block. Change it in flisk-sh/gel, `lib/batch/principles.mjs`.
+<!-- gel:principles:end -->
