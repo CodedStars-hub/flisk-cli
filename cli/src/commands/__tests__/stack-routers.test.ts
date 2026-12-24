@@ -133,8 +133,19 @@ manifests = {
     'plain-api': {'appType': 'backend'},
     'jobs': {'appType': 'worker', 'traefik': {'host': 'solo.test.local'}},
 }
-counts = count_routable_backends_by_explicit_host(config, manifests)
+counts = count_routable_backends_by_explicit_host([config], manifests)
 if counts != {'api.test.local': 2, 'solo.test.local': 1}: fail('wrong counts: ' + str(counts))
+`);
+  });
+
+  it("counts one explicit host across letter case and across stacks", () => {
+    expectPasses(`
+load(${registrationStar}, 'count_routable_backends_by_explicit_host')
+shop = {'resources': [{'name': 'orders-api'}]}
+billing = {'resources': [{'name': 'billing-api', '_manifest': {'appType': 'backend', 'traefik': {'host': 'API.test.local'}}}]}
+manifests = {'orders-api': {'appType': 'backend', 'traefik': {'host': 'api.test.local'}}}
+counts = count_routable_backends_by_explicit_host([shop, billing], manifests)
+if counts != {'api.test.local': 2}: fail('wrong counts: ' + str(counts))
 `);
   });
 

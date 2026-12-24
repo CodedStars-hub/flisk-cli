@@ -237,14 +237,20 @@ def count_routable_backends_by_stack(resource_config, resource_manifests, defaul
     return counts
 
 
-def count_routable_backends_by_explicit_host(resource_config, resource_manifests):
-    """Count the routable backends that set each `traefik.host`, so only a host two of them share is scoped by path."""
+def _explicit_host_key(manifest):
+    """The manifest's `traefik.host` in lower case: Traefik's Host matcher ignores case, so two spellings are one host."""
+    return ((manifest.get('traefik') or {}).get('host') or '').lower()
+
+
+def count_routable_backends_by_explicit_host(service_groups, resource_manifests):
+    """Count the routable backends of every stack that set each `traefik.host`, so only a shared host is scoped by path."""
     counts = {}
-    for resource in resource_config.get('resources', []):
-        manifest = resource_manifests.get(resource['name'], {})
-        host = (manifest.get('traefik') or {}).get('host')
-        if host and _is_routable_backend(resource, manifest):
-            counts[host] = counts.get(host, 0) + 1
+    for group in service_groups:
+        for resource in group.get('resources', []):
+            manifest = resource.get('_manifest') or resource_manifests.get(resource['name'], {})
+            host = _explicit_host_key(manifest)
+            if host and _is_routable_backend(resource, manifest):
+                counts[host] = counts.get(host, 0) + 1
     return counts
 
 
@@ -315,7 +321,7 @@ def register_compose_resources(resource_config, ctx, runtime_flags, manifest_sta
     resource_entries = []
     resource_configs = []
     stack_backend_counts = count_routable_backends_by_stack(resource_config, resource_manifests, resource_name)
-    explicit_host_counts = count_routable_backends_by_explicit_host(resource_config, resource_manifests)
+    explicit_host_counts = count_routable_backends_by_explicit_host(ctx.get('all_services') or [resource_config], resource_manifests)
 
     for res in resource_config.get('resources', []):
         if _should_skip_frontend(res, should_enable):
@@ -328,7 +334,7 @@ def register_compose_resources(resource_config, ctx, runtime_flags, manifest_sta
             manifest = dict(manifest)
             manifest['_stackBackendCount'] = stack_backend_counts.get(manifest.get('stack', resource_name), 1)
             # And how many of them set the same `traefik.host`: only a shared host needs the path in its rule.
-            manifest['_traefikHostCount'] = explicit_host_counts.get((manifest.get('traefik') or {}).get('host'), 1)
+            manifest['_traefikHostCount'] = explicit_host_counts.get(_explicit_host_key(manifest), 1)
             # A bring-your-own container gets the shared database variables only when it asks for them (#2991).
             # A `databaseName` discovery computed for every service is not a request; one the service wrote itself is.
             wrote_database_name = bool(manifest.get('databaseName')) and not manifest.get('_databaseNameComputed')
