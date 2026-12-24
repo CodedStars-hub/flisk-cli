@@ -3,10 +3,59 @@
 import { createInterface } from "node:readline";
 import { Command } from "commander";
 import { resolveToolPolicy, toolsSkippedByReadOnly } from "../mcp/policy.js";
-import { createMcpServer } from "../mcp/server.js";
+import { createMcpServer, type McpServer } from "../mcp/server.js";
 import { createFliskTools } from "../mcp/tools.js";
 import { getPackageVersion } from "../utils/paths.js";
 import { createMcpCheckCommand } from "./mcp-check.js";
+
+function isCancellationLine(line: string): boolean {
+  try {
+    const parsed = JSON.parse(line) as { jsonrpc?: unknown; method?: unknown } | null;
+    return parsed?.jsonrpc === "2.0" && parsed?.method === "notifications/cancelled";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Read newline-delimited JSON-RPC messages from `input` and write responses to `output`. Regular requests are
+ * serialized in arrival order so pipelined mutating calls (e.g. `resource_create` followed by `agent_list`) never
+ * race, while `notifications/cancelled` runs immediately to abort in-flight work.
+ */
+export async function serveMcpStdio(
+  server: McpServer,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout,
+): Promise<void> {
+  const lines = createInterface({ input });
+  const pending = new Set<Promise<void>>();
+  let closed = false;
+  let queue: Promise<void> = Promise.resolve();
+
+  lines.on("line", (line) => {
+    const run = async () => {
+      if (closed) return;
+      const response = await server.handleLine(line);
+      if (response && !closed) output.write(`${response}\n`);
+    };
+    let task: Promise<void>;
+    if (isCancellationLine(line)) {
+      task = run();
+    } else {
+      queue = queue.then(run, run);
+      task = queue;
+    }
+    pending.add(task);
+    void task.finally(() => pending.delete(task));
+  });
+
+  await new Promise<void>((resolve) => lines.once("close", resolve));
+  // stdin closed: nobody will read the replies, so abort in-flight calls (and their child processes) instead of
+  // waiting for them to finish or time out.
+  closed = true;
+  server.close();
+  await Promise.allSettled(pending);
+}
 
 export const mcpCommand = new Command("mcp")
   .description("Run a Model Context Protocol server over stdio for coding agents")
@@ -62,18 +111,5 @@ export const mcpCommand = new Command("mcp")
       policy,
     );
     // Stdout is the protocol channel. Nothing else may write to it; diagnostics go to stderr.
-    const lines = createInterface({ input: process.stdin });
-    const pending = new Set<Promise<void>>();
-    lines.on("line", (line) => {
-      const task = server.handleLine(line).then((response) => {
-        if (response) process.stdout.write(`${response}\n`);
-      });
-      pending.add(task);
-      void task.finally(() => pending.delete(task));
-    });
-    await new Promise<void>((resolve) => lines.once("close", resolve));
-    // stdin closed: nobody will read the replies, so abort in-flight calls (and their child processes) instead of
-    // waiting for them to finish or time out.
-    server.close();
-    await Promise.allSettled(pending);
+    await serveMcpStdio(server);
   });

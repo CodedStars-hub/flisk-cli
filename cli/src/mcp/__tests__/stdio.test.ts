@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { serveMcpStdio } from "../../commands/mcp.js";
+import { createMcpServer, type McpTool } from "../server.js";
 
 const cliBin = fileURLToPath(new URL("../../../bin/flisk.js", import.meta.url));
 
@@ -97,5 +100,102 @@ describe("flisk mcp over stdio", () => {
         serverInfo: { name: "flisk" },
       },
     });
+  });
+
+  it("serializes pipelined requests in arrival order while keeping cancellation immediate (#1208)", async () => {
+    let created = false;
+    const order: string[] = [];
+    const tools: McpTool[] = [
+      {
+        name: "create_thing",
+        description: "slow mutating call",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        handler: async () => {
+          order.push("create:start");
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          created = true;
+          order.push("create:end");
+          return { data: { created: true }, isError: false };
+        },
+      },
+      {
+        name: "list_things",
+        description: "fast read call",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        handler: async () => {
+          order.push("list:start");
+          const result = { data: { created }, isError: false };
+          order.push("list:end");
+          return result;
+        },
+      },
+    ];
+    const server = createMcpServer(tools, { name: "flisk", version: "1.0.0" });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let stdout = "";
+    output.setEncoding("utf8");
+    output.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+
+    const done = serveMcpStdio(server, input, output);
+    const gotTwo = new Promise<void>((resolve) => {
+      output.on("data", () => {
+        if (stdout.trim().split("\n").length >= 2) resolve();
+      });
+    });
+
+    input.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_thing", arguments: {} } })}\n${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_things", arguments: {} } })}\n`,
+    );
+    await gotTwo;
+    input.end();
+    await done;
+
+    expect(order).toEqual(["create:start", "create:end", "list:start", "list:end"]);
+    const replies = stdout
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as { id: number; result: { structuredContent: { created: boolean } } },
+      );
+    expect(replies.map((r) => r.id)).toEqual([1, 2]);
+    expect(replies[1]?.result.structuredContent.created).toBe(true);
+  });
+
+  it("still delivers notifications/cancelled immediately while a slow request is running", async () => {
+    let aborted = false;
+    const tools: McpTool[] = [
+      {
+        name: "slow_op",
+        description: "hangs until aborted",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        handler: (_args, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              aborted = true;
+              reject(new Error("aborted"));
+            });
+          }),
+      },
+    ];
+    const server = createMcpServer(tools, { name: "flisk", version: "1.0.0" });
+    const input = new PassThrough();
+    const output = new PassThrough();
+
+    const done = serveMcpStdio(server, input, output);
+    input.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "slow_op", arguments: {} } })}\n`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    input.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 9 } })}\n`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(aborted).toBe(true);
+    input.end();
+    await done;
   });
 });
