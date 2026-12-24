@@ -832,4 +832,52 @@ describe("compose --check on a file that was never generated (#122)", () => {
       process.chdir(cwd);
     }
   });
+
+  it("refuses circular dependsOn in compose export without calling the exporter (#1258)", async () => {
+    const { tmp, fs, path } = makeProject();
+    fs.writeFileSync(
+      path.join(tmp, ".flisk", "project.json"),
+      JSON.stringify({
+        version: "1.0.0",
+        project: { name: "cycle-test", version: "1.0.0" },
+        discovery: { paths: ["services/**"] },
+      }),
+    );
+    fs.mkdirSync(path.join(tmp, "services/a"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, "services/b"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, "services/a/service.json"),
+      JSON.stringify({
+        appName: "a",
+        appType: "bring-your-own",
+        image: "alpine:3.20",
+        dependsOn: ["b"],
+        schemaVersion: 1,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(tmp, "services/b/service.json"),
+      JSON.stringify({
+        appName: "b",
+        appType: "bring-your-own",
+        image: "alpine:3.20",
+        dependsOn: ["a"],
+        schemaVersion: 1,
+      }),
+    );
+
+    const spawned = fakeSpawn({ code: 0 });
+    const capture = { stdout: "", stderr: "", json: true };
+    const exitCode = await runExport(
+      ["compose", tmp, "--dry-run"],
+      spawned.spawnFn,
+      {},
+      {},
+      capture,
+    );
+
+    expect(exitCode).toBe(1);
+    expect(spawned.calls).toHaveLength(0);
+    expect(capture.stderr).toMatch(/circular|cycle|a -> b -> a/i);
+  });
 });

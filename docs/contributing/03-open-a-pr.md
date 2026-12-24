@@ -65,19 +65,18 @@ Delete checklist items that do not apply. Add a screenshot or real terminal outp
 
 After opening it, GitHub runs CI. If a check fails, read its log, fix the issue on the same branch, push again, and the PR updates automatically. Then answer reviewer questions on the PR.
 
-GitHub also adds **Grok**, **Claude**, and **Codex** buttons to the end of your PR description. Click one to get an AI review of your own PR before anyone else looks at it. [Review a pull request](04-review-a-pr.md) explains how the buttons work and how reviewers approve or request changes.
+[Review a pull request](04-review-a-pr.md) explains how to get an AI review of your own PR before anyone else looks at it, and how reviewers approve or request changes.
 
 ## What GitHub runs
 
 The [PR template](../../.github/pull_request_template.md) asks you to select the areas you changed and opens short instructions for each area. GitHub also adds matching `area:*` labels from changed paths and removes stale area labels when you push an updated diff. Labels organize the PR; workflow path rules decide which automation runs.
 
-- **Every pull request:** [CI](../../.github/workflows/ci.yml) runs lint, typecheck, CLI tests, and a package smoke check, gated by the required status checks **`📋 Summary`** and **`🧐 PR summary review`** (see [`.github/rulesets/main.json`](../../.github/rulesets/main.json)). Some extra CI jobs depend on which files changed or repository settings.
+- **Every pull request:** [CI](../../.github/workflows/ci.yml) runs lint, typecheck, CLI tests, and a package smoke check, gated by the required status checks **`📋 Summary`** and **`gel / GEL guards`**. Some extra CI jobs depend on which files changed or repository settings.
 - **Fork pull requests:** GitHub holds workflow runs from forks in `action_required` until a maintainer approves them for the current head commit (and again after each new push or branch update). When runs are waiting, the [fork CI notice workflow](../../.github/workflows/pr-bot.yml) posts a single notice comment on the PR and removes it once CI starts. See [Approve CI for fork pull requests](04-review-a-pr.md#approve-ci-for-fork-pull-requests) for the maintainer procedure.
 - **Finding your run in the Actions tab:** the [Discord founding role bot](../../.github/workflows/discord-founding-role.yml) is dispatched every 5 hours by `workers/discord-bot-trigger`, so your seat badge can take up to 5 hours to arrive. To find CI runs, filter the Actions tab by workflow (`PR | CI | Checks` or `GEL`) or open the **Checks** tab on your PR directly.
-- **Runtime files changed:** the [E2E journeys gate](../../.github/workflows-disabled/e2e-journeys.yml) runs on every PR, and its quickstart suite runs when a changed file matches that suite's paths in `tests/e2e/journeys/quickstart/suite.json` (for example files under `cli/`, `runtime/engine/`, or `runtime/discovery/`).
-- **Framework example:** adding Vue, React, or another provider changes `cli/` and `runtime/engine/`, so both the always-run CI and Quickstart E2E run.
-- **Docs-only change:** the always-run CI still runs. the quickstart suite does not run unless the PR also changes one of its paths.
+- **Runtime files changed:** no live-stack E2E suite starts for a pull request. The E2E workflows, such as [E2E journeys](../../.github/workflows-disabled/e2e-journeys.yml), are switched off. Run the suite your change touches yourself, for example `make test-e2e GROUP=journeys SUITE=quickstart`, and say so in the PR. A [release candidate](../releasing.md#2-release-candidate) runs the quickstart and the resource-type suites before anything is published.
+- **Docs-only change:** the always-run CI still runs.
 
-Other example-app and 100-service fixture-bench checks run on a schedule or by manual request, not on each PR. You can always see a workflow's trigger paths at the top of its file in `.github/workflows-disabled/`.
+The example-app, adopter and 100-service checks are switched off too. The workflows that do run are listed in [the workflow inventory](../../.github/workflows-disabled/README.md#active-workflows); a workflow's triggers are at the top of its file in `.github/workflows/`.
 
-If the Checks tab stays empty or every run ends in **Startup failure**, GitHub rejected the run before any job started; it is not your code and there is no log to read. A scheduled job re-runs a failed startup once within about 15 minutes, so the checks come back on their own. If they do not, push an empty commit or ask a maintainer to re-run the workflow.
+If the Checks tab stays empty or every run ends in **Startup failure**, GitHub rejected the run before any job started; it is not your code and there is no log to read. The job that re-ran such a run by itself is switched off, so push an empty commit or ask a maintainer to re-run the workflow.

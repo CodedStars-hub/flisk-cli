@@ -59,7 +59,9 @@ You are the reviewer. The review that counts is the one you submit on GitHub und
 
 ## How the AI review buttons work
 
-When someone opens, reopens, or edits a PR, the [AI review buttons workflow](../../.github/workflows-disabled/ai-review-buttons.yml) adds this section to the end of the PR description:
+> The [workflow](../../.github/workflows-disabled/ai-review-buttons.yml) that adds these buttons is switched off, so a new PR has none. To do the same by hand, paste the message below with the PR's link into any AI chat.
+
+While it is on, the workflow adds this section to the end of the PR description when someone opens, reopens, or edits a PR:
 
 > **Review this PR in**
 > \[Grok\] \[Claude\] \[Codex\]
@@ -84,7 +86,6 @@ Things to know:
 
 - **Nothing runs in CI.** The workflow only writes the links into the description. No AI is called until you click.
 - **Your text is safe.** The section goes after the author's text and never changes it. If the author is editing the description at the same moment, the workflow skips the update instead of overwriting their edit.
-- **Buttons missing?** Edit the PR description and save it (any small change works), and the workflow adds them. Maintainers can also run the workflow by hand from the **Actions** tab to add buttons to every open PR.
 
 ### Ask better follow-up questions
 
@@ -98,7 +99,7 @@ The first answer is a summary. Ask follow-ups to get a more useful review:
 
 ### Merge conflict buttons
 
-If a PR conflicts with `main`, the [AI conflict buttons workflow](../../.github/workflows-disabled/ai-conflict-buttons.yml) posts one comment on the PR with **Resolve conflict** buttons for Grok, Claude, and Codex. These give the AI step-by-step instructions to merge `main` into the branch and push the fix. If the AI cannot push to that branch (for example, a fork you do not own), the instructions tell it to push a `fix/<PR number>-conflict` branch instead and open a replacement PR. If the original PR says `Fixes #N`, the replacement says it too. Check the result like any other change, and comment on the original PR with a link to the replacement. When the conflict is gone, the same comment changes to say so and the buttons disappear.
+This [workflow](../../.github/workflows-disabled/ai-conflict-buttons.yml) is switched off too; resolve a conflict by merging `main` into the branch. While it is on and a PR conflicts with `main`, it posts one comment on the PR with **Resolve conflict** buttons for Grok, Claude, and Codex. These give the AI step-by-step instructions to merge `main` into the branch and push the fix. If the AI cannot push to that branch (for example, a fork you do not own), the instructions tell it to push a `fix/<PR number>-conflict` branch instead and open a replacement PR. If the original PR says `Fixes #N`, the replacement says it too. Check the result like any other change, and comment on the original PR with a link to the replacement. When the conflict is gone, the same comment changes to say so and the buttons disappear.
 
 ## Review with Codex
 

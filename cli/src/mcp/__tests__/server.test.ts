@@ -321,13 +321,16 @@ describe("tool policy", () => {
     expect(ok.result.isError).toBe(false);
   });
 
-  it("--tools and FLISK_MCP_TOOLS allow only the named tools", async () => {
+  it("--tools and FLISK_MCP_TOOLS allow only the named tools, aliases included", async () => {
     for (const policy of [
       resolveToolPolicy(all, { tools: "up" }, {}),
+      resolveToolPolicy(all, { tools: "start_stack" }, {}),
       resolveToolPolicy(all, {}, { FLISK_MCP_TOOLS: " up " }),
     ]) {
       const srv = createMcpServer(all, { name: "flisk", version: "1" }, policy);
       expect((await call(srv, "tools/list", {})).result.tools.map((t) => t.name)).toEqual(["up"]);
+      const byAlias = await call(srv, "tools/call", { name: "start_stack", arguments: {} });
+      expect(byAlias.result.isError).toBe(false);
       const refused = await call(srv, "tools/call", { name: "status", arguments: {} });
       expect(refused.result.isError).toBe(true);
       expect(refused.result.content[0]?.text).toContain("--tools");
@@ -345,6 +348,9 @@ describe("tool policy", () => {
 
   it("names each allowlisted tool that read-only removes, from flags or the environment", () => {
     expect(toolsSkippedByReadOnly(all, { readOnly: true, tools: "up,status" }, {})).toEqual(["up"]);
+    expect(
+      toolsSkippedByReadOnly(all, { readOnly: true, tools: "start_stack,status" }, {}),
+    ).toEqual(["start_stack"]);
     expect(
       toolsSkippedByReadOnly(all, {}, { FLISK_MCP_READ_ONLY: "1", FLISK_MCP_TOOLS: "status, up" }),
     ).toEqual(["up"]);

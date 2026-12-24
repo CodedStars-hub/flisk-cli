@@ -44,7 +44,7 @@ jobs:
     name: release-gate-toolchain
     needs: [resolve, package]
     if: always() && needs.package.result == 'success'
-    uses: flisk-sh/.github/.github/workflows/release-gate.yml@1320d44c23cf0c31c4433fe11c563f2404aa3210 # v1.5.0 (+1320d44)
+    uses: flisk-sh/.github/.github/workflows/release-gate.yml@5780d67422f4671b3154b0cd5826fa1c6f887aa9 # v1.5.0 (+1320d44)
     with:
       # the default, plus Dependabot's own update job: it runs on main's commit and says nothing about the release (1.4.89). The name ends at a tab
       ignore: "^(Release gate|release|publish)|Dependabot[[:cntrl:]]"

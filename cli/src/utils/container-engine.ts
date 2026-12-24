@@ -3,13 +3,7 @@
 
 /** The Docker-compatible engines Flisk can tell apart. Every one of them speaks the Docker Engine API. */
 export type EngineId =
-  | "kiri"
-  | "colima"
-  | "orbstack"
-  | "docker-desktop"
-  | "podman"
-  | "docker-engine"
-  | "unknown";
+  "kiri" | "colima" | "orbstack" | "docker-desktop" | "podman" | "docker-engine" | "unknown";
 
 export type Engine = {
   id: EngineId;

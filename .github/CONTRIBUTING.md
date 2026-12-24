@@ -217,10 +217,10 @@ An automated merge pass runs that command and merges only on exit code 0 (1 mean
 | Lint, typecheck, fuzz, schema (`ci.yml`) | `bun run typecheck` and `bun run lint` from the repository root |
 | CLI unit tests (`ci.yml`) | `bun run test`; add `-- <filter>` to run one file |
 | `cli/dist` is current (`ci.yml`) | `cd cli && npm run check:dist` after any `cli/src/` change; commit the changed `cli/dist/` files |
-| Quickstart E2E (`e2e-journeys.yml`) | `make test-e2e GROUP=journeys SUITE=quickstart` (needs Docker, Tilt and a built CLI) |
+| Quickstart E2E: not run on pull requests (`e2e-journeys.yml` is switched off), only on a release candidate | `make test-e2e GROUP=journeys SUITE=quickstart` (needs Docker, Tilt and a built CLI) |
 | Spell check and other quick checks (`ci.yml`) | `typos --config .github/_typos.toml`; see [Spell check](#spell-check) |
 
-Docs-only pull requests still run the always-on CI jobs; the Quickstart E2E suite runs only when a changed path matches it. If a required check fails, read its log, fix the cause on the same branch and push again.
+Docs-only pull requests still run the always-on CI jobs. No live-stack E2E suite runs on a pull request today, so run the one your change touches yourself. If a required check fails, read its log, fix the cause on the same branch and push again.
 
 ### AI-assisted contributions
 
