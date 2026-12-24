@@ -20,7 +20,7 @@ healthy, an order to `shipped`, stop (and that nothing answers afterwards), rest
 wiring counts W1-W7 from the bench doc. On a machine where Docker only mounts some folders (Colima), pass
 `--work /path/that/is/mounted`.
 
-CI: `.github/workflows/shop-bench.yml` runs it on pull requests that touch `runtime/`, `cli/src/commands/up*` or `docs/bench/`,
+CI: the workflow `shop-bench.yml` is switched off (it sits in `.github/workflows-disabled/`). While it is on, it runs the bench on pull requests that touch `runtime/`, `cli/src/commands/up*` or `docs/bench/`,
 weekly, and by hand. It writes the table to the job summary, updates one pull request comment and uploads the JSON as an
 artifact. For a trend, download the weekly artifact into `docs/benchmarks/results/` (CI never pushes).
 
@@ -38,7 +38,7 @@ Kiri 0.2.1 cannot build images on Linux CI ([kiri#330](https://github.com/librac
 
 `competitors/flisk-kiri/` is the same Flisk shop as `competitors/flisk/` (its `setup.sh` and `wire.mjs` are copies). Its probe hosts are `*.flisk-kiri.localhost`, because Traefik derives them from the project name. Flisk mounts Kiri's socket into Traefik with `FLISK_DOCKER_SOCKET=/run/kiri/docker.sock`. `docker-shim.sh` is bench-only: it builds on the host, saves the missing images into one tar and loads that into Kiri under a lock (skipping `ghcr.io/` and `docker.io/` refs and image ids Kiri already has, which only need a retag), and forwards everything else to Kiri. `scripts/bench/docker-shim.test.mjs` exercises it against a fake engine.
 
-Re-run after each Kiri release: the workflow `shop-bench.yml` is switched off (it sits in `.github/workflows-disabled/`), so `git mv` it into `.github/workflows/`, then dispatch it with `-f only=compose,flisk,compose-kiri-plain,compose-kiri,flisk-kiri`. The nightly adopter run (OpenAthlete on Kiri) is the other Kiri proof.
+Re-run after each Kiri release: the workflow `shop-bench.yml` is switched off (it sits in `.github/workflows-disabled/`), so `git mv` it into `.github/workflows/`, then dispatch it with `-f only=compose,flisk,compose-kiri-plain,compose-kiri,flisk-kiri`. The nightly adopter run (OpenAthlete on Kiri), the other Kiri proof, is switched off as well.
 
 ## Add a competitor in five minutes
 
@@ -85,7 +85,7 @@ Use these ports, never a fixed one: other projects hold the usual ones. `${BENCH
 `paths` and `env` values.
 
 4. `node scripts/bench/run.mjs --only mytool`, fix what the report's *Problems* section says.
-5. If the tool needs an install step in CI, add it to `.github/workflows/shop-bench.yml` (a `requires` command that is
+5. If the tool needs an install step in CI, add it to `.github/workflows-disabled/shop-bench.yml` (a `requires` command that is
    missing just skips the tool, so the workflow does not break for tools that are not installed yet).
 
 Nothing else lists the tools: the runner reads `docs/bench/competitors/*/bench.json`. A folder without a `bench.json` is ignored
