@@ -43,13 +43,20 @@ export const PREFERRED_HOST_PORTS = {
 export function isPrivilegedBindFree(errorCode, platform) {
     return errorCode === "EACCES" && platform === "darwin";
 }
-export async function isHostPortAvailable(port) {
-    if (await hasLocalListener(port))
+const WINDOWS_CONNECT_PROBE_TIMEOUT_MS = 100;
+export async function isHostPortAvailable(port, platform = process.platform) {
+    // The bind test below is not enough on its own: on macOS and Windows it succeeds on 127.0.0.1 while another process
+    // listens on 0.0.0.0 or [::], as most dev servers do. On Windows a refused loopback connect is retried by the TCP stack,
+    // so a free port waits out the whole timeout (#873), while a listener answers in about 1 ms: wait only briefly there.
+    const listening = platform === "win32"
+        ? hasLocalListener(port, WINDOWS_CONNECT_PROBE_TIMEOUT_MS)
+        : hasLocalListener(port);
+    if (await listening)
         return false;
     return new Promise((resolve) => {
         const server = createServer();
         server.once("error", (error) => {
-            resolve(isPrivilegedBindFree(error.code, process.platform));
+            resolve(isPrivilegedBindFree(error.code, platform));
         });
         // Docker Desktop and Windows publish these host ports through IPv4 loopback.
         // Match that target instead of probing wildcard binds that may differ by OS.

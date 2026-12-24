@@ -124,6 +124,28 @@ describe("probeServiceReady", () => {
     }
   });
 
+  it("probes a port with a 200 ms timeout, not the 1000 ms default (#873)", async () => {
+    const calls: Array<[number, number | undefined]> = [];
+    const probePort = async (port: number, timeoutMs?: number) => {
+      calls.push([port, timeoutMs]);
+      return true;
+    };
+    await expect(probeServiceReady(basePlan({ port: 4100 }), undefined, probePort)).resolves.toBe(
+      0,
+    );
+    await expect(
+      probeServiceReady(
+        basePlan({ readiness: { kind: "port", port: 4200 } }),
+        undefined,
+        probePort,
+      ),
+    ).resolves.toBe(0);
+    expect(calls).toEqual([
+      [4100, 200],
+      [4200, 200],
+    ]);
+  });
+
   it("answers a health URL with its status, null when nothing answers", async () => {
     const port = await freePort();
     expect(await probeServiceReady(basePlan({ healthUrl: `http://localhost:${port}` }))).toBeNull();

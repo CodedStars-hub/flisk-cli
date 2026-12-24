@@ -237,16 +237,19 @@ async function planHostPorts(projectRoot, options) {
             return replan();
         // A plan saved on a fallback port (8080) moves back to the preferred one (80)
         // once that is free, so URLs lose the port without deleting host-ports.json.
-        for (const [key, preferred] of Object.entries(PREFERRED_HOST_PORTS)) {
+        // Probe the preferred ports concurrently (#873): each probe can wait out its
+        // timeout, so checking 80 then 443 one at a time adds them up.
+        const preferredPorts = Object.entries(PREFERRED_HOST_PORTS).flatMap(([key, preferred]) => {
             if (!dbEnabled && key === "postgres")
-                continue;
+                return [];
             if (!gatewayEnabled && (key === "ingressHttp" || key === "ingressHttps"))
-                continue;
+                return [];
             const savedPort = saved[key];
-            if (preferred !== undefined && savedPort !== preferred && (await isAvailable(preferred))) {
-                return replan();
-            }
-        }
+            return preferred !== undefined && savedPort !== preferred ? [preferred] : [];
+        });
+        const preferredFree = await Promise.all(preferredPorts.map((preferred) => isAvailable(preferred)));
+        if (preferredFree.some((free) => free))
+            return replan();
         return saved;
     }
     return replan();
