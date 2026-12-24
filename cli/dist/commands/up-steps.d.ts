@@ -75,7 +75,9 @@ export declare function waitForTiltUi(port: number, timeoutMs?: number): Promise
  *
  * @throws FliskError when the file cannot be used; the run stops before it starts
  */
-export declare function selectRunEnvFile(projectRoot: string | null, requested: string | undefined): SelectedEnvFile | undefined;
+export declare function selectRunEnvFile(projectRoot: string | null, requested: string | undefined, options?: {
+    requirePlatformKeys?: boolean;
+}): SelectedEnvFile | undefined;
 /**
  * Shared error builder for `up --json` (#4522).
  * Ensures `suggestions` is always a present string[] array.

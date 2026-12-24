@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
+import { mkdirSync } from "node:fs";
 import {
   COMPLETE_ENV,
   captureExit,
@@ -234,6 +235,46 @@ describe("flisk up --env-file", () => {
     } finally {
       exit.mockRestore();
       error.mockRestore();
+    }
+  });
+
+  it("allows an env file without Tilt/DB/JWT keys when requirePlatformKeys is false", () => {
+    writeFileSync(join(fixture.dir, ".env.local"), "API_KEY=local-only\n");
+
+    const selection = selectRunEnvFile(fixture.projectDir, ".env.local", {
+      requirePlatformKeys: false,
+    });
+
+    expect(selection?.path).toBe(join(fixture.projectDir, ".env.local"));
+    expect(selection?.values.get("API_KEY")).toBe("local-only");
+  });
+
+  it("accepts --env-file without TILT_ENV, DB_PASSWORD, or JWT_SECRET in a pure local-process project (#1257)", async () => {
+    mkdirSync(join(fixture.projectDir, "services/web"), { recursive: true });
+    writeFileSync(
+      join(fixture.projectDir, "services/web/service.json"),
+      JSON.stringify({
+        appName: "web",
+        appType: "frontend",
+        command: "node server.js",
+        port: 3000,
+        schemaVersion: 1,
+      }),
+    );
+    writeFileSync(join(fixture.projectDir, ".env.local"), "PORT=3000\nAPI_KEY=dev\n");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { exit } = captureExit();
+
+    try {
+      await upCommand.parseAsync(["--dry-run", "--env-file", ".env.local"], { from: "user" });
+      expect(exit).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalledWith(expect.stringContaining("ENV_FILE_INVALID"));
+      expect(error).not.toHaveBeenCalledWith(expect.stringContaining("TILT_ENV"));
+    } finally {
+      exit.mockRestore();
+      error.mockRestore();
+      log.mockRestore();
     }
   });
 });

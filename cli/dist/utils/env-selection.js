@@ -127,13 +127,15 @@ export function missingRequiredEnvKeys(values) {
 export function selectEnvFile(projectRoot, requested, options = {}) {
     const path = resolveEnvFilePath(projectRoot, requested, options);
     const values = readEnvFileValues(path);
-    const missing = missingRequiredEnvKeys(values);
-    if (missing.length > 0) {
-        throw new EnvFileError("ENV_FILE_INVALID", `Env file ${requested} is missing ${missing.join(", ")}`, [
-            "The selected env file replaces the project .env for this run, so it needs the same keys",
-            "Copy them from the project .env (they are per-project credentials)",
-            "Run without --env-file to use the project .env",
-        ]);
+    if (options.requirePlatformKeys !== false) {
+        const missing = missingRequiredEnvKeys(values);
+        if (missing.length > 0) {
+            throw new EnvFileError("ENV_FILE_INVALID", `Env file ${requested} is missing ${missing.join(", ")}`, [
+                "The selected env file replaces the project .env for this run, so it needs the same keys",
+                "Copy them from the project .env (they are per-project credentials)",
+                "Run without --env-file to use the project .env",
+            ]);
+        }
     }
     return {
         path,
