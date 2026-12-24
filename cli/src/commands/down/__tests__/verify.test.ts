@@ -132,6 +132,23 @@ describe("projectArtifacts", () => {
     });
   });
 
+  // The ownership check before a purge looks at this name. Listing under the tracked one deleted another checkout's objects.
+  it("lists under the name this checkout really runs as, not the tracked one", () => {
+    writeFileSync(
+      join(projectRoot, ".flisk", "project.local.json"),
+      JSON.stringify({ project: { name: "Mine" } }),
+    );
+    expect(projectArtifacts(projectRoot)?.name).toBe("mine");
+    expect(purge.listProjectArtifacts).toHaveBeenCalledWith("mine", {
+      stacks: ["app"],
+      knownNames: ["test-project"],
+      roots: [projectRoot],
+    });
+    vi.stubEnv("FLISK_PROJECT_NAME", "from-shell");
+    expect(projectArtifacts(projectRoot)?.name).toBe("from-shell");
+    vi.unstubAllEnvs();
+  });
+
   it("is undefined when the project config cannot be read", () => {
     writeFileSync(join(projectRoot, ".flisk", "project.json"), "{not json");
     expect(projectArtifacts(projectRoot)).toBeUndefined();

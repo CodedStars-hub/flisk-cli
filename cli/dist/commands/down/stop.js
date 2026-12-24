@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import chalk from "chalk";
-import { readProjectConfig } from "../../generator/template-engine.js";
 import { dropCheckoutDatabases, } from "../../utils/checkout-database-purge.js";
 import { exportCheckoutEnv } from "../../utils/checkout-id.js";
 import { formatBytes, trimColimaAndMeasure } from "../../utils/colima-disk.js";
 import { checkoutDatabaseSuffix } from "../../utils/database-name.js";
 import { pruneDockerBuildCache } from "../../utils/docker-build-cache.js";
+import { dockerProjectName } from "../../utils/docker-project-name.js";
 import { planProjectNetworkPrune, projectComposeProjects, pruneProjectNetworks, stopProjectComposeProjects, stopProjectTiltUp, waitForTiltUpExit, } from "../../utils/down-cleanup.js";
 import { FliskError, handleTiltFailure } from "../../utils/errors.js";
 import { inferNodeProject, inferredStateRoot } from "../../utils/inferred-node-project.js";
@@ -205,8 +205,8 @@ export function pruneNetworksOrWarn(json, isExplicit, networkNames) {
         return undefined;
     try {
         const result = networkNames
-            ? pruneProjectNetworks(readProjectConfig(root).project.name, undefined, networkNames)
-            : pruneProjectNetworks(readProjectConfig(root).project.name);
+            ? pruneProjectNetworks(dockerProjectName(root), undefined, networkNames)
+            : pruneProjectNetworks(dockerProjectName(root));
         if (!json) {
             if (result.removed.length > 0) {
                 console.log(chalk.gray(`Removed networks: ${result.removed.join(", ")}`));
@@ -230,7 +230,7 @@ export function pruneNetworksOrWarn(json, isExplicit, networkNames) {
 export function planNetworkPruneOrWarn(projectRoot, json) {
     try {
         // `down` stops this project's stacks before it prunes, so their containers do not keep a network.
-        return planProjectNetworkPrune(readProjectConfig(projectRoot).project.name, undefined, projectComposeProjects(projectRoot));
+        return planProjectNetworkPrune(dockerProjectName(projectRoot), undefined, projectComposeProjects(projectRoot));
     }
     catch (err) {
         if (!json) {
