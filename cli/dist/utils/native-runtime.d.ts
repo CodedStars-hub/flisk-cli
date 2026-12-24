@@ -25,7 +25,7 @@
  */
 export { dependencyWaves, detachesServices, findMissingPrograms, isOneShotJob, localUrl, type NativeRunPlan, type NativeServicePlan, planNativeRun, } from "./native-runtime/plan.js";
 export { isPortListening, isProcessAlive, probeServiceReady, waitForServiceReady, } from "./native-runtime/ready.js";
-export { formatPrefix, isNativeRunSupervisorAlive, NATIVE_DIR, NATIVE_STARTING_REASON, type NativeLogLine, type NativeRunState, nativeControlDir, nativeLogPath, nativeRunIdsByService, nativeRunStatePath, nativeRuntimePorts, nativeRuntimeUrls, nativeServiceStates, readNativeLogLines, readNativeRunState, recordedNativeServiceNames, } from "./native-runtime/state.js";
+export { formatPrefix, isNativeRunSupervisorAlive, NATIVE_DIR, NATIVE_STARTING_REASON, NATIVE_UNSUPERVISED_REASON, type NativeLogLine, type NativeRunState, nativeControlDir, nativeLogPath, nativeRunIdsByService, nativeRunStatePath, nativeRuntimePorts, nativeRuntimeUrls, nativeServiceStates, readNativeLogLines, readNativeRunState, recordedNativeServiceNames, verifyUnsupervisedServices, } from "./native-runtime/state.js";
 export { type NativeRestartResult, type NativeStopDeps, type NativeStopResult, requestNativeRestart, shellInvocation, signalGroup, stopNativeRun, terminateSupervisorProcess, } from "./native-runtime/supervision.js";
 export { NativeSupervisor, restartDelayForCrash } from "./native-runtime/supervisor.js";
 export type { SupervisorEvents } from "./native-runtime/types.js";

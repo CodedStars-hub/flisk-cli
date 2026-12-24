@@ -82,12 +82,23 @@ export declare function runServicesRecord(services: ReadonlyMap<string, {
 export declare function writeNativeRunState(projectRoot: string, state: NativeRunState): void;
 /** The reason of a live process that has not passed its readiness check yet (the only pending state with a running process). */
 export declare const NATIVE_STARTING_REASON = "starting";
+/** The reason of a service still serving after its supervisor died, naming the commands that fix it (#1000). */
+export declare const NATIVE_UNSUPERVISED_REASON = "running unsupervised; run flisk up to restart or flisk down to stop";
+/**
+ * The services of a run whose supervisor died but whose recorded process is still the one that was started: the pid is alive
+ * and its start time matches the one on record. A pid reused by an unrelated process in the same boot fails this check, so it
+ * is never reported as a healthy service running unsupervised (#1000).
+ */
+export declare function verifyUnsupervisedServices(projectRoot: string, services: readonly string[], startTimeOf?: (pid: number) => Promise<string | undefined>): Promise<Set<string>>;
 /**
  * Each service's state from the run on record, in the shape `flisk status` reports Tilt's: ready once it passed its readiness
- * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). Unknown is only for a
+ * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). A service
+ * still alive after its supervisor died keeps its ready or pending state with the unsupervised reason (#1000). Unknown is only for a
  * check that fails: a run file that exists but cannot be read leaves the state undecided.
  */
-export declare function nativeServiceStates(projectRoot: string, services: readonly string[]): Record<string, ServiceRuntimeState>;
+export declare function nativeServiceStates(projectRoot: string, services: readonly string[], options?: {
+    verifiedUnsupervised?: ReadonlySet<string>;
+}): Record<string, ServiceRuntimeState>;
 /** One line of a local process's output, as `flisk logs` reports it (the shape of a Tilt log line). */
 export interface NativeLogLine {
     /** Written into the log by the supervisor, so it stays the same across reads (omitted in older logs). */

@@ -120,18 +120,69 @@ export function writeNativeRunState(projectRoot, state) {
 }
 /** The reason of a live process that has not passed its readiness check yet (the only pending state with a running process). */
 export const NATIVE_STARTING_REASON = "starting";
+/** The reason of a service still serving after its supervisor died, naming the commands that fix it (#1000). */
+export const NATIVE_UNSUPERVISED_REASON = "running unsupervised; run flisk up to restart or flisk down to stop";
+/**
+ * The services of a run whose supervisor died but whose recorded process is still the one that was started: the pid is alive
+ * and its start time matches the one on record. A pid reused by an unrelated process in the same boot fails this check, so it
+ * is never reported as a healthy service running unsupervised (#1000).
+ */
+export async function verifyUnsupervisedServices(projectRoot, services, startTimeOf = processStartTime) {
+    const state = readNativeRunState(projectRoot);
+    const verified = new Set();
+    if (!state)
+        return verified;
+    await Promise.all(services.map(async (name) => {
+        const service = state.services[name];
+        if (!service?.pid || service.startTime === undefined || !isProcessAlive(service.pid))
+            return;
+        if ((await startTimeOf(service.pid)) === service.startTime)
+            verified.add(name);
+    }));
+    return verified;
+}
 /**
  * Each service's state from the run on record, in the shape `flisk status` reports Tilt's: ready once it passed its readiness
- * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). Unknown is only for a
+ * check, unhealthy when periodic re-probes keep failing, pending while it starts or the supervisor restarts it, stopped when nothing runs it (#5131). A service
+ * still alive after its supervisor died keeps its ready or pending state with the unsupervised reason (#1000). Unknown is only for a
  * check that fails: a run file that exists but cannot be read leaves the state undecided.
  */
-export function nativeServiceStates(projectRoot, services) {
+export function nativeServiceStates(projectRoot, services, options = {}) {
     const state = readNativeRunState(projectRoot);
     const isUp = state !== null && isProcessAlive(state.pid);
+    // A run recorded before this boot cannot still be serving: its pids may have been handed to other processes.
+    const recordedThisBoot = state !== null &&
+        (!Number.isFinite(Date.parse(state.startedAt)) || Date.parse(state.startedAt) >= bootTimeMs());
     const runStateUnreadable = state === null && existsSync(nativeRunStatePath(projectRoot));
     return Object.fromEntries(services.map((name) => {
         const service = state?.services[name];
         if (!isUp || !service) {
+            // The supervisor can die while its services keep serving (#1000): a recorded service pid that is
+            // still alive is running unsupervised, not stopped. Everything else keeps the stopped report.
+            if (!isUp &&
+                recordedThisBoot &&
+                options.verifiedUnsupervised?.has(name) &&
+                service &&
+                !service.failed &&
+                !service.container &&
+                service.pid &&
+                isProcessAlive(service.pid)) {
+                if (service.unhealthy) {
+                    return [
+                        name,
+                        {
+                            status: "unhealthy",
+                            reason: `${service.unhealthy}; ${NATIVE_UNSUPERVISED_REASON}`,
+                        },
+                    ];
+                }
+                return [
+                    name,
+                    service.ready
+                        ? { status: "ready", reason: NATIVE_UNSUPERVISED_REASON }
+                        : { status: "pending", reason: NATIVE_UNSUPERVISED_REASON },
+                ];
+            }
             return [
                 name,
                 runStateUnreadable
