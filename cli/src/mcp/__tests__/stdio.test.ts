@@ -198,4 +198,50 @@ describe("flisk mcp over stdio", () => {
     input.end();
     await done;
   });
+
+  it("does not run a request that was cancelled while it waited its turn", async () => {
+    const ran: unknown[] = [];
+    let release = () => {};
+    const tools: McpTool[] = [
+      {
+        name: "write_thing",
+        description: "records each call; the first one waits",
+        inputSchema: { type: "object", properties: {}, additionalProperties: true },
+        handler: async (args) => {
+          ran.push(args.n);
+          if (args.n === 1) await new Promise<void>((resolve) => (release = resolve));
+          return { data: {}, isError: false };
+        },
+      },
+    ];
+    const server = createMcpServer(tools, { name: "flisk", version: "1.0.0" });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let stdout = "";
+    output.setEncoding("utf8");
+    output.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    const call = (id: number) =>
+      `${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "write_thing", arguments: { n: id } } })}\n`;
+
+    const done = serveMcpStdio(server, input, output);
+    input.write(call(1) + call(2));
+    input.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } })}\n`,
+    );
+    input.write(call(3));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    input.end();
+    await done;
+
+    expect(ran).toEqual([1, 3]);
+    const ids = stdout
+      .trim()
+      .split("\n")
+      .map((line) => (JSON.parse(line) as { id: number }).id);
+    expect(ids).toEqual([1, 3]);
+  });
 });
