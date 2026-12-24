@@ -22,9 +22,11 @@ export interface StartupReport {
 }
 export declare function transitiveDependencies(name: string, dependsOn: Record<string, string[]>): Set<string>;
 /**
- * Shared resources every service needs. When one of them fails, nothing still pending can become ready, so the wait
- * ends at the next poll instead of when the last unrelated image build finishes (#4125). An image build is a Tilt
- * resource of its own with no dependencies, so the dependency graph alone never links it to a failed postgres.
+ * Shared resources every service needs to start. When one of them fails, nothing still pending can become ready, so
+ * the wait ends at the next poll instead of when the last unrelated image build finishes (#4125). An image build is
+ * a Tilt resource of its own with no dependencies, so the dependency graph alone never links it to a failed postgres.
+ * A resource that is already ready does not need shared infrastructure to start, so it stays ready when postgres
+ * stops unless it really depends on postgres (#980).
  */
 export declare const SHARED_INFRASTRUCTURE: string[];
 export declare function buildStartupReport(jsonText: string, dependsOn: Record<string, string[]>, deferred?: Set<string>): StartupReport;

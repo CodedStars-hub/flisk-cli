@@ -31,6 +31,29 @@ describe("deriveServiceStates", () => {
     expect(states.web).toMatchObject({ status: "error", blockedBy: ["postgres"] });
   });
 
+  it("keeps a ready queue with no database dependency ready when postgres fails", () => {
+    const states = deriveServiceStates(
+      json(
+        item("postgres", "error", "none"),
+        item("api", "ok", "ok"),
+        item("web", "ok", "ok"),
+        item("queue-nats", "ok", "ok"),
+      ),
+      { ...deps, "queue-nats": [] },
+    );
+    expect(states["queue-nats"]).toEqual({ status: "ready" });
+    expect(states.api).toEqual({
+      status: "error",
+      reason: "postgres failed",
+      blockedBy: ["postgres"],
+    });
+    expect(states.web).toEqual({
+      status: "error",
+      reason: "postgres failed",
+      blockedBy: ["postgres"],
+    });
+  });
+
   it("marks a service blocked by a failure even while it is still pending", () => {
     const states = deriveServiceStates(
       json(item("postgres", "error", "none"), item("api", "pending", "pending")),

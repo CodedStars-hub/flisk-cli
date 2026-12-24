@@ -69,9 +69,11 @@ function isPending(item: Item): boolean {
 }
 
 /**
- * Shared resources every service needs. When one of them fails, nothing still pending can become ready, so the wait
- * ends at the next poll instead of when the last unrelated image build finishes (#4125). An image build is a Tilt
- * resource of its own with no dependencies, so the dependency graph alone never links it to a failed postgres.
+ * Shared resources every service needs to start. When one of them fails, nothing still pending can become ready, so
+ * the wait ends at the next poll instead of when the last unrelated image build finishes (#4125). An image build is
+ * a Tilt resource of its own with no dependencies, so the dependency graph alone never links it to a failed postgres.
+ * A resource that is already ready does not need shared infrastructure to start, so it stays ready when postgres
+ * stops unless it really depends on postgres (#980).
  */
 export const SHARED_INFRASTRUCTURE = ["postgres", "traefik", "golden-layers-build"];
 
@@ -114,15 +116,16 @@ export function buildStartupReport(
       isNeverStarted(item.status)
     )
       continue;
+    const pending = isPending(item);
     const because = [
       ...new Set([
         ...[...transitiveDependencies(name, deps)].filter((dep) => failedNames.has(dep)),
-        ...SHARED_INFRASTRUCTURE.filter((infra) => failedNames.has(infra)),
+        ...(pending ? SHARED_INFRASTRUCTURE.filter((infra) => failedNames.has(infra)) : []),
       ]),
     ].sort(byCodeUnit);
     if (because.length > 0) {
       blocked.push({ name, because });
-    } else if (isPending(item)) {
+    } else if (pending) {
       starting.push(name);
       if (item.status?.updateStatus === "in_progress") {
         stillBuilding.push(name);
