@@ -238,7 +238,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       {
         flags: "--profile <names...>",
         description:
-          'Also start the services whose "profiles" in service.json include one of these names (without it they are left out)',
+          'Also start the services whose "profiles" in service.json include one of these names (without it they are left out). On a running stack, if those services are Disabled, run `flisk down` first or pass --force to replace it',
       },
       {
         flags: "--env-file <path>",

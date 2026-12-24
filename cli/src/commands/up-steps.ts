@@ -119,6 +119,7 @@ import {
   declaredProfiles,
   describeSkipped,
   type ProfileSelection,
+  profilesOf,
 } from "../utils/profiles.js";
 import { findForeignContainerOwners, upOwnerRefusal } from "../utils/project-owner.js";
 import { readProjectJson } from "../utils/project-reader.js";
@@ -244,6 +245,7 @@ import {
   healthUrlOf,
   printedHealthUrl,
   tiltResourceHasExited,
+  tiltResourceIsDisabled,
   type UrlCheck,
   urlFailureSuggestions,
 } from "../utils/url-check.js";
@@ -1075,6 +1077,11 @@ export async function checkStackUrls(
   let uiResources: Promise<string | null> | undefined;
   const checks = await (deps.check ?? checkPrintedUrls)(targets, {
     diagnosis: {
+      isDisabled: async (name) => {
+        uiResources ??= tiltGetUiResources(tiltPort);
+        const json = await uiResources;
+        return json ? tiltResourceIsDisabled(json, name) : null;
+      },
       hasExited: async (name) => {
         uiResources ??= tiltGetUiResources(tiltPort);
         const json = await uiResources;
@@ -2444,6 +2451,36 @@ async function containerTiltPortScan(run: UpRun): Promise<void> {
 }
 
 /**
+ * Returns the requested `--profile` names whose services in `servicesToStart` are missing or Disabled in the running
+ * Tilt UIResources snapshot (`tilt get uiresources -o json`). Returns an empty list when every profiled service is
+ * already active.
+ */
+export function findMissingProfilesOnRunningTilt(
+  servicesToStart: readonly DiscoveredResource[],
+  requestedProfiles: readonly string[],
+  uiResourcesJson: string | null,
+): string[] {
+  if (requestedProfiles.length === 0) return [];
+  const requestedSet = new Set(requestedProfiles);
+  const profiledServices = servicesToStart.filter((r) =>
+    profilesOf(r).some((p) => requestedSet.has(p)),
+  );
+  if (profiledServices.length === 0) return [];
+  if (!uiResourcesJson) return [...requestedSet];
+
+  const missing = new Set<string>();
+  for (const resource of profiledServices) {
+    const disabled = tiltResourceIsDisabled(uiResourcesJson, resource.name);
+    if (disabled !== false) {
+      for (const p of profilesOf(resource)) {
+        if (requestedSet.has(p)) missing.add(p);
+      }
+    }
+  }
+  return [...new Set(requestedProfiles)].filter((p) => missing.has(p));
+}
+
+/**
  * Attach to the Tilt this project already runs: --env-file is refused, --json waits for real readiness and reports
  * it (a Tilt a failed `flisk up` left running is a failure, not "healthy"), and the human path takes one snapshot.
  */
@@ -2461,6 +2498,20 @@ async function containerAttachRunning(run: UpRun): Promise<void> {
       run.fail("ENV_FILE_ALREADY_RUNNING", message);
     }
     const runningPort = decision.ports[0] ?? run.watchedPort;
+    let prefetchedSnapshot: string | null | undefined;
+    if (options.profile && options.profile.length > 0) {
+      prefetchedSnapshot = await tiltGetUiResources(runningPort);
+      const missingProfiles = findMissingProfilesOnRunningTilt(
+        run.servicesToStart,
+        options.profile,
+        prefetchedSnapshot,
+      );
+      if (missingProfiles.length > 0) {
+        const label = missingProfiles.length === 1 ? "profile" : "profiles";
+        const message = `A Tilt is already running on port ${runningPort} without ${label} ${missingProfiles.join(", ")}. Run \`flisk down\` first, or pass --force to replace the running stack.`;
+        run.fail("TILT_ALREADY_RUNNING", message);
+      }
+    }
     const tiltUrl = `http://localhost:${runningPort}`;
     const parsedWaitTimeout =
       emit && typeof options.waitTimeout !== "undefined"
@@ -2557,7 +2608,8 @@ async function containerAttachRunning(run: UpRun): Promise<void> {
       return;
     }
     // Attached: one look is enough. A stack that is still building is running; one with a failed resource is not.
-    const snapshot = await tiltGetUiResources(runningPort);
+    const snapshot =
+      prefetchedSnapshot !== undefined ? prefetchedSnapshot : await tiltGetUiResources(runningPort);
     // The same health filters as the --json wait, so a service with its health check disabled, or whose probe cannot run,
     // does not fail the attached run while --json calls the stack healthy.
     const current = snapshot

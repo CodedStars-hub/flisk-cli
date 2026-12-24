@@ -60,7 +60,7 @@ export const upCommand = addProjectOption(new Command("up"), "up")
   )
   .option(
     "--profile <names...>",
-    'Also start the services whose "profiles" in service.json include one of these names (without it they are left out)',
+    'Also start the services whose "profiles" in service.json include one of these names (without it they are left out). On a running stack, if those services are Disabled, run `flisk down` first or pass --force to replace it',
   )
   .option(
     "--env-file <path>",
