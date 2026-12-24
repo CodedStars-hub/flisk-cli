@@ -16,7 +16,7 @@ The ERP services are small generated Bun HTTP services answering `/health`. Real
 
 ## Cold boot on a clean machine
 
-The warm-start table above excludes image builds. These workflows install the published CLI on a fresh GitHub-hosted Ubuntu runner and build the images:
+The warm-start table above excludes image builds. These workflows, switched off today, install the published CLI on a fresh GitHub-hosted Ubuntu runner and build the images:
 
 - [Quickstart E2E](../../.github/workflows-disabled/e2e-journeys.yml) follows the top-level README commands with one backend through a successful `/health` request through Traefik.
 - [ERP fixture scale E2E](../../.github/workflows-disabled/e2e-scale-full.yml) boots the 100-service health fixture (cases in [`tests/e2e/scale/erp/`](../../tests/e2e/scale/erp/run.sh)). [Historical run from the removed erp-scale-e2e workflow](https://github.com/flisk-sh/flisk-cli/actions/runs/36395860088): 100 / 100 backends healthy through Traefik after 472 s, 111 containers, 1.8 GiB total container memory.

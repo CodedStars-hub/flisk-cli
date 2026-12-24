@@ -617,6 +617,7 @@ export function selectNativeRun(
   only: string[] | undefined,
   fail: UpRun["fail"],
   cwd: string = process.cwd(),
+  options: { database?: boolean } = {},
 ): NativeUpSelection | null {
   const foundRoot = findProjectRoot(cwd);
   if (!foundRoot && !hasNearbyServiceJson(cwd)) return null;
@@ -659,7 +660,12 @@ export function selectNativeRun(
     }
   }
   // A process cannot start before what it depends on, so a stack or --only selection always brings its dependsOn closure.
-  const names = only ?? requested.map((service) => service.name);
+  // When --no-database is passed without --only, omit unreferenced shared database resources so they do not force MIXED_RUNTIME.
+  const defaultSelected =
+    options.database === false
+      ? requested.filter((service) => service.type !== DATABASE_RESOURCE_TYPE)
+      : requested;
+  const names = only ?? defaultSelected.map((service) => service.name);
   const selection = resolveOnlySelection(names, committed);
   // An SDK is a library, never a process: it stays out of the runtime decision and out of the run.
   const runnable = selection.selected.filter((service) => !isSdkResource(service));
@@ -1605,7 +1611,9 @@ async function upInferredNodeProject(run: UpRun): Promise<void> {
  * files (#2229). Decided before any Docker or Tilt check; a project without `command` services never enters this branch.
  */
 async function upNativeRun(run: UpRun): Promise<void> {
-  const nativeRun = selectNativeRun(run.stackName, run.options.only, run.fail);
+  const nativeRun = selectNativeRun(run.stackName, run.options.only, run.fail, process.cwd(), {
+    database: run.options.database,
+  });
   // Local processes need no Docker, Tilt or WSL2, so native Windows runs them; the WSL2 refusal below is for container runs.
   if (nativeRun) {
     const { projectRoot } = nativeRun;

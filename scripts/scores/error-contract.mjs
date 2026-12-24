@@ -28,7 +28,10 @@ export async function loadTypeScript(root) {
 	try {
 		const req = createRequire(path.join(root, "cli/package.json"));
 		const load = (spec) => import(pathToFileURL(req.resolve(spec)).href);
-		const [scanner, ast] = await Promise.all([load("typescript/unstable/ast/scanner"), load("typescript/unstable/ast")]);
+		// TypeScript 7.1 moved these out of `unstable/`; cli/package.json still allows 7.0, which only has the old names.
+		const [scanner, ast] = await Promise.all([load("typescript/ast/scanner"), load("typescript/ast")]).catch(() =>
+			Promise.all([load("typescript/unstable/ast/scanner"), load("typescript/unstable/ast")]),
+		);
 		if (typeof scanner.createScanner !== "function" || !ast.SyntaxKind) return null;
 		return { createScanner: scanner.createScanner, SyntaxKind: ast.SyntaxKind, LanguageVariant: ast.LanguageVariant };
 	} catch {
@@ -158,7 +161,7 @@ export async function measure({ root }) {
 	const ts = await loadTypeScript(root);
 	// An unloadable scanner must fail the ratchet, not skip it: a TypeScript upgrade that moves the unstable scanner API
 	// would otherwise switch the check off without anyone noticing.
-	if (!ts) throw new Error("the TypeScript scanner did not load from cli/node_modules (typescript/unstable/ast/scanner)");
+	if (!ts) throw new Error("the TypeScript scanner did not load from cli/node_modules (typescript/ast/scanner)");
 	const files = walk(
 		root,
 		"cli/src",

@@ -2,6 +2,8 @@
 
 Live-stack tests run as a GitHub Actions matrix. Each suite is one leg, and each leg boots its own stack. Legs run in parallel, so a new suite adds a leg without making the others wait. This page explains how the matrix is built, how to add a suite to it, and how to add a new group of suites in the same way. It is the model for every e2e item in the [test-quality initiative](https://github.com/flisk-sh/flisk-cli/issues/1388).
 
+> **Switched off today.** `e2e-resource-types.yml` and the other group workflows sit in `.github/workflows-disabled/`, so GitHub does not start them. `release-candidate.yml` builds the same matrix for the resource-type suites with a `release` trigger. This page describes the group workflows for when they are back.
+
 The worked example is the `resource-types` group, which runs from [`e2e-resource-types.yml`](../../.github/workflows-disabled/e2e-resource-types.yml). Read [write an e2e test](05-write-e2e.md) first for how a suite's `run.sh` is written.
 
 ## The three pieces
@@ -9,7 +11,7 @@ The worked example is the `resource-types` group, which runs from [`e2e-resource
 ```text
 tests/e2e/<group>/<suite>/suite.json   one file per suite: what it is, when it runs, its timeout
 tests/e2e/lib/suite-matrix.mjs         reads every suite.json in a group and prints the matrix
-.github/workflows-disabled/<group>-e2e.yml      a plan job (runs the builder) and a matrix job (one leg per entry)
+.github/workflows/e2e-<group>.yml       a plan job (runs the builder) and a matrix job (one leg per entry)
 ```
 
 Nothing in the workflow lists suites by name. Adding a folder with a `suite.json` adds a leg, once its `triggers` include the event.
@@ -77,7 +79,7 @@ The validator also accepts a `weekly` trigger, but no group workflow runs it yet
 
 A job that needs a secret starts with a check step or job. When the secret is missing, the check writes a warning that names the secret and a job summary, and the jobs that need it are skipped. GitHub has no neutral job conclusion, so a skipped job is the neutral result, and the check itself succeeds. Current examples: `FLISK_LICENSE_KEY` in `e2e-journeys.yml`, `NPM_TOKEN` in `publish-flisk-import.yml`, and `CI_INVENTORY_TOKEN` in `required-checks-drift.yml`. A release job that publishes to npm (`release-binaries.yml`) does not skip: a missing token there fails the run, because a skipped release would look like a success.
 
-`red-job-tracker.yml` runs daily. For each scheduled or `main` workflow in its `TRACKED` list it opens one issue when the last three runs on `main` failed, with the first failing run and the last error line. It updates that issue while the job stays red and closes it after three passing runs. To add a workflow, add its file name to `TRACKED` in `scripts/red-job-tracker.mjs`.
+`red-job-tracker.yml` is switched off today. While it is on, it runs daily. For each scheduled or `main` workflow in its `TRACKED` list it opens one issue when the last three runs on `main` failed, with the first failing run and the last error line. It updates that issue while the job stays red and closes it after three passing runs. To add a workflow, add its file name to `TRACKED` in `scripts/red-job-tracker.mjs`.
 
 ## Add a suite to an existing group
 
@@ -96,14 +98,14 @@ No workflow edit is needed when the group workflow already exists.
 Use this when a new family of tests (for example `packaging` or `failure-recovery`) needs its own parallel run.
 
 1. Create `tests/e2e/<group>/` and one folder per suite, as above. Use the group name the table in [write an e2e test](05-write-e2e.md#pick-the-group) gives, or add a row there in the same change.
-2. Copy `.github/workflows-disabled/e2e-resource-types.yml` to `.github/workflows-disabled/<group>-e2e.yml`. Change the name, the `paths` filter, the `concurrency` group, and the `suite-matrix.mjs` group argument in the `plan` job. Keep the `plan` job, `fail-fast: false`, and the `gate` job.
+2. Copy `.github/workflows-disabled/e2e-resource-types.yml` to `.github/workflows/e2e-<group>.yml`. Change the name, the `paths` filter, the `concurrency` group, and the `suite-matrix.mjs` group argument in the `plan` job. Keep the `plan` job, `fail-fast: false`, and the `gate` job.
 3. Add a `gate` job that always runs and fails when the plan or any leg failed. This is the one check to make required in branch protection, so a skipped matrix cannot pass unnoticed.
 4. Set `max-parallel` to a number the runner pool can handle (the resource-types group uses 4; the release candidate uses 15, because its 30 short legs at 10 at a time took 3 waves and 10 minutes).
 5. Upload failure evidence from each leg with the same `if: failure()` step that `e2e-resource-types.yml` uses.
 
 ## The group gates and the CI summary
 
-Three group gates report on every pull request: `e2e-journeys`, `e2e-examples` and `e2e-platforms`. They live in their own workflows, so the `📋 Summary` job of `ci.yml` cannot wait for them with `needs:`. It reads their check runs on the head commit instead, and fails when a gate is missing or did not pass. `📋 Summary` is a required check, so it is what holds a merge back.
+Three group gates report on every pull request while their workflows are on: `e2e-journeys`, `e2e-examples` and `e2e-platforms`. All three are switched off today, and the summary does not wait for a gate whose workflow is parked. They live in their own workflows, so the `📋 Summary` job of `ci.yml` cannot wait for them with `needs:`. It reads their check runs on the head commit instead, and fails when a gate is missing or did not pass. `📋 Summary` is a required check, so it is what holds a merge back.
 
 A gate only reports when its workflow is triggered, so the summary waits only for the gates that report for the event the CI workflow ran for:
 

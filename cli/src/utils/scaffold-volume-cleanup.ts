@@ -14,11 +14,7 @@ import { discoverResourcesWithProblems, getAllStacks } from "./services.js";
 
 /** Why a scaffold did not remove any volumes. */
 export type StaleVolumeSkipReason =
-  | "no-project"
-  | "shared-folder"
-  | "running-stack"
-  | "docker-unreadable"
-  | "none";
+  "no-project" | "shared-folder" | "running-stack" | "docker-unreadable" | "none";
 
 export interface ScaffoldVolumeCleanupOptions {
   /** Docker calls; injectable so tests need no daemon. */

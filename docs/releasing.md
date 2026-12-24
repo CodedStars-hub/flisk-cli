@@ -12,9 +12,8 @@ The ops checklist for cutting a Flisk CLI release, repairing one that only half 
 6. [Backfill GitHub Packages](#backfill-github-packages)
 7. [Unscoped npm package (flisk)](#unscoped-npm-package-flisk)
 8. [Troubleshooting](#troubleshooting)
-9. [The merge queue](#the-merge-queue)
-10. [Settings and secrets](#settings-and-secrets)
-11. [Building binaries by hand](#building-binaries-by-hand)
+9. [Settings and secrets](#settings-and-secrets)
+10. [Building binaries by hand](#building-binaries-by-hand)
 
 ## What a release publishes
 
@@ -27,7 +26,7 @@ The ops checklist for cutting a Flisk CLI release, repairing one that only half 
 
 The version is picked by the workflow, not by a file: the highest of `package.json` and the latest npm version, plus one for every version already on npm or on `flisk-sh/releases`. `package.json` on `main` can lag; the workflow bumps it back through a PR.
 
-CI pins its Node versions so a runner image update cannot change a result, and pins them to patched releases, because a pin never takes a security fix by itself. Jobs use `22.23.5` (the Node 22 LTS line), except the two published-package jobs in `ci.yml`, which use `22.12.0`, the lowest version `engines.node` in `cli/package.json` allows. `release-candidate.yml` and `release-binaries.yml` use `24.22.3`: the binaries are built and published on it (npm trusted publishing needs the npm 11 that Node 24 bundles), so the candidate tests on the same Node. The parked `publish-flisk-import.yml` and GitHub Packages backfill workflows also pin `24.22.3`. When Node ships a security release (nodejs.org/en/blog/vulnerability), move the patched pins to the new patch versions: change every `node-version:` with that value under `.github/` and the matching `EXPECTED` entries in `scripts/scores/action-consistency.mjs`. Dependabot does not update `node-version` inputs, so `node-pins.yml` runs `scripts/check-node-pins.mjs` every Monday and fails when a pin is behind the newest release of its line (the `engines.node` floor is exempt).
+CI pins its Node versions so a runner image update cannot change a result, and pins them to patched releases, because a pin never takes a security fix by itself. Jobs use `22.23.5` (the Node 22 LTS line), except the two published-package jobs in `ci.yml`, which use `22.12.0`, the lowest version `engines.node` in `cli/package.json` allows. `release-candidate.yml` and `release-binaries.yml` use `24.22.3`: the binaries are built and published on it (npm trusted publishing needs the npm 11 that Node 24 bundles), so the candidate tests on the same Node. The parked `publish-flisk-import.yml` and GitHub Packages backfill workflows also pin `24.22.3`. When Node ships a security release (nodejs.org/en/blog/vulnerability), move the patched pins to the new patch versions: change every `node-version:` with that value under `.github/` and the matching `EXPECTED` entries in `scripts/scores/action-consistency.mjs`. Dependabot does not update `node-version` inputs, so run `node scripts/check-node-pins.mjs` by hand (its Monday workflow `node-pins.yml` is switched off today): it fails when a pin is behind the newest release of its line (the `engines.node` floor is exempt).
 
 ## The pipeline at a glance
 
@@ -56,13 +55,15 @@ The `publish` job, in order:
 
 ### The short way: one click
 
-Run [**RELEASE | Validation | One click**](https://github.com/flisk-sh/flisk-cli/actions/workflows/release-one-click.yml) (Actions → Run workflow; optionally give a commit). It does steps 2 and 3 for you: it picks the newest `main` commit whose `E2E | Journeys` run passed, creates the next free `release/<version>-rc<n>` branch there, and starts the candidate with `release=true`, which starts the release once the candidate is green. It refuses to start while a release run is queued or in progress. What stays manual is [step 4](#4-merge-the-version-bump-pr): `main` requires an approval on the bump PR, and the workflow does not approve it. The sections below describe each step in detail.
+> **Switched off today:** `release-one-click.yml` sits in `.github/workflows-disabled/`, so follow steps 2 and 3 below. The rest of this section is for when it is back.
+
+Run [**RELEASE | Validation | One click**](https://github.com/flisk-sh/flisk-cli/actions/workflows/release-one-click.yml) (Actions → Run workflow; optionally give a commit). It does steps 2 and 3 for you: it picks the newest `main` commit whose `E2E | Journeys` run passed, creates the next free `release/<version>-rc<n>` branch there, and starts the candidate with `release=true`, which starts the release once the candidate is green. It refuses to start while a release run is queued or in progress. What stays manual is [step 4](#4-merge-the-version-bump-pr): see the bump PR through. The sections below describe each step in detail.
 
 ### 0. Preconditions
 
 - npm trusted publisher on `@flisk-sh/flisk` for this repo and `release-binaries.yml` (`npm trust list @flisk-sh/flisk`), or the `NPM_TOKEN` secret set.
 - The `release` environment of this repository holds `GEL_APP_ID` and `GEL_APP_PRIVATE_KEY` (the flisk-gel App, put there by flisk-sh/secrets). The jobs that write to `flisk-sh/releases` or open the bump PR make a short-lived token with it. The environment runs on `main` and `release/*` only, so dispatch these workflows on one of those.
-- `main` is protected by the **main merge queue** ruleset: the bump PR needs the required checks and approvals before auto-merge lands it. Check open PRs afterwards; approve it.
+- `main` is protected by the **main: require pull request** ruleset: the bump PR needs the required check `📋 Summary` before auto-merge lands it. No approval is required, and there is no merge queue. Check open PRs afterwards.
 
 Checklist before you press anything:
 
@@ -158,11 +159,11 @@ A good release run: `build`, `windows-binary`, `publish` and the two follow-up p
 
 Only when the run bumped the version (`build` printed `<old> is already released; releasing this commit as <version>`). When `main` already carried the version there is no bump PR: the publish job tagged the commit and published the release itself (pipeline step 6), so skip to [verify](#verify-a-release).
 
-The publish job opens `Release <version> (automatic version bump)` from `release/bump-<version>`. `main` requires checks and approvals, so:
+The publish job opens `Release <version> (automatic version bump)` from `release/bump-<version>`. `main` requires checks, so:
 
 ```bash
 gh pr list --search "automatic version bump" --state open
-gh pr checks <number> --watch && gh pr review <number> --approve
+gh pr checks <number> --watch
 ```
 
 Auto-merge takes it from there. The merge push triggers `tag-bumped-release`, which tags `v<version>` and publishes the checksums draft. The bump PR body names the published commit (`Published from commit: <sha>`). If the bump commit is that commit plus the version files, it is the tag target. If `main` moved after the publish, the squash commit also carries later merges that are not in the npm package, so the tag goes on a new commit made by `scripts/release-tag-target.mjs`: the published commit with the bump's version files (`package.json`, `cli/package.json`, `bun.lock`, `docs/CHANGELOG.md`, and without the `docs/changelog.d/` files that it released). The run then shows a warning and lists the extra files in its summary. That tag is not on `main`'s history; its parent is the published commit (1.4.30 was tagged on the bump commit and shipped without #3024, #3025 and #3028, #3054). It only publishes a draft that already exists; it never creates the release.
@@ -179,7 +180,7 @@ A release is a chain, and each link waits for the one before it. Real numbers fr
 | --- | --- | --- |
 | Release candidate | 6-22 min | Packs the CLI, then boots real stacks for the quickstart and every release-blocking suite on clean runners, 15 at a time. 1.4.34 took 22 min, 1.4.35 only 6 min; the difference is runner queueing. |
 | Release run | ~10 min | `build`, then `windows-binary`, then `publish` (npm, signing, binaries), then GitHub Packages and the image. Each needs the previous one. `publish` also waits for the candidate (at most 45 min), so starting both together saves the binaries' ~2 min. |
-| Bump PR | a few min | `main` requires checks and an approval; auto-merge lands it only after both. |
+| Bump PR | a few min | `main` requires checks; auto-merge lands it after them. |
 | Tag and publish draft | ~5 min | The merge triggers `tag-bumped-release`, which queues behind other runs of the same workflow. |
 
 That is why a release is about 40 minutes end to end and why a red candidate costs a full cycle: it is a gate, not a formality, and nothing publishes without it. Do not re-dispatch while a run is queued or in progress: the workflow picks the next free version, so a second dispatch after `publish` succeeded publishes the *next* version.
@@ -310,18 +311,6 @@ There is no unscoped `flisk` package, and the release does not try to publish on
 | Tag exists but `package.json` on it is one version behind | Tag pointed at the pre-bump commit | Tags must point at the version-bump commit (`tag-bumped-release` does this; fix by re-tagging the bump commit) |
 | The npm package lacks a fix that the tag and the release notes have | The tag was put on the squash bump commit, which carried merges made after the publish (1.4.30, #3054) | Unpack the tarball and grep `cli/dist-bundle` for the fix. `tag-bumped-release` now tags the published commit plus the version files (`scripts/release-tag-target.mjs`); to correct an old tag run it by hand with `--published <npm gitHead or run sha> --bump <bump commit>` and re-point the tag only if you accept moving a published tag |
 
-## The merge queue
-
-The `main merge queue` ruleset (snapshot: `.github/rulesets/main.json`) builds entries with `grouping_strategy` `ALLGREEN`, `merge_method` `SQUASH`, `max_entries_to_build` 5, `max_entries_to_merge` 5, `min_entries_to_merge` 1, `min_entries_to_merge_wait_minutes` 5 and `check_response_timeout_minutes` 60. Building five entries means a failing head ejects itself while the entries behind it are already testing on top of it; when the queue was serial (`max_entries_to_build` 1) one stale PR held 80 PRs at the head for 4.5 hours (#5044). Change these values in the live ruleset and the snapshot together; the `required-checks-drift` workflow opens an issue when they differ.
-
-Three bots keep the queue moving:
-
-- `stalled-merge-queue.yml`: re-queues or dequeues the head when entries are queued but no batch is building for any of them (#5105).
-- `merge-queue-watchdog.yml`: dequeues the head when its batches have failed twice or it has held the head for over 60 minutes (counted from when it became the head, not from a speculative batch built while entries were ahead of it), and comments the failing run on the pull request (#5044).
-- `cancel-dead-queue-runs.yml`: cancels the runs a dead batch leaves on deleted `gh-readonly-queue/*` refs.
-
-While the queue has entries, do not merge or push to `main` outside it: every direct merge deletes the building batches' `gh-readonly-queue/main/*` refs and restarts the head's checks from zero. Re-queue only a pull request whose branch is current; a PR re-added with checks that ran against an older `main` fails the queue again.
-
 ## Settings and secrets
 
 | Name | Where | Used for |
@@ -329,27 +318,18 @@ While the queue has entries, do not merge or push to `main` outside it: every di
 | `GEL_APP_ID`, `GEL_APP_PRIVATE_KEY` | `release` environment | The flisk-gel App. Jobs make a token with `actions/create-github-app-token`: the bump PR is opened by the App so its checks run, and uploads to `flisk-sh/releases` use it |
 | `NPM_TOKEN` | repo secret | Fallback publish for `@flisk-sh/flisk` and `flisk` when OIDC has no trusted publisher; must be absent-or-valid, never empty |
 | `TOOLRADAR_API_KEY` | repo secret | Optional. `post-toolradar` posts the release on Toolradar, at most once a week; without it the job does nothing |
-| `main merge queue` ruleset | repository rules | `main`: merge queue, required checks, code coverage floor (values below) |
+| `main: require pull request` ruleset | repository rules | `main`: a pull request and the required check (values below) |
 | `release branch protections` ruleset | repository rules | `release/*`: PR required, required checks with `do_not_enforce_on_create` on (branch creation must stay pushable) |
 | Actions runner job limit | org Settings → Actions → Runners → GitHub-hosted runners ("All jobs usage"); the plan behind the number is on Settings → Billing | Per-account cap on concurrent jobs, shared by every workflow in every repository of the org (GitHub Free: 20, Pro: 40, Team: 60, Enterprise: 500; [limits](https://docs.github.com/en/actions/reference/limits)). The merge-group e2e matrices spend it: `scripts/scores/ci-parallelism.mjs <run-id>` prints how wide a run actually went (#3968) |
 
-The `main merge queue` ruleset covers `refs/heads/main` only and is readable without admin (`gh api repos/flisk-sh/flisk/rulesets`, the ruleset named `main merge queue`). Its merge-queue parameters, as of 2026-11-22:
+The `main: require pull request` ruleset is readable without admin (`gh api repos/flisk-sh/flisk-cli/rules/branches/main`). As of 2026-12-24:
 
 | Setting | Value |
 | --- | --- |
-| Merge method | Squash |
-| Grouping strategy | `ALLGREEN` |
-| Maximum pull requests to build | 1 |
-| Maximum pull requests to merge | 1 |
-| Minimum pull requests to merge | 1 |
-| Wait time (`min_entries_to_merge_wait_minutes`) | 5 min |
-| Check response timeout | 60 min |
-| Required status checks | `🧐 PR summary review`, `📋 Summary` (strict policy off) |
-| Pull request reviews | 0 required approvals; threads must resolve, stale reviews dismissed on push |
-| Code scanning | CodeQL: alerts at error level, security alerts high or higher |
-| Other rules | Non-fast-forward only; branch deletion blocked |
-
-With the maximum at 1, every merge to `main` rebuilds the next queued entry's group and restarts its checks (#3948). The approval count was 2 when this page first listed the ruleset (2026-10-23) and reads 0 now; the queue gate is the required checks above.
+| Required status checks | `📋 Summary` here, and `gel / GEL guards` from the `GEL required` ruleset |
+| Pull request reviews | 0 required approvals; threads need not be resolved |
+| Other rules | No force push, no deletion |
+| Merge queue | None. The bots that served it (`stalled-merge-queue.yml`, `merge-queue-watchdog.yml`, `cancel-dead-queue-runs.yml`) are switched off |
 
 ## Building binaries by hand
 
