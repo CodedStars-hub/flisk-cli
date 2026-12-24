@@ -70,6 +70,7 @@ export declare function missingRequiredEnvKeys(values: Map<string, string>): str
  */
 export declare function selectEnvFile(projectRoot: string, requested: string, options?: {
     baseDir?: string;
+    requirePlatformKeys?: boolean;
 }): SelectedEnvFile;
 /**
  * Points the engine at the selected env file for this run. The engine reads the same variable for

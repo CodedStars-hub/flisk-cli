@@ -315,7 +315,7 @@ npm --prefix cli run build
 git add -f cli/dist cli/src/commands/command-specs.generated.ts
 ```
 
-The CI bot can rebuild `cli/dist/` and push it for pull requests from this repository. It cannot push to pull requests from forks, so if you opened yours from a fork, run the one-line rebuild command above and push the commit yourself.
+The CI bot can rebuild `cli/dist/` and push it for pull requests from this repository. It cannot push to pull requests from forks, so from a fork you may leave the compiled files out: a bot rebuilds them on `main` after the merge. If you do commit them, they must match the build.
 
 Related contributor DX tracking: committed build output ([#466](https://github.com/flisk-sh/flisk-cli/issues/466)), `cli/README.md` conflict hotspots ([#458](https://github.com/flisk-sh/flisk-cli/issues/458)), and a single local verify command ([#463](https://github.com/flisk-sh/flisk-cli/issues/463)).
 

@@ -22,7 +22,7 @@ import { projectConfigEnablesVerdaccio } from "../utils/doctor/process.js";
 import { getDeferredResourceNames, summarizeTiltBuildError } from "../utils/doctor-runtime.js";
 import { checkLiteralPorts, listTiltInstances } from "../utils/doctor-wiring.js";
 import { applyEnvFileSelection, assertEngineSupportsEnvFile, EnvFileError, envFileWarning, PROJECT_ENV_FILE_VAR, selectEnvFile, } from "../utils/env-selection.js";
-import { completeEnvFile, scopeCheckoutEnvFile } from "../utils/env-validator.js";
+import { completeEnvFile, scopeCheckoutEnvFile, validateEnvFile } from "../utils/env-validator.js";
 import { errorFactories, FliskError, getErrorMessage, NO_RESOURCES_SUGGESTIONS, requireProjectBeforeDocker, requireProjectRoot, runCommand, showError, showErrorAndExit, withTiltCheck, } from "../utils/errors.js";
 import { ensureSmokeRecordsIgnored } from "../utils/file-helpers.js";
 import { enforceFliskVersionGate } from "../utils/flisk-version-gate.js";
@@ -255,13 +255,13 @@ export function waitForTiltUi(port, timeoutMs = 30_000) {
  *
  * @throws FliskError when the file cannot be used; the run stops before it starts
  */
-export function selectRunEnvFile(projectRoot, requested) {
+export function selectRunEnvFile(projectRoot, requested, options = {}) {
     if (requested === undefined)
         return undefined;
     if (!projectRoot) {
         throw errorFactories.notInProject();
     }
-    const selection = selectEnvFile(projectRoot, requested);
+    const selection = selectEnvFile(projectRoot, requested, options);
     // A project created before this option vendored an engine that ignores the selection, so the run
     // would silently use the project .env instead.
     assertEngineSupportsEnvFile(projectRoot);
@@ -1076,7 +1076,9 @@ async function upNativeRun(run) {
         let envFilePath;
         if (run.options.envFile !== undefined) {
             try {
-                envFilePath = selectEnvFile(projectRoot, run.options.envFile).path;
+                envFilePath = selectEnvFile(projectRoot, run.options.envFile, {
+                    requirePlatformKeys: false,
+                }).path;
             }
             catch (error) {
                 const { failure, exitCode } = envFileFailure(error);
@@ -1155,6 +1157,20 @@ function upPlatformGate(_run) {
  * The env file of the run. `--env-file` replaces the project .env for this run, so the file is
  * resolved and read before any prerequisite check, any write and any service starts.
  */
+function needsPlatformEnvKeys(projectRoot) {
+    if (!projectRoot || isTiltfileOrchestration(projectRoot))
+        return true;
+    try {
+        const { resources } = discoverResourcesWithProblems(projectRoot);
+        // With no local process the run goes to `tilt up`, which needs the keys even for ready-made images alone.
+        if (!resources.some(isNativeService))
+            return true;
+        return !resources.every((resource) => isNativeService(resource) || isNativeContainerService(resource) || isSdkResource(resource));
+    }
+    catch {
+        return true;
+    }
+}
 function upEnvFile(run) {
     if (run.options.envFile === undefined) {
         // Without the option the project .env is the env file of the run, whatever the environment
@@ -1163,7 +1179,9 @@ function upEnvFile(run) {
     }
     if (run.options.envFile !== undefined) {
         try {
-            run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile);
+            run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile, {
+                requirePlatformKeys: needsPlatformEnvKeys(run.envFileRoot ?? null),
+            });
         }
         catch (error) {
             const { failure, exitCode } = envFileFailure(error);
@@ -1686,6 +1704,21 @@ async function containerStartupPlan(run) {
             run.projectWarnings.push(literalPortsCheck.message);
             if (!options.quiet) {
                 console.warn(chalk.yellow(`⚠️  Literal ports: ${literalPortsCheck.message}`));
+            }
+        }
+        // No .env yet (a fresh clone) is not a problem to report: a real `flisk up` writes the file.
+        if (run.foundRoot && !run.envFileSelection && existsSync(join(run.projectRoot, ".env"))) {
+            const { missing, invalid } = validateEnvFile(run.projectRoot, {
+                databaseKeys: projectNeedsDatabaseKeys(run.projectRoot),
+                verdaccio: projectConfigEnablesVerdaccio(run.projectRoot),
+            });
+            if (missing.length > 0 || invalid.length > 0) {
+                const problems = [...missing, ...invalid].join(", ");
+                const message = `Missing required env variables in .env: ${problems}`;
+                run.projectWarnings.push(message);
+                if (!options.quiet) {
+                    console.warn(chalk.yellow(`⚠️  ${message}`));
+                }
             }
         }
     }
