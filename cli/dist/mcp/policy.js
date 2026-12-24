@@ -17,6 +17,19 @@ function policyInput(options, env) {
         .filter(Boolean);
     return { readOnly, names, listed: rawList !== undefined };
 }
+/** Map canonical tool names and legacy aliases to their tool; canonical names win over aliases. */
+function buildToolLookup(tools) {
+    const lookup = new Map();
+    for (const tool of tools) {
+        for (const alias of tool.aliases ?? []) {
+            if (!lookup.has(alias))
+                lookup.set(alias, tool);
+        }
+    }
+    for (const tool of tools)
+        lookup.set(tool.name, tool);
+    return lookup;
+}
 /**
  * The tools named in the allowlist that read-only mode removes because they can change something. Read-only and
  * `--tools` intersect, so `--read-only --tools up,status` serves only `status`; `flisk mcp` warns about each name here
@@ -26,9 +39,9 @@ export function toolsSkippedByReadOnly(tools, options, env = process.env) {
     const { readOnly, names } = policyInput(options, env);
     if (!readOnly)
         return [];
-    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    const lookup = buildToolLookup(tools);
     return names.filter((name) => {
-        const tool = byName.get(name);
+        const tool = lookup.get(name);
         return tool !== undefined && tool.annotations?.readOnlyHint !== true;
     });
 }
@@ -40,13 +53,13 @@ export function toolsSkippedByReadOnly(tools, options, env = process.env) {
  */
 export function resolveToolPolicy(tools, options, env = process.env) {
     const { readOnly, names, listed } = policyInput(options, env);
-    const known = new Set(tools.map((tool) => tool.name));
+    const availableTools = tools.map((tool) => tool.name).join(", ");
     // An empty `--tools ""` (or FLISK_MCP_TOOLS="") used to restrict nothing and serve every tool, the opposite of what
     // an allowlist is for. Refuse it, as an unknown name is refused, rather than guess between all tools and none.
     if (listed && names.length === 0) {
         const source = options.tools !== undefined ? "--tools" : "FLISK_MCP_TOOLS";
         throw new FliskError(`${source} is empty: name at least one MCP tool, separated by commas`, [
-            `For example --tools status,logs,doctor. Available tools: ${[...known].join(", ")}`,
+            `For example --tools status,logs,doctor. Available tools: ${availableTools}`,
             source === "--tools"
                 ? "Leave out --tools to serve every tool"
                 : "Unset FLISK_MCP_TOOLS to serve every tool",
@@ -54,13 +67,14 @@ export function resolveToolPolicy(tools, options, env = process.env) {
     }
     if (!readOnly && names.length === 0)
         return null;
-    const unknown = names.filter((name) => !known.has(name));
+    const lookup = buildToolLookup(tools);
+    const unknown = names.filter((name) => !lookup.has(name));
     if (unknown.length > 0) {
         throw new FliskError(`Unknown MCP tool in the allowlist: ${unknown.join(", ")}`, [
-            `Available tools: ${[...known].join(", ")}`,
+            `Available tools: ${availableTools}`,
         ]);
     }
-    const allowed = new Set(names);
+    const allowed = new Set(names.map((name) => lookup.get(name)?.name ?? name));
     const hasAllowlist = names.length > 0;
     return {
         isAllowed: (tool) => (!readOnly || tool.annotations?.readOnlyHint === true) &&
