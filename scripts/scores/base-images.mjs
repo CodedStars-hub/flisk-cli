@@ -74,6 +74,9 @@ const isSource = (rel) =>
 	/\.(star|ts|mjs|json|ya?ml|hbs|sh)$|(^|\/)Dockerfile[\w.-]*$|\.Dockerfile$/.test(rel);
 
 // `docker.io/library/node` -> `node`; `mcr.microsoft.com/dotnet/sdk` -> `dotnet`.
+// The one Dockerfile that .github/dependabot.yml bumps.
+const DEPENDABOT_DOCKERFILE = "runtime/engine/assets/docker/wake-gateway/Dockerfile";
+
 export function imageName(repo) {
 	const r = repo.replace(/^docker\.io\//, "").replace(/^library\//, "");
 	return /^mcr\.microsoft\.com\/dotnet\/(sdk|aspnet|runtime)$/.test(r) ? "dotnet" : r;
@@ -199,7 +202,8 @@ export function measure({ root, now }, allowed = ALLOWED) {
 		const rel = rels.find((r) => !NOT_INVENTORY.includes(r));
 		if (!rel) continue;
 		const [name, tag] = key.split(/:(.*)/s);
-		const listed = tag ? doc.includes(`\`${name}\``) && doc.includes(`\`${tag}\``) : doc.includes(`\`${name}\``);
+		// Dependabot moves this one tag and cannot edit the document, so its row names the image; the end-of-life and digest rules above still apply.
+		const listed = tag && rel !== DEPENDABOT_DOCKERFILE ? doc.includes(`\`${name}\``) && doc.includes(`\`${tag}\``) : doc.includes(`\`${name}\``);
 		if (!listed) findings.push(`${rel}: ${key} is not in the image inventory of docs/security.md#images`);
 	}
 	for (const a of allowed) if (!used.has(a)) findings.push(`${a.ref}: ALLOWED entry no longer matches anything; remove it`);

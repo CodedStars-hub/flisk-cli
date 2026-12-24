@@ -1,0 +1,1 @@
+- The `npm install` command that `flisk upgrade` suggests now quotes a folder with a backslash in its name correctly.
