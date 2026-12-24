@@ -21,6 +21,7 @@ const TEMPLATE_FILES = [
   "planner/server.mjs",
   "planner/plan.mjs",
   "planner/package.json",
+  "planner/package-lock.json",
   "tools/server.mjs",
   "researcher/server.mjs",
   "writer/server.mjs",

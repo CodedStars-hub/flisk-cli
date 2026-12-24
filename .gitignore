@@ -9,6 +9,8 @@ package-lock.json
 !.github/npm-cli/package-lock.json
 # The TypeScript compiler benchmark installs its experimental compilers with npm ci from this lockfile.
 !scripts/benchmarks/ts-compilers/package-lock.json
+# The starters run npm install on the user's machine: with these files everyone gets the versions that were tested.
+!cli/templates/*/*/package-lock.json
 
 # Build output
 cli/dist/

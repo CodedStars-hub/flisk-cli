@@ -13,6 +13,7 @@ export const LANGGRAPH_PORTS = { agent: 4400, tools: 4401 } as const;
 /** Project path -> template path. The planner and the tool server are the super-agent starter's, so they are not copied. */
 const TEMPLATE_FILES: Record<string, string> = {
   "agent/package.json": "langgraph/agent/package.json",
+  "agent/package-lock.json": "langgraph/agent/package-lock.json",
   "agent/server.mjs": "langgraph/agent/server.mjs",
   "agent/graph.mjs": "langgraph/agent/graph.mjs",
   "agent/file-saver.mjs": "langgraph/agent/file-saver.mjs",

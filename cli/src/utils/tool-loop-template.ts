@@ -14,6 +14,7 @@ export const TOOL_LOOP_PORTS = { agent: 4500, tools: 4501, model: 4502 } as cons
 /** Project path -> template path. The tool server is the super-agent starter's, so it is not copied. */
 const TEMPLATE_FILES: Record<string, string> = {
   "agent/package.json": "tool-loop/agent/package.json",
+  "agent/package-lock.json": "tool-loop/agent/package-lock.json",
   "agent/server.mjs": "tool-loop/agent/server.mjs",
   "agent/guard.mjs": "tool-loop/agent/guard.mjs",
   "agent/tool-calls.mjs": "tool-loop/agent/tool-calls.mjs",

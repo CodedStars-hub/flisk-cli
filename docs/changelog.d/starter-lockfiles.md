@@ -1,0 +1,1 @@
+- The `langgraph`, `tool-loop` and `super-agent` starters come with a `package-lock.json`, so `npm install` gives every project the same package versions.
