@@ -1,0 +1,1 @@
+- Generated Docker images install the package versions in your `bun.lock` (next to the service, or at the workspace root). Before, the build ignored it and took the newest version each range allows. The images run Bun 1.3, so a lockfile written by Bun 1.4 (`"lockfileVersion": 2`) is still skipped, with a warning in the build log.
