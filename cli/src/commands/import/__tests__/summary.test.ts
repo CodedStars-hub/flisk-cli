@@ -30,6 +30,7 @@ import {
   formatCoverageBlock,
   importCoverageSummary,
   missingComposeIncludeTargets,
+  networkModeFindings,
 } from "../summary.js";
 
 const COVERAGE_LINK =
@@ -1057,5 +1058,65 @@ describe("import coverage summary reports service secrets and configs (#590)", (
     expect(coverage.dropped.map((finding) => finding.label)).toContain(
       'service "api" keys not translated: extra_hosts, init, stop_grace_period',
     );
+  });
+
+  it("reports network_mode service, host, and none values with what to change (#595)", () => {
+    const compose = [
+      "services:",
+      "  api:",
+      "    image: nginx:alpine",
+      "  worker:",
+      "    image: busybox",
+      '    network_mode: "service:api"',
+      '    command: "echo hi"',
+      "  hostsvc:",
+      "    image: busybox",
+      "    network_mode: host",
+      "  isolated:",
+      "    image: busybox",
+      "    network_mode: none",
+      "",
+    ].join("\n");
+    const plan = [
+      "Read only: docker-compose.yml. Lines below are the plan.",
+      "Plan for . (stack app):",
+      "  api   compose   services/app/api/service.json",
+      "  worker   compose   services/app/worker/service.json",
+      "",
+    ].join("\n");
+    const coverage = importCoverageSummary(plan, {
+      dir: ".",
+      readFile: () => compose,
+    });
+    const labels = coverage.dropped.map((finding) => finding.label);
+    expect(labels).toContain(
+      'worker: network_mode "service:api" is not translated; worker gets its own network namespace, so call api by its service name instead of localhost',
+    );
+    expect(labels).toContain(
+      'hostsvc: network_mode "host" is not translated; hostsvc runs on the default Flisk network instead of the host network, so publish the ports it needs and call other services by name',
+    );
+    expect(labels).toContain(
+      'isolated: network_mode "none" is not translated; isolated runs on the default Flisk network instead of having no network, so remove network_mode or keep it out of the imported stack if it must stay isolated',
+    );
+  });
+
+  it("still reports the other services when the plan names the network_mode of one (#595)", () => {
+    const compose = [
+      "services:",
+      "  api:",
+      "    network_mode: host",
+      "  worker:",
+      "    network_mode: none",
+      "",
+    ].join("\n");
+    const reported = (plan: string) =>
+      networkModeFindings(".", ["docker-compose.yml"], plan, () => compose).map(
+        (finding) => finding.label.split(":")[0],
+      );
+    expect(reported("")).toEqual(["api", "worker"]);
+    expect(reported("api: network_mode: host")).toEqual(["worker"]);
+    expect(reported("  api  (service)\n    note: network_mode host is kept\n")).toEqual(["worker"]);
+    // The target of a sidecar is named on the line, but it is not the service the line is about.
+    expect(reported("worker: sidecarOf api")).toEqual(["api"]);
   });
 });

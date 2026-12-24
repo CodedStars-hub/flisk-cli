@@ -68,7 +68,7 @@ The *Linux amd64 CI* column marks repositories also run on Linux amd64 CI (`nigh
 | image with `${VAR}` or `${VAR:-d}` | `image` | 1.4.27 | yes | pl_mail | covered |
 | image with `${VAR:?message}` | `image` | 1.4.28 | yes | any-sync | tested |
 | <a id="cov-env-interpolation"></a>`environment` with `${VAR:-default}` or bare `$VAR`; `${VAR}`, `${VAR:-default}` or bare `$VAR` in `image` and other service fields | `.env` reference (without fallback); other fields keep the placeholder as written | n/a | fallback dropped with a note; unresolved placeholders outside `environment` reported in the import coverage summary, not resolved from `.env` | #589, #640 | open |
-| `network_mode: service:x` | `sidecarOf` | 1.4.24 | yes | tubehaus | covered |
+| <a id="cov-network-mode"></a>`network_mode: service:x`, `host`, `none` | `sidecarOf` for `service:x` when the importer translates it; otherwise none | 1.4.24 | dropped with a note when not translated | tubehaus, #595 | open: an untranslated `network_mode` is reported in the import coverage summary; call the other service by name instead of localhost |
 | `include:`, `extends:`, anchors | resolved by the importer | n/a (importer) | yes | wger, nosia | tested, a plan note says when Compose is missing |
 | <a id="cov-container-name"></a>`container_name` | none, Flisk names containers | n/a | dropped with a note | Lychee | by design |
 | <a id="cov-networks"></a>several or named custom `networks` | the default network | n/a | ignored with a note | Lychee | open: a service that needs two isolated networks is not expressible |
