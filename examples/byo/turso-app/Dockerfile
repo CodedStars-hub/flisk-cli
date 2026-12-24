@@ -4,7 +4,7 @@ RUN mkdir -p /app && chown node:node /app
 USER node
 WORKDIR /app
 COPY --chown=node:node package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
 COPY --chown=node:node server.mjs ./
 # Override at run time if the Turso resource has another name or port.
 ENV LIBSQL_URL=http://turso:4500

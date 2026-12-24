@@ -14,10 +14,12 @@ export interface FliskToolDeps {
 export interface FliskToolSpec {
     name: string;
     aliases?: readonly string[];
+    /** Human-readable name shown by MCP clients. */
+    title?: string;
     description: string;
     inputSchema: Record<string, unknown>;
     annotations: McpToolAnnotations;
-    run: (deps: FliskToolDeps) => (args: Record<string, unknown>) => Promise<McpToolResult>;
+    run: (deps: FliskToolDeps) => (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
 }
 /**
  * The CLI command behind each MCP tool (#4258). Kept in one table so tools/list can name the exact

@@ -21,10 +21,24 @@ import { buildTiltDownArgs, getTiltfilePath, runTilt } from "../../utils/tilt.js
 import { pruneSupersededTiltImages } from "../../utils/tilt-images.js";
 import { allStackNames } from "./find.js";
 import { describeArtifacts, projectArtifacts } from "./verify.js";
+/**
+ * The failure `down` reports when a `flisk up` supervisor survived SIGKILL: the run is not stopped, so the JSON result
+ * is not ok and the exit status is 1 (set by the caller).
+ */
+export function supervisorSurvivalError(stopped) {
+    return {
+        code: "DOWN_FAILED",
+        message: `flisk up (pid ${stopped.supervisorPid}) is still running after SIGKILL; the local run is not stopped.`,
+        suggestions: ["Stop that process yourself, then run flisk down again."],
+    };
+}
 /** The human summary of a native stop: what stopped, a stale record, and live processes left alone because they were not proven Flisk's. */
 export function printNativeStop(stopped, scope) {
     if (stopped.stale) {
         console.log(chalk.gray("Stale run record, nothing to stop: its processes are gone or their pids now belong to other programs."));
+    }
+    else if (stopped.supervisorSurvived) {
+        console.log(chalk.red(`Not stopped: flisk up (pid ${stopped.supervisorPid}) is still running after SIGKILL. Its run record is kept; stop that process yourself, then run down again.`));
     }
     else if (stopped.wasRunning) {
         console.log(chalk.blue(`Stopped local processes: ${stopped.services.join(", ")}`));
@@ -78,8 +92,11 @@ export async function stopInferredProject(options) {
         return true;
     }
     const stopped = await stopNativeRun(stateRoot);
+    const survived = stopped.supervisorSurvived === true;
+    if (survived)
+        process.exitCode = 1;
     emitInferred?.({
-        ok: true,
+        ok: !survived,
         runtime: "native",
         idle: !stopped.wasRunning,
         inferred: true,
@@ -87,7 +104,7 @@ export async function stopInferredProject(options) {
         ...(stopped.stale ? { stale: true } : {}),
         ...(stopped.unverified?.length ? { unverified: stopped.unverified } : {}),
         ...(dockerOnly ? { warnings: [dockerOnly] } : {}),
-    });
+    }, survived ? [supervisorSurvivalError(stopped)] : []);
     if (!options.json) {
         printNativeStop(stopped, "folder");
         if (dockerOnly)

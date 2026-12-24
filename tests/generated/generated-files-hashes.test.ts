@@ -78,7 +78,8 @@ const GENERATED: Array<{ file: string; sha256: string; contains: string[] }> = [
     ],
     // Re-pinned when the signal traps moved before mktemp creates the secrets file.
     ["infisical-entrypoint.sh", "a33e25701485eb51eea249998e43be987ad25afbfc012f96e518f4e053345e9d"],
-    ["install-deps.sh", "721d7b4f8f11033d67fedf6358d52831b3c6f2500d8690432e4eab2bcb80690f"],
+    // Re-pinned for the NOSONAR S6505 reason on the image-build bun install (#1138).
+    ["install-deps.sh", "1abb411edff2db2e303a2d8e33a185b698f0143e50187c76322084405d318268"],
     [
       "prisma-bun-client-link-fix.sh",
       "d3cacdec2fdf072fcd0eae548283bdef1bbdadfcbd9924002a48732bf65984ad",

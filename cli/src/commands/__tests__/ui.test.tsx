@@ -87,7 +87,8 @@ vi.mock("../../utils/errors.js", async (importOriginal) => {
   };
 });
 
-import { TUIApp, uiCommand } from "../ui.js";
+import { TUIApp } from "../ui.js";
+import { uiCommand } from "../ui-command.js";
 
 interface TestStreams {
   stdin: NodeJS.ReadStream;

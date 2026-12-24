@@ -1,6 +1,6 @@
 // Baseline security headers for every response. Copies the response (headers can be immutable) and passes the body stream through untouched.
 // Default policy for a response that sets none: https-only sources, inline code allowed, no plugins, no foreign framing.
-const DEFAULT_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https: wss:; media-src 'self' https:; frame-src 'self' https:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https:";
+const DEFAULT_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https://flisk.si; img-src 'self' data: blob: https:; font-src https://raw.githubusercontent.com; connect-src 'self' https: wss:; media-src 'self' https:; frame-src 'self' https:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https:";
 
 const BASELINE = {
   "x-content-type-options": "nosniff",

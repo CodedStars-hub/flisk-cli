@@ -51,6 +51,13 @@ function errorCode(state: ServiceWaitOutcome["state"]): string {
 }
 
 function printLogTails(result: ServiceWaitOutcome): void {
+  for (const service of result.services) {
+    if (service.crashLooping) {
+      console.error(
+        `  ${service.name}: ${service.reason ?? "crash-looping"} (restarts: ${service.restartCount ?? 0}, last exit code: ${service.lastExitCode ?? "—"})`,
+      );
+    }
+  }
   const tails = result.services.flatMap((service) =>
     service.logs && service.logs.length > 0 ? [{ name: service.name, lines: service.logs }] : [],
   );

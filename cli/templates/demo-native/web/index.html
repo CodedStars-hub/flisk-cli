@@ -59,14 +59,36 @@
   .ring h2 span { color: var(--faint); font: 12px var(--font-mono); }
   .ring p { margin: 2px 0 8px; color: var(--muted); font-size: 13px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid; background: var(--surface-2); font-size: 13px; cursor: default; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid; background: var(--surface-2); color: var(--text); font: 13px var(--font-body); cursor: pointer; }
+  .chip:hover { background: var(--accent-tint); }
+  .chip:disabled { cursor: not-allowed; }
   .chip .price { color: var(--faint); font: 11px var(--font-mono); }
   .chip.hot { background: var(--accent-tint); }
   .chip.soldout { text-decoration: line-through; color: var(--faint); }
   .error { color: var(--soldout); }
+  .stack { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr); gap: 10px; margin-bottom: 14px; }
+  .svc, .yours { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .svc h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 14px; }
+  .svc .light { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+  .svc.up .light { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+  .svc.down .light { background: var(--soldout); }
+  .svc p, .yours p { margin: 0; color: var(--muted); font-size: 13px; }
+  .svc .meta { color: var(--faint); font: 12px var(--font-mono); }
+  .yours p { overflow-wrap: anywhere; }
+  .yours b { display: block; margin-bottom: 2px; font-size: 14px; }
+  .orders { margin-bottom: 14px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+  .orders h2 { margin: 0 0 2px; font-size: 16px; }
+  .orders > p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .orders ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .orders li { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .orders .id { color: var(--faint); font: 12px var(--font-mono); }
+  .state { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-strong); font: 500 11px var(--font-mono); text-transform: uppercase; letter-spacing: 0.06em; }
+  .state.cooking { color: var(--new); border-color: var(--new); }
+  .state.ready { color: var(--accent-text); border-color: var(--accent); background: var(--accent-tint); }
+  .orders .by { margin-left: auto; color: var(--faint); font: 12px var(--font-mono); }
   footer { margin-top: 18px; color: var(--faint); font-size: 13px; }
   code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); font: 12px var(--font-mono); color: var(--text); }
-  @media (max-width: 820px) { .card { grid-template-columns: 1fr; } .rings { max-height: none; } .badge { display: none; } }
+  @media (max-width: 820px) { .stack { grid-template-columns: 1fr; } .card { grid-template-columns: 1fr; } .rings { max-height: none; } .badge { display: none; } }
 </style>
 </head>
 <body>
@@ -74,18 +96,29 @@
   <span class="logo">&gt;_</span>
   <b>Flisk Bistro</b>
   <span class="count" id="count">loading…</span>
-  <span class="badge">2 services · local processes · no Docker</span>
+  <span class="badge">3 services · local processes · no Docker</span>
 </header>
 <main>
   <h1>Tonight's menu</h1>
-  <p class="lede">This page and the menu API are two services Flisk started as local processes. The dishes come from <code>/api/menu</code>.</p>
+  <p class="lede">Flisk started three services on your machine: this website, the menu API and a kitchen worker. Click a dish to order it, then watch the kitchen cook it.</p>
+  <div class="stack" id="stack">
+    <div class="svc" id="svc-web"><h3><span class="light"></span>web</h3><p>This page</p><p class="meta" id="meta-web"></p></div>
+    <div class="svc" id="svc-api"><h3><span class="light"></span>api</h3><p>Menu and orders</p><p class="meta" id="meta-api">waiting…</p></div>
+    <div class="svc" id="svc-kitchen"><h3><span class="light"></span>kitchen</h3><p>Worker, no port</p><p class="meta" id="meta-kitchen">waiting…</p></div>
+    <div class="yours"><b>Your copy</b><p id="yours">Loading…</p></div>
+  </div>
+  <section class="orders">
+    <h2>Your orders</h2>
+    <p>Each order goes from this page to the API, and the kitchen worker picks it up from there.</p>
+    <ol id="orders"><li class="id">No orders yet. Click a dish above.</li></ol>
+  </section>
   <div class="filters" id="filters"></div>
   <div class="card">
     <svg id="radar" viewBox="-300 -300 600 600" role="img" aria-label="Menu radar: dishes by course and status"></svg>
     <div class="rings" id="rings"><p>Loading the menu from the API…</p></div>
   </div>
   <footer>
-    The dishes live in <code>api/server.mjs</code>. Stop the demo with <code>flisk down</code>.
+    Each service is a folder with a <code>service.json</code>: <code>web/</code>, <code>api/</code> and <code>kitchen/</code>. Stop the demo with <code>flisk down</code>.
     With Docker and Tilt installed, <code>npx @flisk-sh/flisk@latest demo</code> starts the full restaurant demo with Postgres and live reload.
   </footer>
 </main>
@@ -173,8 +206,12 @@
       const chips = document.createElement("div");
       chips.className = "chips";
       for (const dish of dishes) {
-        const chip = document.createElement("span");
+        const chip = document.createElement("button");
+        chip.type = "button";
         chip.className = `chip${dish.status === "soldout" ? " soldout" : ""}`;
+        chip.disabled = dish.status === "soldout";
+        chip.title = dish.status === "soldout" ? "Sold out tonight" : `Order ${dish.name}`;
+        chip.addEventListener("click", () => order(dish.name));
         chip.style.borderColor = `color-mix(in srgb, ${color(dish.course)} 55%, transparent)`;
         chip.dataset.name = dish.name;
         chip.textContent = dish.name;
@@ -221,16 +258,97 @@
 
   function render() { drawFilters(); drawRadar(); drawRings(); }
 
-  fetch("/api/menu")
-    .then((response) => response.json())
-    .then((data) => {
-      menu = data.menu;
-      document.getElementById("count").textContent = `${menu.length} dishes · ${COURSES.length} courses · served by the API (pid ${data.pid})`;
-      render();
-    })
-    .catch(() => {
-      document.getElementById("rings").innerHTML = '<p class="error">The menu API is not answering. Run flisk status in the demo folder.</p>';
-    });
+  const text = (id, value) => { document.getElementById(id).textContent = value; };
+  const light = (id, up) => {
+    const node = document.getElementById(id);
+    node.classList.toggle("up", up === true);
+    node.classList.toggle("down", up === false);
+  };
+  light("svc-web", true);
+  text("meta-web", `port ${location.port || "80"}`);
+
+  let lastMenu = "";
+  async function loadMenu() {
+    let data;
+    try {
+      const response = await fetch("/api/menu");
+      data = await response.json();
+      light("svc-api", response.ok || data.code === "menu_invalid");
+    } catch {
+      light("svc-api", false);
+      text("meta-api", "not answering");
+      return;
+    }
+    if (data.folder) {
+      const box = document.getElementById("yours");
+      box.replaceChildren("Everything runs from ", Object.assign(document.createElement("code"), { textContent: data.folder }),
+        ". Edit ", Object.assign(document.createElement("code"), { textContent: data.file }), ": change a price or add a dish, and this page updates in 2 seconds.");
+    }
+    if (data.code === "menu_invalid") {
+      text("meta-api", `pid ${data.pid ?? "?"} · menu file broken`);
+      const rings = document.getElementById("rings");
+      rings.replaceChildren(Object.assign(document.createElement("p"), { className: "error", textContent: `${data.error}: ${data.hint}` }));
+      lastMenu = "";
+      return;
+    }
+    text("meta-api", `pid ${data.pid} · ${data.menu.length} dishes`);
+    const snapshot = JSON.stringify(data.menu);
+    if (snapshot === lastMenu) return;
+    lastMenu = snapshot;
+    menu = data.menu;
+    text("count", `${menu.length} dishes · ${COURSES.length} courses · served by the API (pid ${data.pid})`);
+    render();
+  }
+
+  const STATE_BY = { new: "web → api", cooking: "kitchen is cooking", ready: "kitchen → api → web" };
+  let lastOrders = "";
+  async function loadOrders() {
+    let data;
+    try {
+      data = await (await fetch("/api/orders")).json();
+    } catch {
+      return;
+    }
+    const seen = data.kitchen ? Math.round((Date.now() - data.kitchen.lastSeen) / 1000) : null;
+    light("svc-kitchen", seen === null ? undefined : seen < 5);
+    text("meta-kitchen", seen === null ? "not seen yet" : seen < 5 ? `pid ${data.kitchen.pid} · checked in ${seen}s ago` : `silent for ${seen}s`);
+    const snapshot = JSON.stringify(data.orders);
+    if (snapshot === lastOrders) return;
+    lastOrders = snapshot;
+    const list = document.getElementById("orders");
+    if (!data.orders.length) return;
+    list.replaceChildren(...data.orders.map((item) => {
+      const row = document.createElement("li");
+      row.append(
+        Object.assign(document.createElement("span"), { className: "id", textContent: `#${item.id}` }),
+        Object.assign(document.createElement("span"), { textContent: item.dish }),
+        Object.assign(document.createElement("span"), { className: `state ${item.status}`, textContent: item.status }),
+        Object.assign(document.createElement("span"), { className: "by", textContent: STATE_BY[item.status] ?? "" }),
+      );
+      return row;
+    }));
+  }
+
+  async function order(dish) {
+    try {
+      const response = await fetch("/api/orders", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dish }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        text("count", data.error ?? "The order did not go through.");
+      }
+    } catch {
+      text("count", "The API is not answering. Run flisk status in the demo folder.");
+    }
+    loadOrders();
+  }
+
+  async function tick() {
+    await Promise.all([loadMenu(), loadOrders()]);
+    setTimeout(tick, 2000);
+  }
+  tick();
 </script>
 </body>
 </html>

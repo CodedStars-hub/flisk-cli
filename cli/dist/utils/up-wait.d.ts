@@ -75,7 +75,7 @@ export declare function withServiceHealthReport(json: string, services: UpWaitSe
 export interface UpWaitDeps {
     /** Starts `flisk up` detached with its output going to a log file. */
     spawnUp: (args: string[], logFile: string, cwd?: string) => ChildProcess;
-    readLog: (logFile: string) => string;
+    readLog: (logFile: string, offset: number) => Buffer;
     sleep: (ms: number) => Promise<void>;
     now: () => number;
     logFile: () => string;

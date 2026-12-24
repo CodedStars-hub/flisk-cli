@@ -158,6 +158,7 @@ Before merge this PR must be [ready to merge](CONTRIBUTING.md#ready-to-merge).
 - [ ] `bun run lint`
 - [ ] `bun run test`
 - [ ] If I changed `cli/src/`: `npm run check:dist` in `cli/` passes and I committed `cli/dist/`
+- [ ] If users will notice the change: I added a file in `docs/changelog.d/` and did not edit `docs/CHANGELOG.md`
 - [ ] Other check: <!-- Include the command and result. -->
 - [ ] I said which checks I did not run and why.
 

@@ -33,7 +33,7 @@ describe("upgradeCommand action handler", () => {
 
     it("exits with 0 when confirmation prompt is cancelled", async () => {
       const fakeBin = join(getTmp(), "flisk");
-      writeFileSync(fakeBin, "ELF");
+      writeFileSync(fakeBin, "\x7fELF");
       m.findAllOnPathMock.mockReturnValue([fakeBin]);
       m.findOnPathMock.mockReturnValue(null);
       m.execFileSyncMock.mockReturnValue("Mach-O 64-bit arm64");
@@ -45,7 +45,7 @@ describe("upgradeCommand action handler", () => {
 
     it("runs dry run successfully with --all --dry-run", async () => {
       const fakeBin = join(getTmp(), "flisk");
-      writeFileSync(fakeBin, "ELF");
+      writeFileSync(fakeBin, "\x7fELF");
       m.findAllOnPathMock.mockReturnValue([fakeBin]);
       m.findOnPathMock.mockReturnValue(null);
       m.execFileSyncMock.mockReturnValue("Mach-O 64-bit arm64");
@@ -87,7 +87,7 @@ describe("upgradeCommand action handler", () => {
 
     beforeEach(() => {
       fakeBin = join(getTmp(), "flisk");
-      writeFileSync(fakeBin, "ELF");
+      writeFileSync(fakeBin, "\x7fELF");
       m.findOnPathMock.mockReturnValue(fakeBin);
       Object.defineProperty(process, "execPath", { value: fakeBin, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");

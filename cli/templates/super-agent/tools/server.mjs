@@ -133,6 +133,7 @@ export function handle(message) {
       protocolVersion: params?.protocolVersion ?? "2025-03-26",
       capabilities: { tools: {} },
       serverInfo: { name: "super-agent-tools", version: "1.0.0" },
+      title: "Super agent tools",
     });
   }
   if (method === "tools/list") {

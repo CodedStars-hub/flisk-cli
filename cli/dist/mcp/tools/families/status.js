@@ -29,9 +29,10 @@ function buildDoctorArgs(args) {
  * `data.ready: false` and a non-zero exit code while leaving top-level `errors` empty, so map a non-zero exit (or
  * `data.ready: false`) to `isError: true` with the payload unchanged.
  */
-export const doctorRun = ({ run }) => async (args) => {
+export const doctorRun = ({ run }) => async (args, signal) => {
     const cliRun = await run(buildDoctorArgs(args), {
         cwd: projectPath(args.projectPath),
+        signal,
     });
     const result = toToolResult(cliRun);
     const data = result.data?.data;

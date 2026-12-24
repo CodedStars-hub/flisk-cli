@@ -21,6 +21,38 @@ describe("a project.json that cannot be read", () => {
   );
 });
 
+describe("a corrupt .flisk/project.json (#978)", () => {
+  function corruptProjectDir(): string {
+    const dir = createTempDir("corrupt-project-978");
+    mkdirSync(join(dir, ".flisk"));
+    writeFileSync(join(dir, ".flisk/project.json"), '{ "name": ');
+    return dir;
+  }
+
+  it.each(["networks", "down"])("makes `flisk %s` print the parse error and exit 1", (command) => {
+    const result = runFlisk([command], { cwd: corruptProjectDir() });
+    const output = `${result.stdout}\n${result.stderr}`;
+    expect(result.status, output).toBe(1);
+    expect(output).toMatch(/Could not parse project\.json/);
+    expect(output).not.toMatch(/Nothing is running/);
+  });
+
+  it.each(["networks", "down"])(
+    "makes `flisk %s --json` return data: null with a CONFIG_INVALID error",
+    (command) => {
+      const result = runFlisk([command, "--json"], { cwd: corruptProjectDir() });
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(1);
+      const envelope = JSON.parse(result.stdout) as {
+        data: unknown;
+        errors: { code: string; message: string }[];
+      };
+      expect(envelope.data).toBeNull();
+      expect(envelope.errors[0]?.code).toBe("CONFIG_INVALID");
+      expect(envelope.errors[0]?.message).toMatch(/Could not parse project\.json/);
+    },
+  );
+});
+
 describe("flisk resource <name> when another service.json already uses that name", () => {
   it("refuses it instead of creating a second service with the same appName", () => {
     const dir = createTempDir("duplicate-resource-name");
