@@ -67,7 +67,7 @@ import {
   type SelectedEnvFile,
   selectEnvFile,
 } from "../utils/env-selection.js";
-import { completeEnvFile, scopeCheckoutEnvFile } from "../utils/env-validator.js";
+import { completeEnvFile, scopeCheckoutEnvFile, validateEnvFile } from "../utils/env-validator.js";
 import {
   errorFactories,
   FliskError,
@@ -2382,6 +2382,21 @@ async function containerStartupPlan(run: UpRun): Promise<void> {
       run.projectWarnings.push(literalPortsCheck.message);
       if (!options.quiet) {
         console.warn(chalk.yellow(`⚠️  Literal ports: ${literalPortsCheck.message}`));
+      }
+    }
+    // No .env yet (a fresh clone) is not a problem to report: a real `flisk up` writes the file.
+    if (run.foundRoot && !run.envFileSelection && existsSync(join(run.projectRoot, ".env"))) {
+      const { missing, invalid } = validateEnvFile(run.projectRoot, {
+        databaseKeys: projectNeedsDatabaseKeys(run.projectRoot),
+        verdaccio: projectConfigEnablesVerdaccio(run.projectRoot),
+      });
+      if (missing.length > 0 || invalid.length > 0) {
+        const problems = [...missing, ...invalid].join(", ");
+        const message = `Missing required env variables in .env: ${problems}`;
+        run.projectWarnings.push(message);
+        if (!options.quiet) {
+          console.warn(chalk.yellow(`⚠️  ${message}`));
+        }
       }
     }
   }
