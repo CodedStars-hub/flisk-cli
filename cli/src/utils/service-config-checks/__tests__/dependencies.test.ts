@@ -129,4 +129,12 @@ describe("checkUnknownDependsOn", () => {
     expect(checkUnknownDependsOn(project.root).didPass).toBe(true);
     expect(checkCircularDependencies(project.root).didPass).toBe(false);
   });
+
+  it("omits Docker platform names and the owning service in local-process suggestions (#1253)", () => {
+    service("svc-a", { port: 4001, command: "node a.js", dependsOn: ["ghost"] });
+    service("svc-b", { port: 4002, command: "node b.js" });
+    const result = checkUnknownDependsOn(project.root);
+    expect(result.didPass).toBe(false);
+    expect(result.fix).toBe("Change each name to one of: svc-b");
+  });
 });
