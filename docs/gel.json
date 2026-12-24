@@ -80,7 +80,15 @@
     "sri-integrity": "report",
     "docker-pip-binary": "report",
     "vite-client-types": "report",
-    "endowment": "report"
+    "endowment": "report",
+    "said-untested": "report",
+    "browser-tests-run": "report",
+    "crawl-loop": "report",
+    "redundant-npm-install": "report",
+    "shared-legal-pages": "report",
+    "third-party-hosts": "report",
+    "workflow-pipe-to-shell": "report",
+    "shared-files": "report"
   },
   "report_reasons": {
     "frozen-install": "4 CI installs (npm install on windows and in flisk-import, bun add for Stryker) and 7 template/example package.json files have no lockfile; each needs a CI change that only a green run can prove",
