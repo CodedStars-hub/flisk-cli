@@ -2356,7 +2356,8 @@ async function containerStartupPlan(run: UpRun): Promise<void> {
         console.warn(chalk.yellow(`⚠️  Literal ports: ${literalPortsCheck.message}`));
       }
     }
-    if (run.foundRoot && !run.envFileSelection) {
+    // No .env yet (a fresh clone) is not a problem to report: a real `flisk up` writes the file.
+    if (run.foundRoot && !run.envFileSelection && existsSync(join(run.projectRoot, ".env"))) {
       const { missing, invalid } = validateEnvFile(run.projectRoot, {
         databaseKeys: projectNeedsDatabaseKeys(run.projectRoot),
         verdaccio: projectConfigEnablesVerdaccio(run.projectRoot),
