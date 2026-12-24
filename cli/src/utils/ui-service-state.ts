@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import type { DiscoveredResource, ServiceRuntimeState, StackMetadata } from "../types/index.js";
-import { dependsOnOf } from "./dependency-graph.js";
 import { getDeferredResourceNames } from "./doctor-runtime.js";
+import { runtimeDependencies } from "./platform-services.js";
 import { deriveServiceStates } from "./service-runtime-state.js";
 import { deriveStackStatus } from "./stack-status.js";
 import { tiltGetUiResources } from "./up-readiness.js";
@@ -34,11 +34,7 @@ export async function fetchTiltSnapshot(
   if (!text) return { states: {}, running: false };
   try {
     return {
-      states: deriveServiceStates(
-        text,
-        Object.fromEntries(services.map((r) => [r.name, dependsOnOf(r.config)])),
-        getDeferredResourceNames(),
-      ),
+      states: deriveServiceStates(text, runtimeDependencies(services), getDeferredResourceNames()),
       running: true,
     };
   } catch {

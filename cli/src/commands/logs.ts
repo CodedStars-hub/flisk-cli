@@ -7,7 +7,6 @@ import { isTiltfileOrchestration } from "../generator/project-config.js";
 import type { DiscoveredResource } from "../types/index.js";
 import { attachNoPositionalHint } from "../utils/command-helpers.js";
 import { STANDARD_PORTS } from "../utils/constants.js";
-import { dependsOnOf } from "../utils/dependency-graph.js";
 import { getDeferredResourceNames } from "../utils/doctor-runtime.js";
 import { errorFactories, FliskError, runCommand, showErrorAndExit } from "../utils/errors.js";
 import { resolveRuntimeTiltPort } from "../utils/host-port-config.js";
@@ -24,6 +23,7 @@ import {
   recordedNativeServiceNames,
 } from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
+import { runtimeDependencies } from "../utils/platform-services.js";
 import { addProjectOption, resolveCommandProject } from "../utils/project-resolution.js";
 import {
   EnvUnreadableError,
@@ -107,7 +107,7 @@ async function tiltUnhealthyServices(
   try {
     const states = deriveServiceStates(
       text,
-      Object.fromEntries(resources.map((r) => [r.name, dependsOnOf(r.config)])),
+      runtimeDependencies(resources),
       getDeferredResourceNames(resources),
     );
     return unhealthyServiceNames(

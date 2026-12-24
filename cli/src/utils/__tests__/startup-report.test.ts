@@ -87,11 +87,34 @@ describe("buildStartupReport", () => {
     expect(report.failed).toEqual([
       { name: "postgres", message: "container is running, but its health check is failing" },
     ]);
-    // Shared postgres is needed by every service, so the worker is blocked too (#4125).
+    // The worker is already ready and does not depend on postgres, so shared infrastructure does not block it (#980).
+    expect(report.blocked).toEqual([{ name: "api", because: ["postgres"] }]);
+    expect(report.starting).toEqual([]);
+  });
+
+  it("keeps a ready queue with no database dependency ready when postgres fails", () => {
+    const report = buildStartupReport(
+      json(
+        item("postgres", "error", "none"),
+        item("api", "ok", "ok"),
+        item("web", "ok", "ok"),
+        item("queue-nats", "ok", "ok"),
+      ),
+      { api: ["postgres"], web: ["api"], "queue-nats": [] },
+    );
     expect(report.blocked).toEqual([
       { name: "api", because: ["postgres"] },
-      { name: "worker", because: ["postgres"] },
+      { name: "web", because: ["postgres"] },
     ]);
+    expect(report.starting).toEqual([]);
+  });
+
+  it("still blocks a pending worker when shared postgres fails", () => {
+    const report = buildStartupReport(
+      json(item("postgres", "error", "none"), item("worker", "pending", "pending")),
+      { worker: [] },
+    );
+    expect(report.blocked).toEqual([{ name: "worker", because: ["postgres"] }]);
     expect(report.starting).toEqual([]);
   });
 
