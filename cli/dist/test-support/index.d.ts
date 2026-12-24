@@ -5,6 +5,7 @@ export { runCompletionCommand } from "./completion.js";
 export { type ComposeParityReport, compareConfigModels, composeConfigAvailable, composeConfigModel, composeConfigParity, MISSING_COMPOSE_MESSAGE, type ParityFinding, } from "./compose-config.js";
 export { captureExit, type ExitCapture, makeResource } from "./doubles.js";
 export { installFakeContainerTools } from "./fake-container-tools.js";
+export { installFakePrograms } from "./fake-programs.js";
 export { freePort } from "./free-port.js";
 export { git, singleCommitRepo } from "./git-repo.js";
 export { expectGeneratedFile, expectPinnedHash, type GoldenFileExpectation, type GoldenHashCheck, goldenUpdate, } from "./golden.js";

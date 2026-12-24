@@ -19,12 +19,13 @@ import { PromptCancelled } from "../utils/arrow-prompt.js";
 import { projectNeedsDatabaseKeys } from "../utils/capabilities.js";
 import { cliInvocation } from "../utils/cli-invocation.js";
 import { addYesOption, routeUsageErrorsToJson } from "../utils/command-helpers.js";
-import { buildCreatePlan, isValidProjectName, projectNameError } from "../utils/create-plan.js";
+import { buildCreatePlan, isValidProjectName, missingPrograms, projectNameError, } from "../utils/create-plan.js";
 import { projectConfigEnablesVerdaccio } from "../utils/doctor/process.js";
 import { regenerateEnvFile } from "../utils/env-validator.js";
 import { FliskError, runCommand } from "../utils/errors.js";
 import { runJsonCommand } from "../utils/json-command.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { findOnPath } from "../utils/which.js";
 import { collectAnswers, installHelp, isInteractive, } from "./create/answers.js";
 import { assertFolderIsFree, claimFolder, createdResources, createJsonData, dryRunResult, installServices, resolveStartIntent, runPlanSteps, startBlockers, startProject, writeProjectReadme, } from "./create/install-plan.js";
 import { generatedServices, localInstallPlan, nextSteps, registerLocalWorkspaces, } from "./create/recovery.js";
@@ -115,6 +116,17 @@ async function runCreate(nameArg, options) {
     const steps = buildCreatePlan(answers);
     if (options.dryRun) {
         return dryRunResult(answers, projectDir, steps, { start: Boolean(options.start) });
+    }
+    // Stop before claiming the folder when a program the local project needs is missing (#1114).
+    // The review already names it, but going ahead let `flisk project --yes` fail on the same
+    // check and left the empty folder behind. A starter and the Docker route need no local
+    // programs here, so missingPrograms is empty for both and they are never gated.
+    const missingLocalPrograms = missingPrograms(answers, (program) => findOnPath(program) !== null);
+    if (missingLocalPrograms.length > 0) {
+        throw new FliskError(`Cannot create ${answers.name} yet: ${missingLocalPrograms.join(", ")} ${missingLocalPrograms.length === 1 ? "is" : "are"} not installed. Nothing was written.`, [
+            ...installHelp(missingLocalPrograms).map((line) => line.trim()),
+            `Then run flisk create ${answers.name} again.`,
+        ]);
     }
     if (!(await confirmCreate(answers, steps, interactive))) {
         console.log(chalk.dim("\nCancelled. Nothing was written."));
