@@ -42,6 +42,7 @@ import { formatImageOnlyRuntimeRefusal, formatMixedRuntimeRefusal, isNativeProje
 import { runNativeUp } from "../utils/native-up.js";
 import { nativeWindowsStackRefusal } from "../utils/native-windows.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
+import { runtimeDependencies } from "../utils/platform-services.js";
 import { findAvailablePort } from "../utils/port-assignment.js";
 import { createPortClaimer } from "../utils/port-claims.js";
 import { formatPortFallbackNotice } from "../utils/port-fallback-notice.js";
@@ -1878,7 +1879,7 @@ async function containerAttachRunning(run) {
         if (emit) {
             // `ok` means the stack is healthy (`flisk up --wait` prints "Stack is healthy" from it), so wait for the running
             // stack as a first run would. A Tilt left by a failed `flisk up` answers on its port with every service in error.
-            const dependsOn = Object.fromEntries(run.resources.map((r) => [r.name, dependsOnOf(r.config)]));
+            const dependsOn = runtimeDependencies(run.resources);
             const readiness = await waitForTiltResourcesReady(runningPort, {
                 timeoutMs: parsedWaitTimeout?.ok ? parsedWaitTimeout.seconds * 1000 : undefined,
                 deferred,
@@ -2130,7 +2131,7 @@ async function printReadinessSuccess(run) {
     const port = run.tiltPort;
     const hostPortPlan = run.hostPortPlan;
     const deferred = getDeferredResourceNames(run.resources);
-    const dependsOn = Object.fromEntries(run.resources.map((r) => [r.name, dependsOnOf(r.config)]));
+    const dependsOn = runtimeDependencies(run.resources);
     const readiness = await waitForTiltResourcesReady(port, {
         deferred,
         disabledHealth: getDisabledHealthResourceNames(run.resources),
@@ -2181,7 +2182,7 @@ async function startupJsonReadiness(run) {
         return;
     const port = run.tiltPort;
     const deferred = getDeferredResourceNames(run.resources);
-    const dependsOn = Object.fromEntries(run.resources.map((r) => [r.name, dependsOnOf(r.config)]));
+    const dependsOn = runtimeDependencies(run.resources);
     const parsedWaitTimeout = typeof run.options.waitTimeout !== "undefined"
         ? parseWaitTimeout(run.options.waitTimeout)
         : undefined;
@@ -2262,7 +2263,7 @@ async function startupHumanReadiness(run) {
     const { options } = run;
     const port = run.tiltPort;
     const deferred = getDeferredResourceNames(run.resources);
-    const dependsOn = Object.fromEntries(run.resources.map((r) => [r.name, dependsOnOf(r.config)]));
+    const dependsOn = runtimeDependencies(run.resources);
     const progress = createUpProgressReporter({
         write: (text) => process.stdout.write(text),
         redraw: shouldRedrawUpProgress({

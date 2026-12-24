@@ -3,7 +3,6 @@
 import chalk from "chalk";
 import { describePlatformServices, isGatewayEnabled, reportedCapabilities, } from "../../utils/capabilities.js";
 import { getCheckoutIdentity } from "../../utils/checkout-id.js";
-import { dependsOnOf } from "../../utils/dependency-graph.js";
 import { createDiscoveryContext } from "../../utils/discovery-context.js";
 import { findStaleDisabledResources, getDeferredResourceNames, } from "../../utils/doctor-runtime.js";
 import { errorFactories, runCommand } from "../../utils/errors.js";
@@ -15,6 +14,7 @@ import { createMachineEnvelope, writeMachineError } from "../../utils/machine-ou
 import { isNativeRunSupervisorAlive, isProcessAlive, NATIVE_UNSUPERVISED_REASON, nativeRuntimePorts, nativeRuntimeUrls, nativeServiceStates, readNativeRunState, verifyUnsupervisedServices, } from "../../utils/native-runtime.js";
 import { isNativeProject, isNativeService } from "../../utils/native-service.js";
 import { findProjectRoot } from "../../utils/paths.js";
+import { runtimeDependencies } from "../../utils/platform-services.js";
 import { readProjectJson } from "../../utils/project-reader.js";
 import { resolveCommandProject } from "../../utils/project-resolution.js";
 import { relativeResourceFolder } from "../../utils/resource-relative-path.js";
@@ -418,7 +418,7 @@ export async function statusAction(options, command) {
                     readiness = null;
                 }
                 try {
-                    serviceStates = deriveServiceStates(text, Object.fromEntries(discovery.resources.map((r) => [r.name, dependsOnOf(r.config)])), deferred);
+                    serviceStates = deriveServiceStates(text, runtimeDependencies(discovery.resources), deferred);
                 }
                 catch {
                     serviceStates = null;

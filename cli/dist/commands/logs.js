@@ -5,7 +5,6 @@ import { Command, Option } from "commander";
 import { isTiltfileOrchestration } from "../generator/project-config.js";
 import { attachNoPositionalHint } from "../utils/command-helpers.js";
 import { STANDARD_PORTS } from "../utils/constants.js";
-import { dependsOnOf } from "../utils/dependency-graph.js";
 import { getDeferredResourceNames } from "../utils/doctor-runtime.js";
 import { errorFactories, FliskError, runCommand, showErrorAndExit } from "../utils/errors.js";
 import { resolveRuntimeTiltPort } from "../utils/host-port-config.js";
@@ -14,6 +13,7 @@ import { createMachineEnvelope, toMachineError } from "../utils/machine-output.j
 import { isValidNativeRun } from "../utils/native-log.js";
 import { isNativeRunSupervisorAlive, nativeRunIdsByService, nativeServiceStates, nativeUnhealthyServices, readNativeLogLines, readNativeRunState, recordedNativeServiceNames, } from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
+import { runtimeDependencies } from "../utils/platform-services.js";
 import { addProjectOption, resolveCommandProject } from "../utils/project-resolution.js";
 import { EnvUnreadableError, envSecretValues, redactLogLines, redactSecrets, redactValue, } from "../utils/secret-redaction.js";
 import { parseServiceNames } from "../utils/service-names.js";
@@ -66,7 +66,7 @@ async function tiltUnhealthyServices(projectRoot, port) {
         // Without discovery there are no dependsOn edges; Tilt's own states still decide.
     }
     try {
-        const states = deriveServiceStates(text, Object.fromEntries(resources.map((r) => [r.name, dependsOnOf(r.config)])), getDeferredResourceNames(resources));
+        const states = deriveServiceStates(text, runtimeDependencies(resources), getDeferredResourceNames(resources));
         return unhealthyServiceNames(Object.keys(states).map((name) => ({ name })), states).map((name) => {
             const state = states[name];
             return {

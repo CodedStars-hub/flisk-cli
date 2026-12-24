@@ -105,3 +105,16 @@ export function needsDatabaseKeys(resources) {
         return true;
     return evaluatePlatformServiceNeeds(resources).database.isNeeded;
 }
+/**
+ * Service name -> what it needs while it runs: its `dependsOn`, plus the shared Postgres for a service that uses it without
+ * saying so. A plain backend gets DATABASE_URL with an empty `dependsOn`, so from service.json alone it would still count as
+ * ready with its database down (#980). A bring-your-own service such as a queue uses it only when it names it.
+ */
+export function runtimeDependencies(resources) {
+    const databaseUsers = new Set(evaluatePlatformServiceNeeds(resources).database.users);
+    return Object.fromEntries(resources.map((resource) => {
+        const names = dependsOnOf(resource.config);
+        const implicit = databaseUsers.has(resource.name) ? ["postgres"] : [];
+        return [resource.name, [...new Set([...names, ...implicit])]];
+    }));
+}
