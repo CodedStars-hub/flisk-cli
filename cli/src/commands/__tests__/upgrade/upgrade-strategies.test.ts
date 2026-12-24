@@ -207,6 +207,35 @@ describe("package-manager upgrade failures", () => {
       log.mockRestore();
     }
   });
+
+  it.each([
+    [false, '/tmp/a \\ "b" $c', '"/tmp/a \\\\ \\"b\\" \\$c"'],
+    [true, "C:\\Users\\John Doe\\npm", '"C:\\Users\\John Doe\\npm"'],
+  ])(
+    "quotes the retry hint's prefix for the shell (Windows: %s)",
+    async (windows, prefix, quoted) => {
+      m.execSyncMock.mockReset();
+      m.execFileSyncMock.mockReset();
+      m.findOnPathMock.mockReturnValue(null);
+      const previous = m.platformMock.isWindows.getMockImplementation();
+      m.platformMock.isWindows.mockReturnValue(windows);
+      const fail = () => {
+        throw new Error("EACCES: permission denied");
+      };
+      m.execSyncMock.mockImplementationOnce(fail);
+      m.execFileSyncMock.mockImplementationOnce(fail);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      try {
+        expect(await upgrade.upgradeViaNpm(prefix)).toBe(false);
+        const output = log.mock.calls.flat().map(String).join("\n");
+        expect(output).toContain(`npm install -g --prefix ${quoted} @flisk-sh/flisk@latest`);
+      } finally {
+        log.mockRestore();
+        if (previous) m.platformMock.isWindows.mockImplementation(previous);
+      }
+    },
+  );
 });
 
 describe("parseChecksums", () => {
