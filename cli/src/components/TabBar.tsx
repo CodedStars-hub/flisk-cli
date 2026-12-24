@@ -10,12 +10,7 @@ import { useTUITheme } from "./ui-theme.js";
 export { TABS };
 
 export type TabBarLayoutMode =
-  | "wide"
-  | "standard"
-  | "compact"
-  | "narrow"
-  | "minimal-all"
-  | "minimal-active";
+  "wide" | "standard" | "compact" | "narrow" | "minimal-all" | "minimal-active";
 
 export interface TabBarLayout {
   mode: TabBarLayoutMode;
