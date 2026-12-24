@@ -427,6 +427,27 @@ describe("upgradeAllInstallations", () => {
     }
   });
 
+  it("puts the npm prefix in the environment on Windows, where npm runs through a shell (#1116)", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    m.execSyncMock.mockReset();
+    m.execFileSyncMock.mockReset();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await upgrade.upgradeViaNpm("C:\\R&D\\npm")).toBe(true);
+      expect(m.execFileSyncMock).not.toHaveBeenCalled();
+      expect(m.execSyncMock).toHaveBeenLastCalledWith(
+        "npm install -g @flisk-sh/flisk@latest",
+        expect.objectContaining({
+          env: expect.objectContaining({ npm_config_prefix: "C:\\R&D\\npm" }),
+        }),
+      );
+    } finally {
+      log.mockRestore();
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
   it("returns false when a second npm prefix fails to upgrade (#1116)", async () => {
     const prefixA = join(tempDir, "old-npm");
     const prefixB = join(tempDir, "bad-npm");
