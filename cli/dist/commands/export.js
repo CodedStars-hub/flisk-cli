@@ -17,6 +17,7 @@ import { errorFactories, runCommand } from "../utils/errors.js";
 import { failureFromStderr, JsonCommandError, runJsonCommand } from "../utils/json-command.js";
 import { findPackageRunner, packageRunnerError, packageRunnerInvocation, safePackageSpec, } from "../utils/npx-invocation.js";
 import { findProjectRoot } from "../utils/paths.js";
+import { checkCircularDependencies } from "../utils/service-config-checks.js";
 /**
  * The generators live in their own repo (flisk-sh/flisk-export) so they can ship without a CLI release, and are run
  * from npm at a pinned version so a push to its main branch cannot change what `flisk export` does. Move the pin
@@ -181,6 +182,26 @@ export function runExport(args, spawnFn = spawn, env = process.env, runtime = {}
                 console.error(line);
         }
         return Promise.resolve(1);
+    }
+    const projectDir = args[0] === "compose" ? exportProjectDir(args) : null;
+    if (projectDir && existsSync(projectDir)) {
+        const root = exportProjectRoot(projectDir);
+        if (existsSync(join(root, ".flisk", "project.json"))) {
+            const circular = checkCircularDependencies(root);
+            if (!circular.didPass) {
+                const lines = [
+                    `Error: ${circular.message}`,
+                    "-> Break the cycle in service.json dependsOn before exporting",
+                ];
+                for (const line of lines) {
+                    if (capture)
+                        capture.stderr += `${line}\n`;
+                    else
+                        console.error(line);
+                }
+                return Promise.resolve(1);
+            }
+        }
     }
     const pathEnv = runtime.pathEnv ?? env.PATH ?? env.Path;
     const platform = runtime.platform ?? process.platform;
