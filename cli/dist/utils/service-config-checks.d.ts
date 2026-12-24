@@ -1,4 +1,4 @@
-export { checkCircularDependencies, checkDependsOnShape, checkUnknownDependsOn, } from "./service-config-checks/dependencies.js";
+export { checkCircularDependencies, checkDependsOnShape, checkDisabledDependsOn, checkUnknownDependsOn, } from "./service-config-checks/dependencies.js";
 export { checkCustomDockerfiles } from "./service-config-checks/dockerfiles.js";
 export { type UnsetEnvReference, unsetEnvReferences, unsetEnvWarning, } from "./service-config-checks/env-refs.js";
 export { checkUnknownFeatures } from "./service-config-checks/features.js";

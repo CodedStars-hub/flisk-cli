@@ -3,7 +3,7 @@
 // Re-export hub for the service-config checks; the checks live in concept
 // modules under service-config-checks/ so callers keep importing this file.
 // dependsOn shape and dependency cycles
-export { checkCircularDependencies, checkDependsOnShape, checkUnknownDependsOn, } from "./service-config-checks/dependencies.js";
+export { checkCircularDependencies, checkDependsOnShape, checkDisabledDependsOn, checkUnknownDependsOn, } from "./service-config-checks/dependencies.js";
 // Custom dockerfile existence
 export { checkCustomDockerfiles } from "./service-config-checks/dockerfiles.js";
 // ${VAR} references in service.json env with no default and no value

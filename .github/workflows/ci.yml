@@ -514,6 +514,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2 # the dist check compares a fork's merge commit with its base
           persist-credentials: false
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -529,7 +530,10 @@ jobs:
       # step, and prepack bundles it into the package's cli/dist-bundle.
       # Fail if a source change was committed without rebuilding it.
       # Locally: `npm run check:dist` in cli/ does both steps.
+      # A fork may leave cli/dist out: HEAD is then the merge commit and HEAD^1 the base it merges into.
       - name: Check committed cli/dist is up to date
+        env:
+          FORK_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'HEAD^1' || '' }}
         run: scripts/check-cli-dist.sh
 
       - name: Pack the CLI tarball

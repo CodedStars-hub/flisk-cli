@@ -398,5 +398,21 @@ describe("choosing the native runtime for flisk up", () => {
         selected: [expect.objectContaining({ name: "api" })],
       });
     });
+
+    it("skips unreferenced shared database resources when database is false (--no-database) (#1256)", () => {
+      const root = createTempProject({
+        stacks: {
+          main: {
+            api: native("api"),
+            db: { appType: "database", type: "database", framework: "postgres", schemaVersion: 1 },
+          },
+        },
+      });
+      expect(() => selectNativeRun(undefined, undefined, fail, root)).toThrow(
+        /shared database resource/,
+      );
+      const selection = selectNativeRun(undefined, undefined, fail, root, { database: false });
+      expect(selection?.selected.map((s) => s.name)).toEqual(["api"]);
+    });
   });
 });
