@@ -1721,7 +1721,8 @@ function needsPlatformEnvKeys(projectRoot: string | null): boolean {
   if (!projectRoot || isTiltfileOrchestration(projectRoot)) return true;
   try {
     const { resources } = discoverResourcesWithProblems(projectRoot);
-    if (resources.length === 0) return true;
+    // With no local process the run goes to `tilt up`, which needs the keys even for ready-made images alone.
+    if (!resources.some(isNativeService)) return true;
     return !resources.every(
       (resource) =>
         isNativeService(resource) || isNativeContainerService(resource) || isSdkResource(resource),

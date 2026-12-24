@@ -89,6 +89,20 @@ describe("flisk up --json errors share one shape (#4522)", () => {
     expect((error.suggestions as string[]).length).toBeGreaterThan(0);
   });
 
+  it("still wants the platform keys when a project of ready-made images runs on Tilt", () => {
+    dir = createTempProject({
+      ...PROJECT,
+      stacks: {
+        app: {
+          cache: { appType: "bring-your-own", schemaVersion: 1, image: "redis:7", port: 4500 },
+        },
+      },
+      files: { "partial.env": "MY_SECRET=hello\n" },
+    });
+    const error = refusal(["--env-file", "partial.env", "--dry-run"]);
+    expect(error).toMatchObject({ code: "ENV_FILE_INVALID" });
+  });
+
   it("carries suggestions on every error the --wait fallback envelope reports", () => {
     const result = runFlisk(["up", "--json", "--wait", "--wait-timeout", "0", "--dry-run"], {
       cwd: dir,
