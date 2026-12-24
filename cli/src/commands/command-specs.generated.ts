@@ -1170,7 +1170,13 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       {
         flags: "--local",
         description:
-          "Scaffold to run on your computer as a plain process: no Dockerfile, a plain Vite config and a `command` in service.json, so it needs no Docker or Tilt (frontend, backend, worker, mcp and agent)",
+          "Scaffold to run on your computer as a plain process: no Dockerfile, a plain Vite config and a `command` in service.json, so it needs no Docker or Tilt (frontend, backend, worker, mcp and agent; the default in a local-process project)",
+        defaultValue: false,
+      },
+      {
+        flags: "--docker",
+        description:
+          "Scaffold for Docker and Tilt with a Dockerfile (frontend, backend, worker, mcp and agent; the default outside a local-process project, refused inside one)",
         defaultValue: false,
       },
       {
