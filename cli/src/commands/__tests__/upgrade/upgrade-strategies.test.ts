@@ -104,7 +104,9 @@ describe("package-manager upgrade failures", () => {
 
   it("derives custom npm global prefixes on Unix and Windows layouts (#1111)", () => {
     expect(
-      upgrade.npmPrefixForInstallPath("/tmp/flisk-old-npm/lib/node_modules/@flisk-sh/flisk/bin/flisk.js"),
+      upgrade.npmPrefixForInstallPath(
+        "/tmp/flisk-old-npm/lib/node_modules/@flisk-sh/flisk/bin/flisk.js",
+      ),
     ).toBe("/tmp/flisk-old-npm");
     expect(
       upgrade.npmPrefixForInstallPath(

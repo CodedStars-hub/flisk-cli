@@ -154,6 +154,15 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("Upgrade complete!");
     });
 
+    it("does not call a git upgrade failed when the new commit has the same version (#1111)", async () => {
+      m.getPackageVersionMock.mockReturnValue("1.4.0");
+      m.execFileSyncMock.mockImplementation(gitUpgradeExecHandler({ version: "1.4.0\n" }));
+
+      const res = await runUpgrade(["--yes"]);
+      expect(res.status).toBeUndefined();
+      expect(res.stdout).toContain("Upgrade complete!");
+    });
+
     it("displays git-specific verify hint when verification fails after git upgrade", async () => {
       m.execFileSyncMock.mockImplementation(
         gitUpgradeExecHandler({ versionError: new Error("corrupt executable") }),
@@ -274,7 +283,7 @@ describe("upgradeCommand action handler", () => {
       const res = await runUpgrade(["--yes"]);
       expect(res.status).toBeUndefined();
       expect(m.execFileSyncMock).toHaveBeenCalledWith(
-        "npm",
+        expect.any(String), // npm as found on PATH
         ["install", "-g", "--prefix", resolvedPrefix, "@flisk-sh/flisk@latest"],
         expect.objectContaining({ stdio: ["inherit", "inherit", "pipe"] }),
       );

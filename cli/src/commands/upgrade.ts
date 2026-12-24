@@ -1797,8 +1797,7 @@ export function createUpgradeCommand(): Command {
               "💡 Tip: Version appears unchanged. You may need to restart your terminal, or another flisk installation earlier on PATH may be shadowing the upgraded one.",
             ),
           );
-          process.exitCode = 1;
-          return;
+          process.exit(1);
         }
         verifySpinner.succeed(`Verified: now running ${chalk.green(newVersion)}`);
 
