@@ -24,6 +24,8 @@ export interface ContainerProbe {
     onPath(command: string): string | null;
     succeeds(command: string, args: string[]): Promise<boolean>;
 }
+/** Exits 0 on the Node.js versions that Prisma 7 installs on: ^20.19 || ^22.12 || >=24. */
+export declare const PRISMA_NODE_CHECK = "const [a, b] = process.versions.node.split('.').map(Number); process.exit((a === 20 && b >= 19) || (a === 22 && b >= 12) || a >= 24 ? 0 : 1)";
 /** Why the Docker + Tilt demo cannot run here, or null when Docker is running and Compose and Tilt are installed. */
 export declare function containerDemoProblem(probe?: ContainerProbe): Promise<string | null>;
 /**

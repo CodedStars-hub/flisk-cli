@@ -16,7 +16,9 @@ We packed 1.4.91, removed only the two version checks and ran it on Linux with N
 | `project --yes`, `resource api --type backend`, `config verify --json` | Work, the project is valid |
 | `mcp` (first message) | Works |
 | `ui` (tried with the finished change) | Opens and closes |
-| `up` with Docker and Tilt, macOS, Windows | Not tried |
+| `up` with Docker and Tilt ([run](https://github.com/flisk-sh/flisk-cli/actions/runs/51685000086)) | Works: a backend, two frontends and the bundled example |
+| `demo` with Docker | Its dependencies do not install: Prisma 7 needs Node 20.19 |
+| macOS, Windows | Not tried |
 
 What stands in the way:
 
@@ -56,7 +58,8 @@ We drop Node 20 when Commander 14 stops getting security fixes (2027-05-29), or 
 
 ## Consequences
 
-- `npx @flisk-sh/flisk demo` works on computers with Node 20.9 or newer, with nothing to install first.
+- `npx @flisk-sh/flisk demo` works on computers with Node 20.9 or newer, with nothing to install first. On a Node that Prisma 7 refuses (older than 20.19), it runs the demo without Docker, also when Docker is there, and says why.
+- A project that uses Prisma 7 still needs Node 20.19, because `bun install` runs Prisma's own check.
 - After a release, Learn can remove its Node install step.
 - We support a Node version that its own makers no longer fix. The warning in `flisk doctor` is there for that.
 - Commander stays one major version behind until Node 20 is dropped.

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import {
   isNativeDemoFolder,
   nativeDemoManifests,
   nativeDemoReason,
+  PRISMA_NODE_CHECK,
   pickDemoPorts,
   runningNativeDemoUrls,
   startNativeDemo,
@@ -76,6 +78,33 @@ describe("nativeDemoReason", () => {
     expect(await nativeDemoReason({ ...base, probe: probe({ failing: ["docker info"] }) })).toBe(
       "Docker is not running",
     );
+  });
+
+  it("falls back when the Node.js on PATH cannot install Prisma, after the Docker checks", async () => {
+    const onPath = ["docker", "tilt", "node"];
+    const oldNode = `node -e ${PRISMA_NODE_CHECK}`;
+    expect(await nativeDemoReason({ ...base, probe: probe({ onPath }) })).toBeNull();
+    expect(await nativeDemoReason({ ...base, probe: probe({ onPath, failing: [oldNode] }) })).toBe(
+      "the full demo needs Node.js 20.19+, 22.12+ or 24+",
+    );
+    expect(
+      await nativeDemoReason({
+        ...base,
+        probe: probe({ onPath, failing: [oldNode, "docker info"] }),
+      }),
+    ).toBe("Docker is not running");
+  });
+
+  it.each([
+    ["20.9.0", 1],
+    ["20.19.0", 0],
+    ["22.11.0", 1],
+    ["22.12.0", 0],
+    ["23.5.0", 1],
+    ["24.0.0", 0],
+  ])("the Prisma check exits on Node %s with %s", (version, code) => {
+    const script = PRISMA_NODE_CHECK.replace("process.versions.node", `"${version}"`);
+    expect(spawnSync(process.execPath, ["-e", script]).status).toBe(code);
   });
 
   it("honours --no-docker without probing Docker", async () => {

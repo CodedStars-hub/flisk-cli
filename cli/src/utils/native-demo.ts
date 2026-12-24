@@ -58,6 +58,10 @@ export interface ContainerProbe {
   succeeds(command: string, args: string[]): Promise<boolean>;
 }
 
+/** Exits 0 on the Node.js versions that Prisma 7 installs on: ^20.19 || ^22.12 || >=24. */
+export const PRISMA_NODE_CHECK =
+  "const [a, b] = process.versions.node.split('.').map(Number); process.exit((a === 20 && b >= 19) || (a === 22 && b >= 12) || a >= 24 ? 0 : 1)";
+
 const defaultProbe: ContainerProbe = {
   onPath: findOnPath,
   succeeds: (command, args) =>
@@ -77,6 +81,17 @@ export async function containerDemoProblem(
   }
   if (!probe.onPath("tilt")) return "Tilt is not installed";
   return null;
+}
+
+/**
+ * Why the Node.js on PATH cannot install the full demo, or null. The demo uses Prisma 7, whose install script refuses other
+ * versions, while the CLI itself runs from Node 20.9. Without a `node` on PATH, Bun runs that script and accepts it.
+ */
+async function nodeDemoProblem(probe: ContainerProbe = defaultProbe): Promise<string | null> {
+  if (!probe.onPath("node") || (await probe.succeeds("node", ["-e", PRISMA_NODE_CHECK]))) {
+    return null;
+  }
+  return "the full demo needs Node.js 20.19+, 22.12+ or 24+";
 }
 
 /**
@@ -100,7 +115,7 @@ export async function nativeDemoReason(input: {
   if (input.env.FLISK_DEMO_ON_KIRI !== "1" && isKiriHost(input.env, input.kiriContext)) {
     return "Kiri cannot build the full demo yet";
   }
-  return containerDemoProblem(input.probe);
+  return (await containerDemoProblem(input.probe)) ?? (await nodeDemoProblem(input.probe));
 }
 
 /** The first port from `start` that nothing listens on. */

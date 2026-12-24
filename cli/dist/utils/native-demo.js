@@ -35,6 +35,8 @@ export const NATIVE_DEMO_MENU = "data/menu.json";
 /** The services the demo starts, in the order the stage counts them. */
 export const NATIVE_DEMO_SERVICES = ["api", "web", "kitchen"];
 const DEFAULT_PORTS = { api: 4000, web: 3000 };
+/** Exits 0 on the Node.js versions that Prisma 7 installs on: ^20.19 || ^22.12 || >=24. */
+export const PRISMA_NODE_CHECK = "const [a, b] = process.versions.node.split('.').map(Number); process.exit((a === 20 && b >= 19) || (a === 22 && b >= 12) || a >= 24 ? 0 : 1)";
 const defaultProbe = {
     onPath: findOnPath,
     succeeds: (command, args) => new Promise((resolve) => {
@@ -55,6 +57,16 @@ export async function containerDemoProblem(probe = defaultProbe) {
     return null;
 }
 /**
+ * Why the Node.js on PATH cannot install the full demo, or null. The demo uses Prisma 7, whose install script refuses other
+ * versions, while the CLI itself runs from Node 20.9. Without a `node` on PATH, Bun runs that script and accepts it.
+ */
+async function nodeDemoProblem(probe = defaultProbe) {
+    if (!probe.onPath("node") || (await probe.succeeds("node", ["-e", PRISMA_NODE_CHECK]))) {
+        return null;
+    }
+    return "the full demo needs Node.js 20.19+, 22.12+ or 24+";
+}
+/**
  * Why `flisk demo` runs without Docker, or null for the full Docker + Tilt demo. The flag and the platform are decided before
  * Docker is probed, so `--no-docker` and native Windows never wait on `docker info`.
  */
@@ -69,7 +81,7 @@ export async function nativeDemoReason(input) {
     if (input.env.FLISK_DEMO_ON_KIRI !== "1" && isKiriHost(input.env, input.kiriContext)) {
         return "Kiri cannot build the full demo yet";
     }
-    return containerDemoProblem(input.probe);
+    return (await containerDemoProblem(input.probe)) ?? (await nodeDemoProblem(input.probe));
 }
 /** The first port from `start` that nothing listens on. */
 export async function findFreePort(start, isTaken = isPortListening, exclude = [], attempts = 100) {
