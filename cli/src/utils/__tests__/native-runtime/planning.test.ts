@@ -446,4 +446,29 @@ native.describe("local enabled overrides in native planning", () => {
       env: expect.objectContaining({ TOKEN: "local", PORT: "4100" }),
     });
   });
+
+  native.it(
+    "reports a profile-skipped dependsOn target with --profile hint instead of claiming it is missing (#1254)",
+    () => {
+      const root = native.createTempDir();
+      const dep = native.nativeService(root, "dep", {
+        command: "node dep.js",
+        port: 4101,
+        profiles: ["admin"],
+      });
+      const api = native.nativeService(root, "api", {
+        command: "node api.js",
+        port: 4102,
+        dependsOn: ["dep"],
+      });
+
+      const plan = native.planNativeRun([api], {}, root, undefined, {
+        persistCheckout: false,
+        skippedResources: [{ name: dep.name, profiles: ["admin"] }],
+      });
+      expect(plan.errors[0]).toContain("skipped because of its profile");
+      expect(plan.errors[0]).toContain("--profile admin");
+      expect(plan.errors[0]).not.toContain("not a service in this project");
+    },
+  );
 });

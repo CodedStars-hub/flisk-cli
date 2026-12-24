@@ -37,6 +37,7 @@ import { checkRemoteEnvHosts } from "../../../utils/remote-env-hosts.js";
 import {
   checkCircularDependencies,
   checkDependsOnShape,
+  checkDisabledDependsOn,
   checkGpuRuntime,
   checkModelRunner,
   checkNetworkPorts,
@@ -45,6 +46,7 @@ import {
   checkSchemaVersions,
   checkServicePorts,
   checkSidecars,
+  checkUnknownDependsOn,
   checkVolumes,
 } from "../../../utils/service-config-checks.js";
 import { crashLoopingContainersCheck } from "./crashloop.js";
@@ -80,9 +82,11 @@ const declarationChecks: DoctorTableEntry[] = [
   { name: "Worktree .env", requires: null, run: (ctx) => checkWorktreeEnv(ctx.checkDir) },
 ];
 
-/** The resource graph: cycles and declared-port collisions. */
+/** The resource graph: cycles, unknown/disabled targets, and declared-port collisions. */
 const graphChecks: DoctorTableEntry[] = [
   { name: "Circular dependencies", requires: null, run: () => checkCircularDependencies() },
+  { name: "Unknown dependsOn", requires: null, run: () => checkUnknownDependsOn() },
+  { name: "Disabled dependsOn", requires: null, run: () => checkDisabledDependsOn() },
   { name: "Service ports", requires: null, run: () => checkServicePorts() },
 ];
 

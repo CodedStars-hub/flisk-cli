@@ -10,9 +10,17 @@ import {
   DEFAULT_HOST_PORT_RANGES,
   formatHostPortPlan,
   type HostPortPlanOptions,
+  isHostPortAvailable,
   isPrivilegedBindFree,
   PREFERRED_HOST_PORTS,
 } from "../host-port-plan.js";
+
+// The connect probe is mocked so a test can say who listens and see how long win32 waits for it (#873).
+const { hasLocalListenerMock } = vi.hoisted(() => ({
+  hasLocalListenerMock: vi.fn(async (_port: number, _timeoutMs?: number) => false),
+}));
+vi.mock("../port-listener-probe.js", () => ({ hasLocalListener: hasLocalListenerMock }));
+
 import { resolveSubdomainBases } from "../service-urls.js";
 
 describe("host port allocation defaults", () => {
@@ -288,6 +296,52 @@ describe("isPrivilegedBindFree", () => {
   it("never treats other bind errors as free", () => {
     expect(isPrivilegedBindFree("EADDRINUSE", "darwin")).toBe(false);
     expect(isPrivilegedBindFree(undefined, "darwin")).toBe(false);
+  });
+});
+
+describe("isHostPortAvailable platform probing (#873)", () => {
+  async function freePort(): Promise<number> {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    return port;
+  }
+
+  it("on win32 asks the connect probe with a short timeout, so a free port costs little", async () => {
+    hasLocalListenerMock.mockClear();
+    hasLocalListenerMock.mockResolvedValue(false);
+    const port = await freePort();
+    await expect(isHostPortAvailable(port, "win32")).resolves.toBe(true);
+    expect(hasLocalListenerMock).toHaveBeenCalledWith(port, 100);
+  });
+
+  it("on win32 a listener on every address keeps the port busy, although a loopback bind succeeds", async () => {
+    // Seen on Windows Server with Node 22: with a listener on 0.0.0.0 or [::], a bind on 127.0.0.1 does not fail.
+    hasLocalListenerMock.mockClear();
+    hasLocalListenerMock.mockResolvedValue(true);
+    await expect(isHostPortAvailable(await freePort(), "win32")).resolves.toBe(false);
+  });
+
+  it("on win32 still reports a port the bind test finds busy", async () => {
+    hasLocalListenerMock.mockClear();
+    hasLocalListenerMock.mockResolvedValue(false);
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      await expect(isHostPortAvailable(port, "win32")).resolves.toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("on darwin still asks the connect probe, so a listening port stays busy", async () => {
+    hasLocalListenerMock.mockClear();
+    hasLocalListenerMock.mockResolvedValue(true);
+    const port = await freePort();
+    await expect(isHostPortAvailable(port, "darwin")).resolves.toBe(false);
+    expect(hasLocalListenerMock).toHaveBeenCalledWith(port);
   });
 });
 

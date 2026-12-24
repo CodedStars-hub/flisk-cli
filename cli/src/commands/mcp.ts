@@ -3,10 +3,81 @@
 import { createInterface } from "node:readline";
 import { Command } from "commander";
 import { resolveToolPolicy, toolsSkippedByReadOnly } from "../mcp/policy.js";
-import { createMcpServer } from "../mcp/server.js";
+import { createMcpServer, type McpServer } from "../mcp/server.js";
 import { createFliskTools } from "../mcp/tools.js";
 import { getPackageVersion } from "../utils/paths.js";
 import { createMcpCheckCommand } from "./mcp-check.js";
+
+/** The line as a JSON-RPC 2.0 message, or undefined: the server answers a broken line itself. */
+function parseMessage(line: string) {
+  try {
+    const parsed = JSON.parse(line) as {
+      jsonrpc?: unknown;
+      method?: unknown;
+      id?: unknown;
+      params?: { requestId?: unknown };
+    } | null;
+    return parsed?.jsonrpc === "2.0" ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Read newline-delimited JSON-RPC messages from `input` and write responses to `output`. Regular requests are
+ * serialized in arrival order so pipelined mutating calls (e.g. `resource_create` followed by `agent_list`) never
+ * race, while `notifications/cancelled` runs immediately: it aborts in-flight work and drops a request that is still
+ * waiting its turn.
+ */
+export async function serveMcpStdio(
+  server: McpServer,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout,
+): Promise<void> {
+  const lines = createInterface({ input });
+  const pending = new Set<Promise<void>>();
+  let closed = false;
+  let queue: Promise<void> = Promise.resolve();
+
+  // Requests that have not started yet. The server cannot abort what it has not seen, so a cancel is noted here.
+  const waiting = new Set<{ key: string; cancelled: boolean }>();
+
+  lines.on("line", (line) => {
+    const message = parseMessage(line);
+    const cancels = message?.method === "notifications/cancelled";
+    // JSON keeps the number 1 and the string "1" apart, as the server does.
+    const entry = { key: JSON.stringify(message?.id) ?? "", cancelled: false };
+    if (cancels) {
+      const target = JSON.stringify(message?.params?.requestId);
+      for (const queued of waiting) if (queued.key === target) queued.cancelled = true;
+    } else if (entry.key) {
+      waiting.add(entry);
+    }
+    const run = async () => {
+      waiting.delete(entry);
+      // A cancelled request gets no reply and must not run.
+      if (closed || entry.cancelled) return;
+      const response = await server.handleLine(line);
+      if (response && !closed) output.write(`${response}\n`);
+    };
+    let task: Promise<void>;
+    if (cancels) {
+      task = run();
+    } else {
+      queue = queue.then(run, run);
+      task = queue;
+    }
+    pending.add(task);
+    void task.finally(() => pending.delete(task));
+  });
+
+  await new Promise<void>((resolve) => lines.once("close", resolve));
+  // stdin closed: nobody will read the replies, so abort in-flight calls (and their child processes) instead of
+  // waiting for them to finish or time out.
+  closed = true;
+  server.close();
+  await Promise.allSettled(pending);
+}
 
 export const mcpCommand = new Command("mcp")
   .description("Run a Model Context Protocol server over stdio for coding agents")
@@ -62,18 +133,5 @@ export const mcpCommand = new Command("mcp")
       policy,
     );
     // Stdout is the protocol channel. Nothing else may write to it; diagnostics go to stderr.
-    const lines = createInterface({ input: process.stdin });
-    const pending = new Set<Promise<void>>();
-    lines.on("line", (line) => {
-      const task = server.handleLine(line).then((response) => {
-        if (response) process.stdout.write(`${response}\n`);
-      });
-      pending.add(task);
-      void task.finally(() => pending.delete(task));
-    });
-    await new Promise<void>((resolve) => lines.once("close", resolve));
-    // stdin closed: nobody will read the replies, so abort in-flight calls (and their child processes) instead of
-    // waiting for them to finish or time out.
-    server.close();
-    await Promise.allSettled(pending);
+    await serveMcpStdio(server);
   });

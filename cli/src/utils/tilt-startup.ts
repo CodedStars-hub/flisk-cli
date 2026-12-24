@@ -4,8 +4,7 @@ import { STANDARD_PORTS } from "./constants.js";
 import { isValidPort } from "./validation.js";
 
 export type TiltPortParseResult =
-  | { ok: true; port: number | undefined }
-  | { ok: false; message: string };
+  { ok: true; port: number | undefined } | { ok: false; message: string };
 
 export function parseTiltPort(value: string | undefined): TiltPortParseResult {
   if (value === undefined || value === "") return { ok: true, port: undefined };

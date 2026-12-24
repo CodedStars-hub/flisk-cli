@@ -3,7 +3,6 @@
 import chalk from "chalk";
 import { Command, Option } from "commander";
 import { cliInvocation } from "../utils/cli-invocation.js";
-import { dependsOnOf } from "../utils/dependency-graph.js";
 import { createDiscoveryContext } from "../utils/discovery-context.js";
 import { getDeferredResourceNames } from "../utils/doctor-runtime.js";
 import { errorFactories, FliskError, ProcessExitError, runCommand } from "../utils/errors.js";
@@ -12,6 +11,7 @@ import { createMachineEnvelope, writeMachineError } from "../utils/machine-outpu
 import { isProcessAlive, nativeServiceStates, readNativeRunState, } from "../utils/native-runtime.js";
 import { isNativeProject } from "../utils/native-service.js";
 import { isNativeUpStarting } from "../utils/native-up.js";
+import { runtimeDependencies } from "../utils/platform-services.js";
 import { resolveCommandProject } from "../utils/project-resolution.js";
 import { deriveServiceStates } from "../utils/service-runtime-state.js";
 import { waitForServices, } from "../utils/service-wait.js";
@@ -128,11 +128,11 @@ export const waitCommand = new Command("wait")
                 disabledHealth: getDisabledHealthResourceNames(resources),
                 probeCannotRun: healthProbeCannotRun,
                 expected: selected.filter((name) => !deferred.has(name)),
-                isStalled: (text) => isStartupStalled(text, dependsOnMap(resources), deferred),
+                isStalled: (text) => isStartupStalled(text, runtimeDependencies(resources), deferred),
                 fetchJson,
             });
             const states = lastTiltText
-                ? deriveServiceStates(lastTiltText, dependsOnMap(resources), deferred)
+                ? deriveServiceStates(lastTiltText, runtimeDependencies(resources), deferred)
                 : {};
             if (foreign) {
                 return {
@@ -222,7 +222,3 @@ export const waitCommand = new Command("wait")
     }
     await runCommand(action);
 });
-/** The dependency map `deriveServiceStates` and `up --wait` both use to decide whether a service is really ready. */
-function dependsOnMap(resources) {
-    return Object.fromEntries(resources.map((resource) => [resource.name, dependsOnOf(resource.config)]));
-}

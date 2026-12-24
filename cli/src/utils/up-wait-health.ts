@@ -4,7 +4,6 @@
 import { execFile } from "node:child_process";
 import type { DiscoveredResource, ServiceRuntimeState } from "../types/index.js";
 import { composeProjectName } from "./container-restart.js";
-import { dependsOnOf } from "./dependency-graph.js";
 import { getDeferredResourceNames } from "./doctor-runtime.js";
 import { resolveRuntimeTiltPort } from "./host-port-config.js";
 import {
@@ -15,6 +14,7 @@ import {
 } from "./native-runtime.js";
 import { isNativeProject } from "./native-service.js";
 import { findProjectRoot } from "./paths.js";
+import { runtimeDependencies } from "./platform-services.js";
 import { redactProjectText } from "./secret-redaction.js";
 import { deriveServiceStates } from "./service-runtime-state.js";
 import { discoverResourcesFromRoot } from "./services.js";
@@ -373,8 +373,7 @@ export const defaultUpWaitHealthDeps: UpWaitHealthDeps = {
   nativeRun: (root) => readNativeRunState(root),
   nativeStates: (root, names) => nativeServiceStates(root, names),
   isAlive: (pid) => isProcessAlive(pid),
-  dependsOn: (resources) =>
-    Object.fromEntries(resources.map((resource) => [resource.name, dependsOnOf(resource.config)])),
+  dependsOn: (resources) => runtimeDependencies(resources),
   deferred: (resources) => getDeferredResourceNames(resources),
   tiltPort: (root) => resolveRuntimeTiltPort(root, { envPort: process.env.TILT_PORT }),
   fetchJson: (port) => tiltGetUiResources(port),

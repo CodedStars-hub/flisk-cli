@@ -18,6 +18,11 @@ export interface PlatformServiceNeeds {
     database: PlatformServiceNeed;
 }
 /**
+ * Resources that explicitly declare a `database` resource, `featuresEnabled: ["database-management"]`,
+ * or a `dependsOn` reference to `postgres`, `database-management`, or a `database` resource.
+ */
+export declare function explicitSharedPostgresUsers(resources: readonly DiscoveredResource[]): string[];
+/**
  * What the resources need. Backends, workers, agents, migrators and MCP servers use the shared PostgreSQL. A frontend is
  * a gateway user but not a database user unless it opts in through `database-management` in `featuresEnabled` or a
  * `dependsOn` of `postgres`/`database-management`/a `database` resource. Bring-your-own resources are only gateway users
@@ -35,3 +40,9 @@ export declare function evaluatePlatformServiceNeeds(resources: readonly Discove
  * kept. Conservative like {@link evaluatePlatformServiceNeeds}: any other resource mix, or no resource at all, keeps the keys.
  */
 export declare function needsDatabaseKeys(resources: readonly DiscoveredResource[]): boolean;
+/**
+ * Service name -> what it needs while it runs: its `dependsOn`, plus the shared Postgres for a service that uses it without
+ * saying so. A plain backend gets DATABASE_URL with an empty `dependsOn`, so from service.json alone it would still count as
+ * ready with its database down (#980). A bring-your-own service such as a queue uses it only when it names it.
+ */
+export declare function runtimeDependencies(resources: readonly DiscoveredResource[]): Record<string, string[]>;

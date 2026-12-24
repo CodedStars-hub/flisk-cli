@@ -1,0 +1,1 @@
+- `flisk up` and `flisk status` plan host ports faster on Windows, where a free port no longer waits out a connect-probe timeout, and native services are noticed ready sooner after their port opens (#873).

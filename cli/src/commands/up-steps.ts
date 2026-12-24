@@ -67,7 +67,7 @@ import {
   type SelectedEnvFile,
   selectEnvFile,
 } from "../utils/env-selection.js";
-import { completeEnvFile, scopeCheckoutEnvFile } from "../utils/env-validator.js";
+import { completeEnvFile, scopeCheckoutEnvFile, validateEnvFile } from "../utils/env-validator.js";
 import {
   errorFactories,
   FliskError,
@@ -110,6 +110,7 @@ import {
 import { runNativeUp } from "../utils/native-up.js";
 import { nativeWindowsStackRefusal } from "../utils/native-windows.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
+import { runtimeDependencies } from "../utils/platform-services.js";
 import { findAvailablePort } from "../utils/port-assignment.js";
 import { createPortClaimer } from "../utils/port-claims.js";
 import { formatPortFallbackNotice } from "../utils/port-fallback-notice.js";
@@ -479,12 +480,13 @@ export function waitForTiltUi(port: number, timeoutMs = 30_000): Promise<boolean
 export function selectRunEnvFile(
   projectRoot: string | null,
   requested: string | undefined,
+  options: { requirePlatformKeys?: boolean } = {},
 ): SelectedEnvFile | undefined {
   if (requested === undefined) return undefined;
   if (!projectRoot) {
     throw errorFactories.notInProject();
   }
-  const selection = selectEnvFile(projectRoot, requested);
+  const selection = selectEnvFile(projectRoot, requested, options);
   // A project created before this option vendored an engine that ignores the selection, so the run
   // would silently use the project .env instead.
   assertEngineSupportsEnvFile(projectRoot);
@@ -616,6 +618,7 @@ export function selectNativeRun(
   only: string[] | undefined,
   fail: UpRun["fail"],
   cwd: string = process.cwd(),
+  options: { database?: boolean } = {},
 ): NativeUpSelection | null {
   const foundRoot = findProjectRoot(cwd);
   if (!foundRoot && !hasNearbyServiceJson(cwd)) return null;
@@ -658,7 +661,12 @@ export function selectNativeRun(
     }
   }
   // A process cannot start before what it depends on, so a stack or --only selection always brings its dependsOn closure.
-  const names = only ?? requested.map((service) => service.name);
+  // When --no-database is passed without --only, omit unreferenced shared database resources so they do not force MIXED_RUNTIME.
+  const defaultSelected =
+    options.database === false
+      ? requested.filter((service) => service.type !== DATABASE_RESOURCE_TYPE)
+      : requested;
+  const names = only ?? defaultSelected.map((service) => service.name);
   const selection = resolveOnlySelection(names, committed);
   // An SDK is a library, never a process: it stays out of the runtime decision and out of the run.
   const runnable = selection.selected.filter((service) => !isSdkResource(service));
@@ -1604,7 +1612,9 @@ async function upInferredNodeProject(run: UpRun): Promise<void> {
  * files (#2229). Decided before any Docker or Tilt check; a project without `command` services never enters this branch.
  */
 async function upNativeRun(run: UpRun): Promise<void> {
-  const nativeRun = selectNativeRun(run.stackName, run.options.only, run.fail);
+  const nativeRun = selectNativeRun(run.stackName, run.options.only, run.fail, process.cwd(), {
+    database: run.options.database,
+  });
   // Local processes need no Docker, Tilt or WSL2, so native Windows runs them; the WSL2 refusal below is for container runs.
   if (nativeRun) {
     const { projectRoot } = nativeRun;
@@ -1617,7 +1627,9 @@ async function upNativeRun(run: UpRun): Promise<void> {
     let envFilePath: string | undefined;
     if (run.options.envFile !== undefined) {
       try {
-        envFilePath = selectEnvFile(projectRoot, run.options.envFile).path;
+        envFilePath = selectEnvFile(projectRoot, run.options.envFile, {
+          requirePlatformKeys: false,
+        }).path;
       } catch (error) {
         const { failure, exitCode } = envFileFailure(error);
         return run.fail(failure.code, failure.message, failure.suggestions, exitCode);
@@ -1714,6 +1726,21 @@ function upPlatformGate(_run: UpRun): void {
  * The env file of the run. `--env-file` replaces the project .env for this run, so the file is
  * resolved and read before any prerequisite check, any write and any service starts.
  */
+function needsPlatformEnvKeys(projectRoot: string | null): boolean {
+  if (!projectRoot || isTiltfileOrchestration(projectRoot)) return true;
+  try {
+    const { resources } = discoverResourcesWithProblems(projectRoot);
+    // With no local process the run goes to `tilt up`, which needs the keys even for ready-made images alone.
+    if (!resources.some(isNativeService)) return true;
+    return !resources.every(
+      (resource) =>
+        isNativeService(resource) || isNativeContainerService(resource) || isSdkResource(resource),
+    );
+  } catch {
+    return true;
+  }
+}
+
 function upEnvFile(run: UpRun): void {
   if (run.options.envFile === undefined) {
     // Without the option the project .env is the env file of the run, whatever the environment
@@ -1722,7 +1749,9 @@ function upEnvFile(run: UpRun): void {
   }
   if (run.options.envFile !== undefined) {
     try {
-      run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile);
+      run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile, {
+        requirePlatformKeys: needsPlatformEnvKeys(run.envFileRoot ?? null),
+      });
     } catch (error) {
       const { failure, exitCode } = envFileFailure(error);
       run.fail(failure.code, failure.message, failure.suggestions, exitCode);
@@ -2356,6 +2385,21 @@ async function containerStartupPlan(run: UpRun): Promise<void> {
         console.warn(chalk.yellow(`⚠️  Literal ports: ${literalPortsCheck.message}`));
       }
     }
+    // No .env yet (a fresh clone) is not a problem to report: a real `flisk up` writes the file.
+    if (run.foundRoot && !run.envFileSelection && existsSync(join(run.projectRoot, ".env"))) {
+      const { missing, invalid } = validateEnvFile(run.projectRoot, {
+        databaseKeys: projectNeedsDatabaseKeys(run.projectRoot),
+        verdaccio: projectConfigEnablesVerdaccio(run.projectRoot),
+      });
+      if (missing.length > 0 || invalid.length > 0) {
+        const problems = [...missing, ...invalid].join(", ");
+        const message = `Missing required env variables in .env: ${problems}`;
+        run.projectWarnings.push(message);
+        if (!options.quiet) {
+          console.warn(chalk.yellow(`⚠️  ${message}`));
+        }
+      }
+    }
   }
   if (!options.quiet) {
     console.log(chalk.blue(formatHostPortPlan(hostPortPlan)));
@@ -2531,9 +2575,7 @@ async function containerAttachRunning(run: UpRun): Promise<void> {
     if (emit) {
       // `ok` means the stack is healthy (`flisk up --wait` prints "Stack is healthy" from it), so wait for the running
       // stack as a first run would. A Tilt left by a failed `flisk up` answers on its port with every service in error.
-      const dependsOn = Object.fromEntries(
-        run.resources.map((r) => [r.name, dependsOnOf(r.config)]),
-      );
+      const dependsOn = runtimeDependencies(run.resources);
       const readiness = await waitForTiltResourcesReady(runningPort, {
         timeoutMs: parsedWaitTimeout?.ok ? parsedWaitTimeout.seconds * 1000 : undefined,
         deferred,
@@ -2840,7 +2882,7 @@ async function printReadinessSuccess(run: UpRun): Promise<void> {
   const port = run.tiltPort;
   const hostPortPlan = run.hostPortPlan as HostPortPlan;
   const deferred = getDeferredResourceNames(run.resources);
-  const dependsOn = Object.fromEntries(run.resources.map((r) => [r.name, dependsOnOf(r.config)]));
+  const dependsOn = runtimeDependencies(run.resources);
   const readiness = await waitForTiltResourcesReady(port, {
     deferred,
     disabledHealth: getDisabledHealthResourceNames(run.resources),
@@ -2893,7 +2935,7 @@ async function startupJsonReadiness(run: UpRun): Promise<void> {
   if (!emit) return;
   const port = run.tiltPort;
   const deferred = getDeferredResourceNames(run.resources);
-  const dependsOn = Object.fromEntries(run.resources.map((r) => [r.name, dependsOnOf(r.config)]));
+  const dependsOn = runtimeDependencies(run.resources);
   const parsedWaitTimeout =
     typeof run.options.waitTimeout !== "undefined"
       ? parseWaitTimeout(run.options.waitTimeout)
@@ -2995,7 +3037,7 @@ async function startupHumanReadiness(run: UpRun): Promise<void> {
   const { options } = run;
   const port = run.tiltPort;
   const deferred = getDeferredResourceNames(run.resources);
-  const dependsOn = Object.fromEntries(run.resources.map((r) => [r.name, dependsOnOf(r.config)]));
+  const dependsOn = runtimeDependencies(run.resources);
   const progress = createUpProgressReporter({
     write: (text) => process.stdout.write(text),
     redraw: shouldRedrawUpProgress({

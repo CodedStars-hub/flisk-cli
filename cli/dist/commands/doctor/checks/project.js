@@ -13,7 +13,7 @@ import { checkStarlarkLoadExports } from "../../../utils/doctor-starlark.js";
 import { checkProjectRepos } from "../../../utils/project-repos.js";
 import { checkPublicEnvSecrets } from "../../../utils/public-env-secrets.js";
 import { checkRemoteEnvHosts } from "../../../utils/remote-env-hosts.js";
-import { checkCircularDependencies, checkDependsOnShape, checkGpuRuntime, checkModelRunner, checkNetworkPorts, checkPostgresVolumes, checkRequiredSecrets, checkSchemaVersions, checkServicePorts, checkSidecars, checkVolumes, } from "../../../utils/service-config-checks.js";
+import { checkCircularDependencies, checkDependsOnShape, checkDisabledDependsOn, checkGpuRuntime, checkModelRunner, checkNetworkPorts, checkPostgresVolumes, checkRequiredSecrets, checkSchemaVersions, checkServicePorts, checkSidecars, checkUnknownDependsOn, checkVolumes, } from "../../../utils/service-config-checks.js";
 import { crashLoopingContainersCheck } from "./crashloop.js";
 import { privateNpmRegistryCheck } from "./npm-registry.js";
 /** Flisk version drift and service-repo drift; both check lists open with them. */
@@ -42,9 +42,11 @@ const declarationChecks = [
     },
     { name: "Worktree .env", requires: null, run: (ctx) => checkWorktreeEnv(ctx.checkDir) },
 ];
-/** The resource graph: cycles and declared-port collisions. */
+/** The resource graph: cycles, unknown/disabled targets, and declared-port collisions. */
 const graphChecks = [
     { name: "Circular dependencies", requires: null, run: () => checkCircularDependencies() },
+    { name: "Unknown dependsOn", requires: null, run: () => checkUnknownDependsOn() },
+    { name: "Disabled dependsOn", requires: null, run: () => checkDisabledDependsOn() },
     { name: "Service ports", requires: null, run: () => checkServicePorts() },
 ];
 /** service.json schema versions and the port-shape wiring rows. */

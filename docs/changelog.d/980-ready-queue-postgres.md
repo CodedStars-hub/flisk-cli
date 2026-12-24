@@ -1,0 +1,1 @@
+- `flisk status` no longer marks a ready service with no database dependency, such as a healthy NATS queue, as `error (postgres failed)` when the shared Postgres stops. Services that really depend on Postgres still show it as the cause (#980).

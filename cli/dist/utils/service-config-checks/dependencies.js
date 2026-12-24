@@ -1,6 +1,8 @@
-import { declaredDependsOn, dependencyEdges, unnamedEntries } from "../dependency-graph.js";
+import { declaredDependsOn, dependencyEdges, dependsOnOf, unnamedEntries, } from "../dependency-graph.js";
 import { formatCount } from "../formatting.js";
+import { isNativeProject } from "../native-service.js";
 import { findProjectRoot } from "../paths.js";
+import { applyServiceLocalOverrides } from "../service-local-overrides.js";
 import { discoverResourcesFromRoot } from "../services.js";
 import { knownDependsonNames } from "../shared-platform-postgres.js";
 import { filePath } from "./shared.js";
@@ -98,11 +100,51 @@ export function checkUnknownDependsOn(projectRoot = findProjectRoot() ?? process
         const owner = byName.get(resource);
         return `${owner ? filePath(projectRoot, owner) : resource} dependsOn "${name}": no service named ${name}`;
     });
-    const valid = [...knownDependsonNames(projectRoot, resources)].sort((a, b) => a.localeCompare(b));
+    const native = isNativeProject(resources);
+    const owners = new Set(unknown.map((entry) => entry.resource));
+    const candidates = native
+        ? resources.filter((r) => r.config?.enabled !== false && !owners.has(r.name)).map((r) => r.name)
+        : [...knownDependsonNames(projectRoot, resources)];
+    const valid = [...new Set(candidates)].sort((a, b) => a.localeCompare(b));
     return {
         name: "Unknown dependsOn",
         didPass: false,
         message: `${formatCount(unknown.length, "unknown dependsOn", "unknown dependsOn")}:\n    ${lines.join("\n    ")}`,
-        fix: `Change each name to one of: ${valid.join(", ")}`,
+        fix: valid.length > 0
+            ? `Change each name to one of: ${valid.join(", ")}`
+            : "Remove the unknown dependsOn entry or add the missing service",
+    };
+}
+/**
+ * Local runtime only: an enabled service cannot start while a service it dependsOn is disabled, in service.json or
+ * service.local.json. The Docker runtime starts such a dependent without it, so this must not fail there.
+ */
+export function checkDisabledDependsOn(projectRoot = findProjectRoot() ?? process.cwd(), resources = discoverResourcesFromRoot(projectRoot)) {
+    const local = isNativeProject(resources)
+        ? applyServiceLocalOverrides(resources, { skipInvalidFiles: true }).resources
+        : [];
+    const byName = new Map(local.map((r) => [r.name, r]));
+    const problems = [];
+    for (const resource of local) {
+        if (resource.config?.enabled === false)
+            continue;
+        for (const dep of dependsOnOf(resource.config)) {
+            if (byName.get(dep)?.config?.enabled === false) {
+                problems.push(`${filePath(projectRoot, resource)} dependsOn "${dep}": "${dep}" is disabled (enabled: false)`);
+            }
+        }
+    }
+    if (problems.length === 0) {
+        return {
+            name: "Disabled dependsOn",
+            didPass: true,
+            message: "No service depends on a disabled service",
+        };
+    }
+    return {
+        name: "Disabled dependsOn",
+        didPass: false,
+        message: `${formatCount(problems.length, "disabled dependsOn", "disabled dependsOn")}:\n    ${problems.join("\n    ")}`,
+        fix: "Enable each disabled dependency or remove it from dependsOn",
     };
 }

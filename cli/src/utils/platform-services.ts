@@ -42,6 +42,22 @@ function wantsSharedPostgres(resource: DiscoveredResource, databaseNames: string
 }
 
 /**
+ * Resources that explicitly declare a `database` resource, `featuresEnabled: ["database-management"]`,
+ * or a `dependsOn` reference to `postgres`, `database-management`, or a `database` resource.
+ */
+export function explicitSharedPostgresUsers(resources: readonly DiscoveredResource[]): string[] {
+  const databaseNames = resources
+    .filter((resource) => resource.config?.appType === "database")
+    .map((r) => r.name);
+  return resources
+    .filter(
+      (resource) =>
+        databaseNames.includes(resource.name) || wantsSharedPostgres(resource, databaseNames),
+    )
+    .map((r) => r.name);
+}
+
+/**
  * What the resources need. Backends, workers, agents, migrators and MCP servers use the shared PostgreSQL. A frontend is
  * a gateway user but not a database user unless it opts in through `database-management` in `featuresEnabled` or a
  * `dependsOn` of `postgres`/`database-management`/a `database` resource. Bring-your-own resources are only gateway users
@@ -50,15 +66,7 @@ function wantsSharedPostgres(resource: DiscoveredResource, databaseNames: string
 export function evaluatePlatformServiceNeeds(
   resources: readonly DiscoveredResource[],
 ): PlatformServiceNeeds {
-  const databaseNames = resources
-    .filter((resource) => resource.config?.appType === "database")
-    .map((r) => r.name);
-  const postgresUsers = resources
-    .filter(
-      (resource) =>
-        databaseNames.includes(resource.name) || wantsSharedPostgres(resource, databaseNames),
-    )
-    .map((r) => r.name);
+  const postgresUsers = explicitSharedPostgresUsers(resources);
 
   if (resources.length > 0 && isNativeProject(resources)) {
     const nativeDatabaseUsers = [...new Set(postgresUsers)].sort(byCodeUnit);
@@ -142,4 +150,22 @@ export function needsDatabaseKeys(resources: readonly DiscoveredResource[]): boo
   }
   if (!resources.every(isBringYourOwn)) return true;
   return evaluatePlatformServiceNeeds(resources).database.isNeeded;
+}
+
+/**
+ * Service name -> what it needs while it runs: its `dependsOn`, plus the shared Postgres for a service that uses it without
+ * saying so. A plain backend gets DATABASE_URL with an empty `dependsOn`, so from service.json alone it would still count as
+ * ready with its database down (#980). A bring-your-own service such as a queue uses it only when it names it.
+ */
+export function runtimeDependencies(
+  resources: readonly DiscoveredResource[],
+): Record<string, string[]> {
+  const databaseUsers = new Set(evaluatePlatformServiceNeeds(resources).database.users);
+  return Object.fromEntries(
+    resources.map((resource) => {
+      const names = dependsOnOf(resource.config);
+      const implicit = databaseUsers.has(resource.name) ? ["postgres"] : [];
+      return [resource.name, [...new Set([...names, ...implicit])]];
+    }),
+  );
 }
