@@ -91,6 +91,10 @@ export interface NativeRunPlan {
 export declare function planNativeRun(selected: readonly DiscoveredResource[], vars?: Readonly<Record<string, string | undefined>>, projectRoot?: string, projectName?: string, options?: {
     includeDisabled?: boolean;
     persistCheckout?: boolean;
+    skippedResources?: ReadonlyArray<{
+        name: string;
+        profiles?: readonly string[];
+    }>;
 }): NativeRunPlan;
 /**
  * Binds the planning-time placeholders that `${migrator:KEY}` references left in a plan: the raw env entries re-expand
