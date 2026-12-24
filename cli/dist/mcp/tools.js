@@ -62,8 +62,8 @@ export function createFliskTools(run = runFliskCli, up = defaultUpDeps) {
             description: `${spec.description} CLI equivalent: \`${MCP_CLI_EQUIVALENTS[spec.name] ?? "unknown"}\`.`,
             inputSchema: spec.inputSchema,
             annotations: spec.annotations,
-            handler: async (args) => {
-                const result = await toolHandler(args);
+            handler: async (args, signal) => {
+                const result = await toolHandler(args, signal);
                 const secrets = projectSecretValues(projectPath(args.projectPath));
                 return {
                     ...result,

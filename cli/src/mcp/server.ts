@@ -25,7 +25,8 @@ export interface McpTool {
   description: string;
   inputSchema: Record<string, unknown>;
   annotations?: McpToolAnnotations;
-  handler: (args: Record<string, unknown>) => Promise<McpToolResult>;
+  /** `signal` aborts when the client cancels the request or closes stdin; a tool should stop its work then. */
+  handler: (args: Record<string, unknown>, signal?: AbortSignal) => Promise<McpToolResult>;
 }
 
 export interface McpToolResult {
@@ -156,6 +157,8 @@ export function unknownArgumentsMessage(
 export interface McpServer {
   /** Handle one line from the client; returns the line to send back, or null for notifications. */
   handleLine(line: string): Promise<string | null>;
+  /** Abort every in-flight tool call, for example when the client closed stdin. */
+  close(): void;
 }
 
 /** An icon a client may show next to the server (MCP Implementation.icons). */
@@ -189,6 +192,11 @@ export function createMcpServer(
   for (const tool of tools) for (const alias of tool.aliases ?? []) byName.set(alias, tool);
   for (const tool of tools) byName.set(tool.name, tool);
 
+  // The controllers of the in-flight tools/call requests, keyed by the JSON-RPC id as sent (JSON, so the number 1 and
+  // the string "1" are different requests). A Set per key keeps a repeated id from overwriting the first controller.
+  const inFlight = new Map<string, Set<AbortController>>();
+  const callKey = (id: unknown): string => JSON.stringify(id);
+
   async function handle(message: JsonRpcRequest): Promise<string | null> {
     const isNotification = message.id === undefined;
     if (message.jsonrpc !== "2.0" || typeof message.method !== "string") {
@@ -210,6 +218,14 @@ export function createMcpServer(
       }
       case "ping":
         return reply(message.id, {});
+      case "notifications/cancelled": {
+        // A client cancels a request it no longer wants. The spec says no response is sent for a cancelled request.
+        const requestId = message.params?.requestId;
+        if (typeof requestId === "string" || typeof requestId === "number") {
+          for (const controller of inFlight.get(callKey(requestId)) ?? []) controller.abort();
+        }
+        return null;
+      }
       case "tools/list":
         return reply(message.id, {
           tools: tools.map(({ name, title, description, inputSchema, annotations }) => ({
@@ -250,8 +266,17 @@ export function createMcpServer(
             suggestions: [],
           });
         }
+        const controller = new AbortController();
+        const key =
+          message.id === undefined || message.id === null ? undefined : callKey(message.id);
+        if (key !== undefined) inFlight.set(key, (inFlight.get(key) ?? new Set()).add(controller));
         try {
-          const result = await tool.handler((args ?? {}) as Record<string, unknown>);
+          const result = await tool.handler(
+            (args ?? {}) as Record<string, unknown>,
+            controller.signal,
+          );
+          // A cancelled call gets no response, so the client does not read a result it asked to drop.
+          if (controller.signal.aborted) return null;
           return reply(message.id, {
             content: [{ type: "text", text: result.text ?? JSON.stringify(result.data) }],
             structuredContent: result.data,
@@ -259,6 +284,7 @@ export function createMcpServer(
           });
         } catch (error) {
           // A tool failure is a tool result, not a protocol error, so the model can read and react to it.
+          if (controller.signal.aborted) return null;
           const text = error instanceof Error ? error.message : String(error);
           // A FliskError carries what to try next; read it by shape so this module stays dependency-free.
           const suggestions = (error as { suggestions?: unknown } | null)?.suggestions;
@@ -275,6 +301,12 @@ export function createMcpServer(
               suggestions: hints,
             },
           );
+        } finally {
+          if (key !== undefined) {
+            const calls = inFlight.get(key);
+            calls?.delete(controller);
+            if (calls?.size === 0) inFlight.delete(key);
+          }
         }
       }
       default:
@@ -298,6 +330,10 @@ export function createMcpServer(
         return fail(null, ERROR.invalidRequest, "Invalid request");
       }
       return handle(parsed as JsonRpcRequest);
+    },
+    close() {
+      for (const calls of inFlight.values()) for (const controller of calls) controller.abort();
+      inFlight.clear();
     },
   };
 }

@@ -196,6 +196,26 @@ describe("selectEnvFile", () => {
 });
 
 describe("readEnvFileValues", () => {
+  it("reads a multiline quoted value whole, as flisk up does", () => {
+    const root = projectRoot();
+    const path = join(root, ".env");
+    writeFileSync(path, 'PRIVATE_KEY="-----BEGIN KEY-----\nAAAA\n-----END KEY-----"\nAFTER=kept\n');
+    const values = readEnvFileValues(path);
+    expect(values.get("PRIVATE_KEY")).toBe("-----BEGIN KEY-----\nAAAA\n-----END KEY-----");
+    expect(values.get("AFTER")).toBe("kept");
+  });
+
+  it("names the file and line of an unterminated quoted value", () => {
+    const root = projectRoot();
+    const path = join(root, ".env");
+    writeFileSync(path, 'A=1\nPRIVATE_KEY="-----BEGIN KEY-----\nAAAA\n');
+    expect(() => readEnvFileValues(path)).toThrow(
+      new RegExp(
+        `Unterminated quoted value for PRIVATE_KEY in ${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} at line 2`,
+      ),
+    );
+  });
+
   it("fails with a clear message when the file cannot be read", () => {
     const root = projectRoot();
     const path = writeEnv(root, ".env.integration");

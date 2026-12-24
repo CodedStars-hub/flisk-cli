@@ -31,6 +31,47 @@ describe("host port allocation defaults", () => {
 });
 
 describe("createHostPortPlan", () => {
+  it("probes fresh candidates concurrently and still picks the first free port (#873)", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const isAvailable = async (port: number) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight -= 1;
+      // 80 and 8080 are busy; 8081 is the first free fallback.
+      return port !== 80 && port !== 8080;
+    };
+    const plan = await createHostPortPlan({ env: {}, isAvailable, database: false });
+    expect(plan.ingressHttp).toBe(8081);
+    expect(peak).toBeGreaterThan(1);
+  });
+
+  it("starts the first probe of every key before deciding any of them (#873)", async () => {
+    const started: number[] = [];
+    let releaseFirstProbe!: () => void;
+    const firstProbeHeld = new Promise<void>((resolve) => {
+      releaseFirstProbe = resolve;
+    });
+    const isAvailable = async (port: number) => {
+      started.push(port);
+      // Hold only the first probe, so the decision for ingressHttp cannot finish before the other keys start.
+      if (started.length === 1) await firstProbeHeld;
+      return true;
+    };
+    const planning = createHostPortPlan({ env: {}, isAvailable });
+    try {
+      // All three first candidates must be in flight while the first probe is still held.
+      expect([...started].sort((a, b) => a - b)).toEqual([80, 443, 15432]);
+    } finally {
+      releaseFirstProbe();
+    }
+    const plan = await planning;
+    expect(plan.ingressHttp).toBe(80);
+    expect(plan.ingressHttps).toBe(443);
+    expect(plan.postgres).toBe(15432);
+  });
+
   it("throws FliskError with suggestions on invalid port or exhausted ranges", async () => {
     await expect(
       createHostPortPlan({ env: { FLISK_HTTP_PORT: "70000" }, isAvailable: async () => true }),

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ServiceRuntimeState } from "../../../types/index.js";
 import { cliInvocation } from "../../../utils/cli-invocation.js";
+import { FliskError } from "../../../utils/errors.js";
 import { createMachineEnvelope } from "../../../utils/machine-output.js";
 import {
   isProcessAlive,
@@ -19,7 +20,7 @@ import { redactProjectText } from "../../../utils/secret-redaction.js";
 import { withUpFailureCodes } from "../../../utils/up-failure-codes.js";
 import type { McpToolResult } from "../../server.js";
 import { argSpec, mcpArg, option, positional } from "../../spec-args.js";
-import { toToolResult } from "../run.js";
+import { killProcessTree, toToolResult } from "../run.js";
 import { flag, projectPath } from "../shared.js";
 
 /** What the supervising `flisk up` has on record while it is still starting the local processes of a project. */
@@ -185,6 +186,21 @@ export function buildUpArgs(args: Record<string, unknown>): string[] {
 }
 
 /**
+ * The seconds `up` waits: the default when waitSeconds is omitted, capped at the maximum, and refused when it is not a
+ * number of seconds of zero or more (a negative, NaN or a string used to start the stack anyway).
+ */
+export function upWaitSeconds(value: unknown, waitForReady: boolean): number {
+  const [defaultWait, maxWait] = waitForReady ? [120, 600] : [15, 60];
+  if (value === undefined) return defaultWait;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new FliskError(`waitSeconds must be a number of seconds from 0 to ${maxWait}`, [
+      `Pass waitSeconds as a number such as ${defaultWait}, or omit it for the default (${defaultWait})`,
+    ]);
+  }
+  return Math.min(value, maxWait);
+}
+
+/**
  * Starts the stack detached and returns without waiting for it to be ready (a build can take minutes, longer than a tool
  * call may last). It watches only for an early result, which is how a refusal such as UNKNOWN_SERVICE, TILT_ALREADY_RUNNING
  * or an unsupported host arrives; otherwise the caller polls the `status` tool for `data.tilt.readiness`.
@@ -192,7 +208,19 @@ export function buildUpArgs(args: Record<string, unknown>): string[] {
 export async function startUp(
   args: Record<string, unknown>,
   deps: UpDeps = defaultUpDeps,
+  signal?: AbortSignal,
 ): Promise<McpToolResult> {
+  // A cancelled or abandoned call (notifications/cancelled, or stdin closed) starts nothing and stops waiting at once.
+  const cancelled = (): McpToolResult =>
+    withUpState(
+      toToolResult({ exitCode: null, stdout: "", stderr: "flisk up was cancelled" }),
+      "failed",
+    );
+  if (signal?.aborted) return cancelled();
+  // Without waitForReady the wait only watches for an early failure; with it, the wait is for readiness itself. Both are
+  // checked before anything starts, so a bad value is refused instead of starting the stack with another wait.
+  const waitForReady = flag(args.waitForReady, "waitForReady");
+  const waitMs = upWaitSeconds(args.waitSeconds, waitForReady) * 1000;
   const argv = buildUpArgs(args);
   const cwd = projectPath(args.projectPath);
   const logFile = deps.logFile(cwd ?? process.cwd());
@@ -207,13 +235,6 @@ export async function startUp(
   child.once("error", (error) => {
     spawnError = error;
   });
-  // Without waitForReady the wait only watches for an early failure; with it, the wait is for readiness itself.
-  const waitForReady = flag(args.waitForReady, "waitForReady");
-  const [defaultWait, maxWait] = waitForReady ? [120, 600] : [15, 60];
-  const waitMs =
-    typeof args.waitSeconds === "number"
-      ? Math.min(Math.max(args.waitSeconds, 0), maxWait) * 1000
-      : defaultWait * 1000;
   const launchedAt = Date.now();
   const deadline = deps.now() + waitMs;
   // Each poll reads only what was appended: `offset` is the byte after the last complete line, `log` holds those lines,
@@ -222,6 +243,13 @@ export async function startUp(
   let log = "";
   let envelope: string | undefined;
   for (;;) {
+    if (signal?.aborted) {
+      // The start is still on its own process group: stop it with what it started, rather than leave it running.
+      if (exited === undefined) killProcessTree(child);
+      // Nothing is reported for a cancelled start, so its log is removed like the other failure paths do.
+      removeLog(logFile);
+      return cancelled();
+    }
     if (spawnError) {
       removeLog(logFile);
       return toToolResult({
@@ -358,5 +386,5 @@ export async function startUp(
 /** `up` does not go through the CLI-runner: startUp drives its own detached child and needs the up dependencies. */
 export const upRun =
   ({ up }: { up: UpDeps }) =>
-  (args: Record<string, unknown>) =>
-    startUp(args, up);
+  (args: Record<string, unknown>, signal?: AbortSignal) =>
+    startUp(args, up, signal);

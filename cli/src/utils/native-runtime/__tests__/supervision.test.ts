@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createTempDir } from "../../../test-support/index.js";
+import { processStartTime } from "../../process-identity.js";
 import type { NativeServicePlan } from "../plan.js";
 import { STARTUP_ERROR_REASON } from "../startup-error.js";
 import { NATIVE_DIR, nativeControlDir, writeNativeRunState } from "../state.js";
@@ -107,6 +108,8 @@ describe("signalGroup", () => {
     const killTree = vi.fn();
     signalGroup(1234, "SIGTERM", "win32", killTree);
     expect(killTree).toHaveBeenCalledWith(1234);
+    // Windows has no process groups to signal, so the real-child half below only runs on POSIX.
+    if (process.platform === "win32") return;
 
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], {
       detached: true,
@@ -133,6 +136,8 @@ describe("terminateSupervisorProcess", () => {
     const killTree = vi.fn();
     await terminateSupervisorProcess(1234, 50, "win32", killTree);
     expect(killTree).toHaveBeenCalledWith(1234);
+    // The real-child half signals a POSIX pid and expects a signal exit, which Windows does not report.
+    if (process.platform === "win32") return;
 
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"]);
     try {
@@ -178,13 +183,20 @@ describe("stopNativeRun", () => {
       },
     });
     const calls: string[] = [];
+    // The supervisor ignores SIGTERM here, so it is still alive until it is killed.
+    let supervisorAlive = true;
     const result = await stopNativeRun(root, {
       deps: {
-        isAlive: () => true,
+        isAlive: (pid) => pid !== 31337 || supervisorAlive,
         startTimeOf: async (pid) => (pid === 40001 ? "api-t" : pid === 31337 ? "sup-t" : "other"),
         bootTimeMs: () => 0,
         terminateSupervisor: async (pid) => {
           calls.push(`term:${pid}`);
+          return false;
+        },
+        killSupervisor: (pid) => {
+          calls.push(`kill:${pid}`);
+          supervisorAlive = false;
         },
         stopGroup: async (pid) => {
           calls.push(`stop:${pid}`);
@@ -194,8 +206,91 @@ describe("stopNativeRun", () => {
     expect(result.wasRunning).toBe(true);
     expect(result.supervisorPid).toBe(31337);
     expect(result.services).toEqual(["api"]);
-    expect(calls).toEqual(["term:31337", "stop:40001"]);
+    expect(calls).toEqual(["term:31337", "kill:31337", "stop:40001"]);
     expect(existsSync(join(root, NATIVE_DIR, "run.json"))).toBe(false);
+  });
+
+  // Windows ends the whole tree at once (no SIGTERM to ignore), so the POSIX signal path cannot be observed there.
+  it.skipIf(process.platform === "win32")(
+    "kills a supervisor that ignores SIGTERM and does not claim it stopped",
+    async () => {
+      const root = createTempDir();
+      // A supervisor stand-in that ignores SIGTERM and reports once its handler is installed.
+      const child = spawn(
+        process.execPath,
+        [
+          "-e",
+          "process.on('SIGTERM', () => {}); process.stdout.write('ready\\n'); setInterval(() => {}, 1000);",
+        ],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      );
+      try {
+        await new Promise<void>((resolve) => child.stdout?.once("data", () => resolve()));
+        const exited = new Promise<string>((resolve) =>
+          child.once("exit", (code, signal) => resolve(signal ?? `exit ${code}`)),
+        );
+        writeNativeRunState(root, {
+          pid: child.pid as number,
+          pidStartTime: await processStartTime(child.pid as number),
+          startedAt: new Date().toISOString(),
+          services: {},
+        });
+
+        const result = await stopNativeRun(root, { timeoutMs: 300 });
+
+        expect(result.supervisorSurvived).toBeUndefined();
+        const outcome = await Promise.race([
+          exited,
+          new Promise<string>((resolve) => setTimeout(() => resolve("still running"), 2_000)),
+        ]);
+        expect(outcome).toBe("SIGKILL");
+      } finally {
+        try {
+          process.kill(child.pid as number, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    },
+  );
+});
+
+describe("stopNativeRun when the supervisor survives SIGKILL", () => {
+  it("keeps the run and signals no services when a SIGTERM-ignoring supervisor survives SIGKILL", async () => {
+    const root = createTempDir();
+    writeNativeRunState(root, {
+      pid: 31337,
+      pidStartTime: "sup-t",
+      startedAt: new Date().toISOString(),
+      services: {
+        api: { pid: 40001, startTime: "api-t", ready: true },
+      },
+    });
+    const calls: string[] = [];
+    const result = await stopNativeRun(root, {
+      timeoutMs: 200,
+      deps: {
+        // The supervisor stays alive even after SIGKILL.
+        isAlive: () => true,
+        startTimeOf: async (pid) => (pid === 40001 ? "api-t" : "sup-t"),
+        bootTimeMs: () => 0,
+        terminateSupervisor: async (pid) => {
+          calls.push(`term:${pid}`);
+          return false;
+        },
+        killSupervisor: (pid) => {
+          calls.push(`kill:${pid}`);
+        },
+        stopGroup: async (pid) => {
+          calls.push(`stop:${pid}`);
+        },
+      },
+    });
+    expect(result.supervisorSurvived).toBe(true);
+    expect(result.services).toEqual([]);
+    expect(result.supervisorPid).toBe(31337);
+    expect(calls).toEqual(["term:31337", "kill:31337"]);
+    expect(existsSync(join(root, NATIVE_DIR, "run.json"))).toBe(true);
   });
 });
 

@@ -1,14 +1,15 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import {
-  appendFileSync,
   chmodSync,
   closeSync,
+  createWriteStream,
   openSync,
   readFileSync,
   readSync,
   renameSync,
   statSync,
+  type WriteStream,
 } from "node:fs";
 
 /**
@@ -251,79 +252,208 @@ function markerLine(runId: string, detail: string): string {
   return `${new Date().toISOString()} [flisk] run ${runId} ${detail}\n`;
 }
 
-/** Records the start of one spawn or respawn of a local service. */
-export function appendNativeRunStart(
-  path: string,
-  runId: string,
-  pid: number | undefined,
-  sizes: Map<string, number>,
-  maxBytes: number = NATIVE_LOG_MAX_BYTES,
-): void {
-  appendNativeLogLine(path, markerLine(runId, `started (pid ${pid ?? 0})`), sizes, maxBytes);
-}
-
-/** Records the exit of one spawn or respawn of a local service. */
-export function appendNativeRunExit(
-  path: string,
-  runId: string,
-  code: number | null,
-  sizes: Map<string, number>,
-  maxBytes: number = NATIVE_LOG_MAX_BYTES,
-): void {
-  appendNativeLogLine(path, markerLine(runId, `exited (code ${code ?? "null"})`), sizes, maxBytes);
+/**
+ * Moves the log to `<path>.1`, replacing an older one, and returns the start-marker lines to copy into the fresh
+ * file so a rotation can never orphan the run being read (#4693). Null when the rename failed (for example while
+ * another program holds the old file open on Windows): the caller keeps appending to the current file.
+ */
+function rotateLogFile(path: string): string | null {
+  const preserved = startMarkersToPreserve(path);
+  try {
+    renameSync(path, `${path}.1`);
+  } catch {
+    return null;
+  }
+  return preserved;
 }
 
 /**
- * Appends one already formatted line to a local process's log. `sizes` holds the known size of each log (shared by the
- * stdout and stderr writers of one service); when the log reaches `maxBytes`, it is renamed to `<path>.1`, replacing an
- * older one, and the next line starts a fresh file. A log left above the cap by an earlier run is rotated before the
- * first new line. The start markers of the last `NATIVE_LOG_KEEP_RUNS` runs, including the current one, are copied to
- * the fresh file so a rotation can never orphan the run being read (#4693).
+ * One local-process service's log writer: a single write stream held open for the service (#867), shared by its
+ * stdout, stderr and run markers so lines stay in the order they were emitted. A line is a memory append to the
+ * stream, not a synchronous open, append, close and chmod per line; the file mode is set once, when the stream
+ * opens. When the log reaches `maxBytes` it is rotated to `<path>.1` (one old file kept, so a noisy dev server
+ * cannot fill the disk, #3720): the stream is flushed and closed first, the start markers of the last
+ * `NATIVE_LOG_KEEP_RUNS` runs are copied into the fresh file, and lines written during the rotation queue behind
+ * it in order. A log a previous run left above the cap is rotated before the first new line.
+ *
+ * Writes are handed to the stream at once, never held on a timer, so `flisk logs` sees a line as soon as the
+ * operating system takes it; only writes still in flight can be lost if the supervisor is killed outright.
+ * `flush()` waits for every queued line to reach the file, `close()` flushes and closes the stream. A write
+ * after `close()` reopens the log, so a late exit marker still lands after the lines it closes.
  */
-export function appendNativeLogLine(
-  path: string,
-  text: string,
-  sizes: Map<string, number>,
-  maxBytes: number = NATIVE_LOG_MAX_BYTES,
-): void {
-  let size = sizes.get(path);
-  if (size === undefined) {
-    try {
-      size = statSync(path).size;
-    } catch {
-      size = 0;
-    }
-    if (size >= maxBytes) size = rotate(path);
+export class NativeLogWriter {
+  private stream: WriteStream | null = null;
+  /** Known size of the current log, queued lines included; null until the first open stats the file. */
+  private size: number | null = null;
+  /** True while a rotation or close is finishing: writes queue in `pending` instead of touching the old stream. */
+  private isBusy = false;
+  private readonly pending: string[] = [];
+  /** Stream writes whose callback has not fired yet, so `flush()` knows when the file is complete. */
+  private inFlight = 0;
+  /** True until the current stream has opened, so `flush()` does not resolve before the file exists. */
+  private isOpening = false;
+  private waiters: Array<() => void> = [];
+
+  /** True while the held-open stream exists, so callers and tests can prove a crash closed it (#867). */
+  get isOpen(): boolean {
+    return this.stream !== null;
   }
-  appendFileSync(path, text, { mode: 0o600 });
-  // Also fix permissions on files left by an earlier run (append's mode only applies on creation).
-  chmodSync(path, 0o600);
-  size += Buffer.byteLength(text);
-  if (size >= maxBytes) size = rotate(path);
-  sizes.set(path, size);
+
+  constructor(
+    private readonly path: string,
+    private readonly maxBytes: number = NATIVE_LOG_MAX_BYTES,
+  ) {}
+
+  /**
+   * Queues one already formatted line. Returns false when the stream buffer is full (or a rotation is running),
+   * so the caller can pause the service output until `flush()` resolves instead of buffering without bound.
+   */
+  write(text: string): boolean {
+    if (this.isBusy) {
+      this.pending.push(text);
+      return false;
+    }
+    return this.writeNow(text);
+  }
+
+  /** Records the start of one spawn or respawn of the service. */
+  writeRunStart(runId: string, pid: number | undefined): void {
+    this.write(markerLine(runId, `started (pid ${pid ?? 0})`));
+  }
+
+  /** Records the exit of one spawn or respawn of the service. */
+  writeRunExit(runId: string, code: number | null): void {
+    this.write(markerLine(runId, `exited (code ${code ?? "null"})`));
+  }
+
+  /** Resolves once every line queued so far has reached the file, rotations included. */
+  async flush(): Promise<void> {
+    while (this.isBusy || this.isOpening || this.pending.length > 0 || this.inFlight > 0) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+  }
+
+  /** Flushes and closes the stream. Safe to call when nothing was ever written, and more than once. */
+  async close(): Promise<void> {
+    await this.flush();
+    const stream = this.stream;
+    if (!stream) return;
+    this.isBusy = true;
+    this.stream = null;
+    await endStream(stream);
+    this.isBusy = false;
+    this.drainPending();
+    this.notify();
+  }
+
+  private writeNow(text: string): boolean {
+    this.ensureOpen();
+    const canContinue = this.writeRaw(text);
+    if ((this.size ?? 0) >= this.maxBytes) this.startRotation();
+    return canContinue;
+  }
+
+  /** Hands one line to the open stream and counts it, without the rotation check (preserved markers use this). */
+  private writeRaw(text: string): boolean {
+    const stream = this.stream as WriteStream;
+    this.inFlight += 1;
+    const canContinue = stream.write(text, () => {
+      this.inFlight -= 1;
+      this.notify();
+    });
+    this.size = (this.size ?? 0) + Buffer.byteLength(text);
+    return canContinue;
+  }
+
+  private ensureOpen(): void {
+    if (this.stream) return;
+    if (this.size === null) {
+      try {
+        this.size = statSync(this.path).size;
+      } catch {
+        this.size = 0;
+      }
+      if (this.size >= this.maxBytes) {
+        const preserved = rotateLogFile(this.path);
+        if (preserved !== null) {
+          this.size = 0;
+          this.openStream();
+          if (preserved) this.writeRaw(preserved);
+          return;
+        }
+        // The rename failed: keep appending to the oversized file, as before.
+      }
+    }
+    this.openStream();
+  }
+
+  private openStream(): void {
+    // Fix permissions on a file an earlier run left readable, once per open; a new file is created 0600.
+    try {
+      chmodSync(this.path, 0o600);
+    } catch {
+      // No file yet: the stream creates it with the mode below.
+    }
+    const stream = createWriteStream(this.path, { flags: "a", mode: 0o600 });
+    this.isOpening = true;
+    stream.once("open", () => {
+      this.isOpening = false;
+      this.notify();
+    });
+    // A full disk must not stop the service: drop the stream and let the next line retry the open. The size
+    // keeps counting queued lines, so a later rotation only happens sooner, never later.
+    stream.on("error", () => {
+      if (this.stream === stream) this.stream = null;
+      this.isOpening = false;
+      this.notify();
+    });
+    this.stream = stream;
+  }
+
+  private startRotation(): void {
+    const stream = this.stream;
+    if (!stream || this.isBusy) return;
+    this.isBusy = true;
+    this.stream = null;
+    // Flush and close before the rename, so no queued line is lost and Windows lets the file move.
+    void endStream(stream).then(() => {
+      const preserved = rotateLogFile(this.path);
+      if (preserved === null) {
+        try {
+          this.size = statSync(this.path).size;
+        } catch {
+          this.size = 0;
+        }
+        this.openStream();
+      } else {
+        this.size = 0;
+        this.openStream();
+        if (preserved) this.writeRaw(preserved);
+      }
+      this.isBusy = false;
+      this.drainPending();
+      this.notify();
+    });
+  }
+
+  private drainPending(): void {
+    while (!this.isBusy && this.pending.length > 0) {
+      this.writeNow(this.pending.shift() as string);
+    }
+  }
+
+  private notify(): void {
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const resolve of waiters) resolve();
+  }
 }
 
-/** Moves the log to `<path>.1`, returns the new size of the current log, and preserves recent run markers. */
-function rotate(path: string): number {
-  const preserved = startMarkersToPreserve(path);
-  let renamed = false;
-  try {
-    renameSync(path, `${path}.1`);
-    renamed = true;
-  } catch {
-    // A rename can fail (for example while another program holds the old file open on Windows); keep appending.
-    try {
-      return statSync(path).size;
-    } catch {
-      return 0;
-    }
-  }
-  if (!renamed || !preserved) return 0;
-  try {
-    appendFileSync(path, preserved, { mode: 0o600 });
-    chmodSync(path, 0o600);
-    return Buffer.byteLength(preserved);
-  } catch {
-    return 0;
-  }
+/** Ends a stream and resolves once it is fully closed; an already closed stream resolves at once. */
+function endStream(stream: WriteStream): Promise<void> {
+  if (stream.closed) return Promise.resolve();
+  return new Promise((resolve) => {
+    stream.once("close", () => resolve());
+    stream.end();
+  });
 }

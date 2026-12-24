@@ -11,6 +11,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadUpgrade, m } from "./test-support.js";
 
+// Records every header open so a test can count reads; hides .git markers only when a test asks.
+const fsProbe = vi.hoisted(() => ({ hideGitRoots: false, openedPaths: [] as string[] }));
+vi.doMock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    existsSync: (path: Parameters<typeof actual.existsSync>[0]) =>
+      fsProbe.hideGitRoots && String(path).endsWith(".git") ? false : actual.existsSync(path),
+    openSync: ((...args: Parameters<typeof actual.openSync>) => {
+      fsProbe.openedPaths.push(String(args[0]));
+      return actual.openSync(...args);
+    }) as typeof actual.openSync,
+  };
+});
 vi.doMock("node:child_process", () => m.childProcessMock);
 vi.doMock("../../../utils/which.js", () => m.whichMock);
 vi.doMock("../../../utils/paths.js", (importOriginal) => m.pathsMockFactory(importOriginal));
@@ -35,29 +49,52 @@ describe("isPermissionError", () => {
 });
 
 describe("isStandaloneBinary", () => {
+  it("reads the magic number of an ELF or Mach-O file without spawning file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "flisk-magic-test-"));
+    try {
+      m.platformMock.isWindows.mockReturnValue(false);
+      m.execFileSyncMock.mockClear();
+      const elf = join(dir, "flisk-elf");
+      writeFileSync(elf, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const macho = join(dir, "flisk-macho");
+      writeFileSync(macho, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1]));
+      const fat = join(dir, "flisk-fat");
+      writeFileSync(fat, Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]));
+      const pe = join(dir, "flisk-pe.bin");
+      writeFileSync(pe, Buffer.from([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]));
+      const javaClass = join(dir, "flisk-class");
+      writeFileSync(javaClass, Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0x34]));
+      const script = join(dir, "flisk-script");
+      writeFileSync(script, "#!/bin/sh\necho hi\n");
+
+      expect(upgrade.isStandaloneBinary(elf)).toBe(true);
+      expect(upgrade.isStandaloneBinary(macho)).toBe(true);
+      expect(upgrade.isStandaloneBinary(fat)).toBe(true);
+      expect(upgrade.isStandaloneBinary(pe)).toBe(true);
+      expect(upgrade.isStandaloneBinary(javaClass)).toBe(false);
+      expect(upgrade.isStandaloneBinary(script)).toBe(false);
+      expect(m.execFileSyncMock).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("returns true on Windows when path ends with .exe", () => {
     m.platformMock.isWindows.mockReturnValueOnce(true);
     expect(upgrade.isStandaloneBinary("C:\\bin\\flisk.exe")).toBe(true);
   });
 
-  it("returns true on Unix when file command outputs Mach-O or ELF", () => {
+  it("returns false on Unix when the file is text or cannot be read", () => {
     m.platformMock.isWindows.mockReturnValue(false);
-    m.execFileSyncMock.mockReturnValueOnce("Mach-O 64-bit arm64 executable");
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(true);
-
-    m.execFileSyncMock.mockReturnValueOnce("ELF 64-bit LSB executable, x86-64");
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(true);
-  });
-
-  it("returns false on Unix when file command outputs text or throws", () => {
-    m.platformMock.isWindows.mockReturnValue(false);
-    m.execFileSyncMock.mockReturnValueOnce("POSIX shell script, ASCII text executable");
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(false);
-
-    m.execFileSyncMock.mockImplementationOnce(() => {
-      throw new Error("file not found");
-    });
-    expect(upgrade.isStandaloneBinary("/usr/local/bin/flisk")).toBe(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-text-test-"));
+    try {
+      const text = join(dir, "flisk");
+      writeFileSync(text, "POSIX shell script, ASCII text executable");
+      expect(upgrade.isStandaloneBinary(text)).toBe(false);
+      expect(upgrade.isStandaloneBinary(join(dir, "missing"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -181,6 +218,36 @@ describe("getLatestVersion", () => {
   });
 
   it.each([
+    ["the scope first", "@flisk-sh:registry = https://npm.example.invalid/\nregistry=https://registry.npmjs.org/\n", true],
+    ["the scope last", "registry=https://registry.npmjs.org/\n@flisk-sh:registry=https://npm.example.invalid/\n", true],
+    ["a public scope over a private default", "registry=https://npm.example.invalid/\n@flisk-sh:registry=https://registry.npmjs.org/\n", false],
+    ["a comment only", `# registry=https://npm.example.invalid/\n${" ".repeat(50_000)}\n`, false],
+  ])("reads the registry for @flisk-sh from .npmrc: %s (#883)", async (_name, npmrc, asksNpm) => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-npmrc-"));
+    writeFileSync(join(dir, "npmrc"), npmrc);
+    vi.stubEnv("npm_config_userconfig", join(dir, "npmrc"));
+    vi.stubEnv("npm_config_globalconfig", join(dir, "none"));
+    vi.stubEnv("npm_config_registry", "");
+    m.npmViewMock.mockReturnValue("1.0.0\n");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ version: "2.0.0" })));
+    try {
+      expect(await upgrade.getLatestVersion({ quiet: true })).toBe(asksNpm ? "1.0.0" : "2.0.0");
+    } finally {
+      m.npmViewMock.mockReset();
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("asks npm when the public registry cannot be reached directly, for example behind a proxy (#883)", async () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    m.npmViewMock.mockReturnValueOnce("1.4.6\n");
+    expect(await upgrade.getLatestVersion({ quiet: true })).toBe("1.4.6");
+  });
+
+  it.each([
     ["an HTTP error", new Response(null, { status: 503 })],
     ["a missing version", Response.json({})],
     ["a non-string version", Response.json({ version: 146 })],
@@ -276,6 +343,46 @@ describe("detectInstallation and detectInstallationForPath", () => {
     },
   );
 
+  it("treats an ephemeral npx run as npx, not a global npm install (#1115)", () => {
+    const script =
+      "/Users/dev/.npm/_npx/8f4938cf9fede60d/node_modules/@flisk-sh/flisk/cli/bin/flisk.js";
+    expect(upgrade.classifyRunningInstall("/usr/local/bin/node", script, "darwin")).toEqual({
+      method: "npx",
+      path: script,
+    });
+    const message = upgrade.managedUpgradeMessage({ method: "npx", path: script });
+    expect(message).toContain("npx @flisk-sh/flisk@latest");
+    expect(message).toContain("npm install -g @flisk-sh/flisk@latest");
+  });
+
+  it("treats a Windows npx cache path as npx (#1115)", () => {
+    const script =
+      "C:\\Users\\dev\\AppData\\Local\\npm-cache\\_npx\\8f4938cf\\node_modules\\@flisk-sh\\flisk\\cli\\bin\\flisk.js";
+    expect(
+      upgrade.classifyRunningInstall("C:\\Program Files\\nodejs\\node.exe", script, "win32"),
+    ).toEqual({
+      method: "npx",
+      path: script,
+    });
+  });
+
+  it("still treats a real global npm install as npm (#1115)", () => {
+    const script = "/usr/local/lib/node_modules/@flisk-sh/flisk/cli/bin/flisk.js";
+    expect(upgrade.classifyRunningInstall("/usr/local/bin/node", script, "darwin")).toEqual({
+      method: "npm",
+      path: script,
+    });
+    expect(upgrade.managedUpgradeMessage({ method: "npm", path: script })).toBeNull();
+  });
+
+  it("does not treat a directory merely containing _npx in its name as npx (#1115)", () => {
+    const script = "/Users/dev/my_npx_backup/node_modules/@flisk-sh/flisk/cli/bin/flisk.js";
+    expect(upgrade.classifyRunningInstall("/usr/local/bin/node", script, "darwin")).toEqual({
+      method: "npm",
+      path: script,
+    });
+  });
+
   it("does not classify bun running a source checkout as an install (#275)", () => {
     expect(
       upgrade.classifyRunningInstall(
@@ -298,7 +405,7 @@ describe("detectInstallation and detectInstallationForPath", () => {
 
   it("detects git install when path is in a flisk-cli checkout with .git", () => {
     const gitRoot = join(tempDir, "flisk-cli-repo");
-    const binDir = join(gitRoot, "flisk-cli", "bin");
+    const binDir = join(gitRoot, "cli", "bin");
     mkdirSync(join(gitRoot, ".git"), { recursive: true });
     mkdirSync(binDir, { recursive: true });
     const fakeBin = join(binDir, "flisk");
@@ -307,6 +414,51 @@ describe("detectInstallation and detectInstallationForPath", () => {
     const info = upgrade.detectInstallationForPath(fakeBin);
     expect(info.method).toBe("git");
     expect(info.path).toBe(realpathSync(gitRoot));
+  });
+
+  it("detects a bun-linked checkout as git when the clone folder is not named flisk-cli (#1113)", () => {
+    // The bug only shows when the full path lacks "flisk-cli". Fail loudly under such a TMPDIR
+    // instead of passing vacuously.
+    expect(realpathSync(tempDir)).not.toContain("flisk-cli");
+    const root = join(tempDir, "my-flisk-repo");
+    const script = join(root, "cli", "bin", "flisk.js");
+    mkdirSync(dirname(script), { recursive: true });
+    mkdirSync(join(root, ".git"));
+    writeFileSync(script, "#!/usr/bin/env node");
+    const link = join(tempDir, ".bun", "bin", "flisk");
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(script, link);
+
+    expect(upgrade.detectInstallationForPath(link)).toEqual({
+      method: "git",
+      path: realpathSync(root),
+    });
+  });
+
+  it("detects a checkout under .bun or node_modules as git, not as a package install (#1113)", () => {
+    const parents = [join(".bun", "src"), join("node_modules", "work")];
+    parents.forEach((parent, i) => {
+      const root = join(tempDir, parent, "my-flisk-repo");
+      const script = join(root, "cli", "bin", "flisk.js");
+      mkdirSync(dirname(script), { recursive: true });
+      mkdirSync(join(root, ".git"));
+      writeFileSync(script, "#!/usr/bin/env node");
+      const link = join(tempDir, "usr-local-bin", String(i), "flisk");
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(script, link);
+
+      expect(upgrade.detectInstallationForPath(link)).toEqual({
+        method: "git",
+        path: realpathSync(root),
+      });
+      // Running the checkout with node: the script path decides, so it must be git too.
+      expect(
+        upgrade.classifyRunningInstall("/usr/bin/node", realpathSync(script), "linux"),
+      ).toEqual({
+        method: "git",
+        path: realpathSync(root),
+      });
+    });
   });
 
   it("detects bun installation when path contains .bun", () => {
@@ -329,8 +481,7 @@ describe("detectInstallation and detectInstallationForPath", () => {
 
   it("detects binary install when isStandaloneBinary returns true", () => {
     const binPath = join(tempDir, "standalone-flisk");
-    writeFileSync(binPath, "ELF");
-    m.execFileSyncMock.mockReturnValueOnce("ELF 64-bit executable");
+    writeFileSync(binPath, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
 
     const info = upgrade.detectInstallationForPath(binPath);
     expect(info.method).toBe("binary");
@@ -463,7 +614,6 @@ describe("detectInstallation and detectInstallationForPath", () => {
   it("detectInstallationForPath returns unknown when isStandaloneBinary returns false", () => {
     const scriptPath = join(tempDir, "custom-script");
     writeFileSync(scriptPath, "#!/bin/sh");
-    m.execFileSyncMock.mockReturnValueOnce("POSIX shell script text executable");
 
     const info = upgrade.detectInstallationForPath(scriptPath);
     expect(info).toEqual({ method: "unknown", path: scriptPath });
@@ -471,6 +621,64 @@ describe("detectInstallation and detectInstallationForPath", () => {
 });
 
 describe("detectAllInstallations", () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "flisk-detect-all-test-"));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  function makeNpmInstall(prefix: string): { linkBin: string; realBin: string } {
+    const realBin = join(
+      tempDir,
+      prefix,
+      "lib",
+      "node_modules",
+      "@flisk-sh",
+      "flisk",
+      "cli",
+      "bin",
+      "flisk.js",
+    );
+    mkdirSync(dirname(realBin), { recursive: true });
+    writeFileSync(realBin, "#!/usr/bin/env node");
+    const linkBin = join(tempDir, prefix, "bin", "flisk");
+    mkdirSync(dirname(linkBin), { recursive: true });
+    symlinkSync(realBin, linkBin);
+    return { linkBin, realBin };
+  }
+
+  it("counts a single npm install once when PATH holds its symlink (#1107)", () => {
+    const { linkBin, realBin } = makeNpmInstall("clean-npm");
+    const origArgv1 = process.argv[1];
+    process.argv[1] = realBin;
+    try {
+      m.findAllOnPathMock.mockReturnValueOnce([linkBin]);
+      const all = upgrade.detectAllInstallations();
+      expect(all).toEqual([{ method: "npm", path: realpathSync(realBin) }]);
+    } finally {
+      process.argv[1] = origArgv1;
+    }
+  });
+
+  it("keeps two npm prefixes as two installations (#1107)", () => {
+    const first = makeNpmInstall("old-npm");
+    const second = makeNpmInstall("clean-npm");
+    const origArgv1 = process.argv[1];
+    process.argv[1] = first.realBin;
+    try {
+      m.findAllOnPathMock.mockReturnValueOnce([first.linkBin, second.linkBin]);
+      const all = upgrade.detectAllInstallations();
+      expect(all).toHaveLength(2);
+      expect(all.map((install) => install.method)).toEqual(["npm", "npm"]);
+    } finally {
+      process.argv[1] = origArgv1;
+    }
+  });
+
   it("deduplicates multiple binary entries and ignores unknown", () => {
     m.findOnPathMock.mockReturnValue(null);
     m.findAllOnPathMock.mockReturnValueOnce([
@@ -482,5 +690,81 @@ describe("detectAllInstallations", () => {
 
     const all = upgrade.detectAllInstallations();
     expect(Array.isArray(all)).toBe(true);
+  });
+
+  it("classifies a binary once when two PATH aliases resolve to it", () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    m.findOnPathMock.mockReturnValue(null);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-alias-test-"));
+    try {
+      const real = join(dir, "flisk-real");
+      writeFileSync(real, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const alias = join(dir, "flisk-alias");
+      symlinkSync(real, alias);
+      m.findAllOnPathMock.mockReturnValueOnce([real, alias]);
+
+      const all = upgrade.detectAllInstallations();
+      const aliased = all.filter((install) => install.path === realpathSync(real));
+      expect(aliased).toHaveLength(1);
+      expect(aliased[0]?.method).toBe("binary");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a binary's header once when PATH and the running install both reach it", () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-single-read-test-"));
+    const originalArgv1 = process.argv[1];
+    try {
+      const real = join(dir, "flisk-real");
+      writeFileSync(real, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const resolvedReal = realpathSync(real);
+      // The first PATH entry is also the running install's binary, and it is not inside a git checkout.
+      m.findOnPathMock.mockReturnValue(real);
+      m.findAllOnPathMock.mockReturnValueOnce([real]);
+      process.argv[1] = join(dir, "flisk.js");
+      fsProbe.hideGitRoots = true;
+      fsProbe.openedPaths.length = 0;
+
+      const all = upgrade.detectAllInstallations();
+
+      expect(all).toEqual([{ method: "binary", path: resolvedReal }]);
+      expect(fsProbe.openedPaths.filter((opened) => opened === resolvedReal)).toHaveLength(1);
+    } finally {
+      fsProbe.hideGitRoots = false;
+      process.argv[1] = originalArgv1 as string;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a binary once across the human --all dry-run lookups when two symlinks reach it", () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-human-all-read-test-"));
+    const originalArgv1 = process.argv[1];
+    try {
+      const real = join(dir, "flisk-real");
+      writeFileSync(real, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]));
+      const alias = join(dir, "flisk-alias");
+      symlinkSync(real, alias);
+      const resolvedReal = realpathSync(real);
+      // The running install is reached through a symlink, and PATH lists both the symlink and the real file.
+      m.findOnPathMock.mockReturnValue(alias);
+      m.findAllOnPathMock.mockReturnValueOnce([alias, real]);
+      process.argv[1] = join(dir, "flisk.js");
+      fsProbe.hideGitRoots = true;
+      fsProbe.openedPaths.length = 0;
+
+      // Same order as the human `upgrade --all --dry-run` path: primary lookup first, then the listing.
+      const standaloneCache = new Map<string, boolean>();
+      upgrade.detectInstallation(standaloneCache);
+      upgrade.detectAllInstallations(standaloneCache);
+
+      expect(fsProbe.openedPaths.filter((opened) => opened === resolvedReal)).toHaveLength(1);
+    } finally {
+      fsProbe.hideGitRoots = false;
+      process.argv[1] = originalArgv1 as string;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

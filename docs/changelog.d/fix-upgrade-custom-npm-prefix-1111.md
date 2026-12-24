@@ -1,0 +1,1 @@
+- `flisk upgrade` now upgrades an npm installation in the npm prefix it lives in, also when that is not npm's default one. When `flisk` still reports the old version afterwards, it says so and exits 1 instead of printing "Upgrade complete!" (#1111).

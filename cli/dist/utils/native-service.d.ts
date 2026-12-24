@@ -14,6 +14,11 @@ export declare function declaresOwnDockerfile(config: unknown): boolean;
 /** True for a service that runs as a local process (its service.json declares `command`). */
 export declare function isNativeService(resource: DiscoveredResource): boolean;
 /**
+ * True for an SDK: a library registered from an existing package (`flisk resource <name> --type sdk`). It has no process,
+ * image or port, so `flisk up` never starts it and it takes no part in the runtime decision.
+ */
+export declare function isSdkResource(resource: DiscoveredResource): boolean;
+/**
  * The field a service's non-secret config is read from: `params`, or the deprecated `envVars` when `params` is
  * absent. The generated container env file reads it the same way
  * (runtime/engine/topologies/tilt/resources/orchestrator/generators/env.star).
