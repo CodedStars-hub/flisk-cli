@@ -68,7 +68,8 @@ export function signalGroup(pid, signal, platform = process.platform, killTree =
 }
 /**
  * True while the process runs. A zombie (exited, not yet reaped by its parent) counts as gone: its services are stopped and
- * nothing is left to signal. On Linux `kill(pid, 0)` still succeeds for a zombie, so the state in /proc is read as well.
+ * nothing is left to signal. `kill(pid, 0)` still succeeds for a zombie, so its state is read as well: from /proc on Linux,
+ * from `ps` where there is no /proc (macOS). A state that cannot be read counts as running.
  */
 export function isLiveProcess(pid) {
     if (!isProcessAlive(pid))
@@ -80,7 +81,19 @@ export function isLiveProcess(pid) {
         return state !== "Z" && state !== "X";
     }
     catch {
-        return true;
+        if (process.platform === "win32")
+            return true;
+    }
+    try {
+        const state = execFileSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+        }).trim();
+        return !state.startsWith("Z");
+    }
+    catch {
+        // ps exits 1 when the process went away in the meantime.
+        return isProcessAlive(pid);
     }
 }
 /**

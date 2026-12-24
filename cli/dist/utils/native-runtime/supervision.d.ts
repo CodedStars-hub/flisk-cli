@@ -24,7 +24,8 @@ export declare function shellInvocation(command: string, platform?: NodeJS.Platf
 export declare function signalGroup(pid: number, signal: NodeJS.Signals, platform?: NodeJS.Platform, killTree?: (pid: number) => void): void;
 /**
  * True while the process runs. A zombie (exited, not yet reaped by its parent) counts as gone: its services are stopped and
- * nothing is left to signal. On Linux `kill(pid, 0)` still succeeds for a zombie, so the state in /proc is read as well.
+ * nothing is left to signal. `kill(pid, 0)` still succeeds for a zombie, so its state is read as well: from /proc on Linux,
+ * from `ps` where there is no /proc (macOS). A state that cannot be read counts as running.
  */
 export declare function isLiveProcess(pid: number): boolean;
 /** SIGTERM to the process group, SIGKILL after the timeout. */

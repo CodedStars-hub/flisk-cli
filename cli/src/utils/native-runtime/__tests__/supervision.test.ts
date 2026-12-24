@@ -8,9 +8,11 @@ import { describe, expect, it, vi } from "vitest";
 import { createTempDir } from "../../../test-support/index.js";
 import { processStartTime } from "../../process-identity.js";
 import type { NativeServicePlan } from "../plan.js";
+import { isProcessAlive } from "../ready.js";
 import { STARTUP_ERROR_REASON } from "../startup-error.js";
 import { NATIVE_DIR, nativeControlDir, writeNativeRunState } from "../state.js";
 import {
+  isLiveProcess,
   requestNativeRestart,
   restartSupervisedService,
   STOP_TIMEOUT_MS,
@@ -86,6 +88,31 @@ describe("supervision cluster interface", () => {
     }
     expect(typeof STOP_TIMEOUT_MS).toBe("number");
   });
+});
+
+describe("isLiveProcess", () => {
+  it.skipIf(process.platform === "win32")(
+    "counts a process that ended but was not collected by its parent as gone (#812)",
+    async () => {
+      // The shell starts a child, prints its pid and becomes `sleep`, which never collects the child.
+      const parent = spawn("/bin/sh", ["-c", "sleep 0.2 & echo $!; exec sleep 30"], {
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      try {
+        const pid = Number(
+          await new Promise<string>((resolve) =>
+            parent.stdout?.once("data", (data) => resolve(String(data))),
+          ),
+        );
+        expect(isLiveProcess(pid)).toBe(true);
+        await vi.waitFor(() => expect(isLiveProcess(pid)).toBe(false), { timeout: 5000 });
+        expect(isProcessAlive(pid)).toBe(true);
+        expect(isLiveProcess(parent.pid as number)).toBe(true);
+      } finally {
+        parent.kill("SIGKILL");
+      }
+    },
+  );
 });
 
 describe("shellInvocation", () => {
