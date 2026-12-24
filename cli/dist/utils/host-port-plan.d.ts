@@ -51,7 +51,7 @@ export declare const PREFERRED_HOST_PORTS: Partial<Record<keyof typeof REQUESTED
  * listener first, so a bind error here is never another process.
  */
 export declare function isPrivilegedBindFree(errorCode: string | undefined, platform: NodeJS.Platform): boolean;
-export declare function isHostPortAvailable(port: number): Promise<boolean>;
+export declare function isHostPortAvailable(port: number, platform?: NodeJS.Platform): Promise<boolean>;
 export declare function createHostPortPlan(options?: HostPortPlanOptions): Promise<HostPortPlan>;
 export declare function formatHostPortPlan(plan: HostPortPlan): string;
 /** The plan with HTTP and HTTPS marked as not needed, for a project whose gateway capability is off. */

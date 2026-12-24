@@ -238,6 +238,44 @@ describe("saved host port plan", () => {
     expect([kept.ingressHttp, kept.ingressHttps]).toEqual([8080, 8443]);
   });
 
+  it("probes the preferred ports 80 and 443 concurrently for a saved fallback plan (#873)", async () => {
+    delete process.env.FLISK_HTTP_PORT;
+    delete process.env.FLISK_HTTPS_PORT;
+    delete process.env.FLISK_POSTGRES_PORT;
+    projectRoot = mkdtempSync(join(tmpdir(), "flisk-port-config-preferred-parallel-"));
+    writeSavedHostPortPlan(projectRoot, {
+      ingressHttp: 8080,
+      ingressHttps: 8443,
+      postgres: 15432,
+      requested: { ingressHttp: 80, ingressHttps: 443, postgres: 5432 },
+      explicit: { ingressHttp: false, ingressHttps: false, postgres: false },
+      reason: {
+        ingressHttp: "selected from fallback range 8080-8180",
+        ingressHttps: "selected from fallback range 8443-8543",
+        postgres: "selected from fallback range 15432-15532",
+      },
+    });
+    let preferredInFlight = 0;
+    let preferredPeak = 0;
+    const isPortFree = async (port: number) => {
+      if (port !== 80 && port !== 443) return true;
+      preferredInFlight += 1;
+      preferredPeak = Math.max(preferredPeak, preferredInFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      preferredInFlight -= 1;
+      return false;
+    };
+    const commandCache = createHostCommandCache();
+    commandCache.set(
+      JSON.stringify([SHARED_DOCKER_PS.shellCommand, "utf-8", SHARED_DOCKER_PS.timeoutMs]),
+      { output: "" },
+    );
+    const plan = await getHostPortPlan(projectRoot, { isPortFree, commandCache });
+    // Neither preferred port is free, so the saved fallback plan is kept.
+    expect([plan.ingressHttp, plan.ingressHttps, plan.postgres]).toEqual([8080, 8443, 15432]);
+    expect(preferredPeak).toBe(2);
+  });
+
   it("discards the saved plan when one of its ports is no longer free", async () => {
     delete process.env.FLISK_HTTP_PORT;
     delete process.env.FLISK_HTTPS_PORT;

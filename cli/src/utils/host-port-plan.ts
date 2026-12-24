@@ -70,12 +70,19 @@ export function isPrivilegedBindFree(
   return errorCode === "EACCES" && platform === "darwin";
 }
 
-export async function isHostPortAvailable(port: number): Promise<boolean> {
-  if (await hasLocalListener(port)) return false;
+export async function isHostPortAvailable(
+  port: number,
+  platform: NodeJS.Platform = process.platform,
+): Promise<boolean> {
+  // On Windows a refused loopback connect is retried by the TCP stack, so the connect probe
+  // waits out its full 500 ms timeout for every free port (#873). The bind test below decides
+  // immediately there (EADDRINUSE or EACCES), so skip the connect probe on win32. Other
+  // platforms keep it: on macOS a bind can succeed while another process already listens.
+  if (platform !== "win32" && (await hasLocalListener(port))) return false;
   return new Promise((resolve) => {
     const server = createServer();
     server.once("error", (error: NodeJS.ErrnoException) => {
-      resolve(isPrivilegedBindFree(error.code, process.platform));
+      resolve(isPrivilegedBindFree(error.code, platform));
     });
     // Docker Desktop and Windows publish these host ports through IPv4 loopback.
     // Match that target instead of probing wildcard binds that may differ by OS.

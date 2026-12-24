@@ -24,7 +24,7 @@ export declare function isPortListening(port: number, timeoutMs?: number): Promi
  * never sees a bare connect that it would log as a reset. TCP and command checks keep their
  * own probe. This is shared by `up`, `status` and `--wait` through `waitForServiceReady`.
  */
-export declare function probeServiceReady(plan: Pick<NativeServicePlan, "healthUrl" | "port" | "healthCheckDisabled"> & Partial<Pick<NativeServicePlan, "readiness" | "cwd" | "env">>, onFailedStatus?: (status: number) => void): Promise<number | null>;
+export declare function probeServiceReady(plan: Pick<NativeServicePlan, "healthUrl" | "port" | "healthCheckDisabled"> & Partial<Pick<NativeServicePlan, "readiness" | "cwd" | "env">>, onFailedStatus?: (status: number) => void, probePort?: (port: number, timeoutMs: number) => Promise<boolean>): Promise<number | null>;
 /** Polls a plan's readiness signal until it passes, `isAlive` turns false, or the timeout passes. */
 export declare function waitForServiceReady(plan: Pick<NativeServicePlan, "healthUrl" | "port" | "healthCheckDisabled"> & Partial<Pick<NativeServicePlan, "readiness" | "cwd" | "env">>, options: {
     isAlive: () => boolean;

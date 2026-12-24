@@ -14,6 +14,13 @@ export const DEFAULT_READY_TIMEOUT_MS = 60_000;
 const ALIVE_GRACE_MS = 1_000;
 /** How long one run of a `healthCheck.command` may take before it counts as a failed probe. */
 const READINESS_COMMAND_TIMEOUT_MS = 10_000;
+/**
+ * How long one readiness port probe may wait (#873). Readiness polls every 250 ms, so the
+ * 1000 ms default made a not-yet-listening service add a full second to every tick and
+ * ready was noticed up to about 1.2 s late. Only `probeServiceReady` uses this; other
+ * `isPortListening` callers keep the default.
+ */
+const READINESS_PORT_PROBE_TIMEOUT_MS = 200;
 export function sleep(milliseconds) {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -78,17 +85,19 @@ async function healthCheckStatus(url, onFailedStatus) {
  * never sees a bare connect that it would log as a reset. TCP and command checks keep their
  * own probe. This is shared by `up`, `status` and `--wait` through `waitForServiceReady`.
  */
-export async function probeServiceReady(plan, onFailedStatus) {
+export async function probeServiceReady(plan, onFailedStatus, probePort = isPortListening) {
     const readiness = plan.healthCheckDisabled ? undefined : plan.readiness;
     if (readiness?.kind === "port") {
-        return (await isPortListening(readiness.port)) ? 0 : null;
+        return (await probePort(readiness.port, READINESS_PORT_PROBE_TIMEOUT_MS)) ? 0 : null;
     }
     if (readiness?.kind === "command") {
         return (await readinessCommandPasses(readiness.command, plan)) ? 0 : null;
     }
     if (plan.healthUrl)
         return healthCheckStatus(plan.healthUrl, onFailedStatus);
-    return plan.port !== undefined && (await isPortListening(plan.port)) ? 0 : null;
+    return plan.port !== undefined && (await probePort(plan.port, READINESS_PORT_PROBE_TIMEOUT_MS))
+        ? 0
+        : null;
 }
 /** Polls a plan's readiness signal until it passes, `isAlive` turns false, or the timeout passes. */
 export async function waitForServiceReady(plan, options) {
