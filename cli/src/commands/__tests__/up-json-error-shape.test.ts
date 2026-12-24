@@ -74,8 +74,16 @@ describe("flisk up --json errors share one shape (#4522)", () => {
 
   it("keeps the suggestions a rejected --env-file already reports", () => {
     // A missing file never reaches the CLI: Node reads --env-file itself before flisk runs. The
-    // refusal is exercised with a file that exists but misses the keys the platform needs.
-    dir = createTempProject({ ...PROJECT, files: { "partial.env": "" } });
+    // refusal is exercised with a container project and a file that misses the keys the platform needs.
+    dir = createTempProject({
+      ...PROJECT,
+      stacks: {
+        app: {
+          api: { appType: "backend", schemaVersion: 1, port: 4000 },
+        },
+      },
+      files: { "partial.env": "" },
+    });
     const error = refusal(["--env-file", "partial.env", "--dry-run"]);
     expect(error).toMatchObject({ code: "ENV_FILE_INVALID" });
     expect((error.suggestions as string[]).length).toBeGreaterThan(0);
