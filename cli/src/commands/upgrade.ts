@@ -956,7 +956,9 @@ function runNpmGlobal(
 /** Quotes a path for a command the user can paste, unless every character is safe as it is. */
 function formatShellArg(value: string): string {
   if (/^[\w@%+=:,./\\-]+$/.test(value)) return value;
-  return `"${value.replace(/(["$`])/g, "\\$1")}"`;
+  // Windows paths cannot hold a quote, and a backslash separates folders there.
+  if (isWindows()) return `"${value}"`;
+  return `"${value.replace(/([\\"$`])/g, "\\$1")}"`;
 }
 
 function formatNpmInstallCommand(prefix?: string): string {
