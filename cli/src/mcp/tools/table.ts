@@ -43,9 +43,9 @@ import {
 } from "./families/resource.js";
 import {
   buildNetworkListArgs,
-  buildStackAssignArgs,
   networkListArgs,
   stackAssignArgs,
+  stackAssignRun,
   stackListArgs,
   stackListRun,
 } from "./families/stack.js";
@@ -345,7 +345,7 @@ export const TOOL_TABLE: readonly FliskToolSpec[] = [
       "Assign resources that have no stack yet to a stack (writes `stack` into their service.json). A resource already in a stack is refused unless move is true, which moves it out of its current stack. Returns the structured envelope: data.stack and data.assigned (name and service.json path of each resource), or errors with a code and suggestions (for example the valid resource names). Set projectPath when the MCP server is not running from the project root.",
     inputSchema: stackAssignArgs.inputSchema({ projectPath: true }),
     annotations: { ...WRITES_LOCALLY, idempotentHint: true },
-    run: viaCli(buildStackAssignArgs),
+    run: stackAssignRun,
   },
   {
     name: "project_init",
