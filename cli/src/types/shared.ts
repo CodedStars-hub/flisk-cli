@@ -25,9 +25,7 @@ export type PortAssignableResourceType = Extract<
 >;
 
 export type MasterConfigFileName =
-  | typeof TECH_STACK_FILE
-  | typeof RESOURCE_DEFAULTS_FILE
-  | "spec.master";
+  typeof TECH_STACK_FILE | typeof RESOURCE_DEFAULTS_FILE | "spec.master";
 
 /**
  * Type guard to validate filename is a known master config file.

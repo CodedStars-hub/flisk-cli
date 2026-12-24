@@ -173,6 +173,14 @@ describe("secretValuesFromEnv", () => {
     expect(redact("FIRST_HALF_OF_LOCAL_SECRET")).toBe(REDACTED);
     expect(redact("SECOND_HALF_OF_LOCAL_SECRET")).toBe(REDACTED);
   });
+
+  it("does not treat an unexpanded ${VAR} placeholder as a secret literal (#1255)", () => {
+    const values = secretValuesFromEnv({ API_KEY: envRef("UNSET_VAR") }, {});
+    expect(values).not.toContain(envRef("UNSET_VAR"));
+    expect(redactSecrets(`references ${envRef("UNSET_VAR")}, which is not set`, values)).toBe(
+      `references ${envRef("UNSET_VAR")}, which is not set`,
+    );
+  });
 });
 
 describe("createEnvRedactor", () => {

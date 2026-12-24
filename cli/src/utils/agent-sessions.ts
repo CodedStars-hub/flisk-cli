@@ -250,8 +250,7 @@ export function parseAgentSessionList(body: unknown): AgentSessionList | null {
  * list could not be read.
  */
 export type AgentOverview =
-  | { state: "not-running" }
-  | { state: "up"; ready: boolean; sessions: AgentSessionList | null };
+  { state: "not-running" } | { state: "up"; ready: boolean; sessions: AgentSessionList | null };
 
 /** Reads `/ready` and `/sessions` once, in parallel. Never throws: a failure is part of the answer. */
 export async function fetchAgentOverview(

@@ -149,7 +149,7 @@ failure and save a fixture with `known_gap` and `"status": "open"`; there is no 
 
 ## CI
 
-`.github/workflows/oracle.yml` runs 30 consecutive seeds nightly and on demand (`seed`, `seeds` inputs), prints the first seed in
+The workflow `oracle.yml` is switched off today (it sits in `.github/workflows-disabled/`). While it is on, it runs 30 consecutive seeds nightly and on demand (`seed`, `seeds` inputs), prints the first seed in
 the job summary, and uploads `oracle-failures.json` and the minimized vault fixtures on failure. When it wrote fixtures, the
 `candidates` job (the only one with `contents: write` and `pull-requests: write`) runs the candidates script above, skipping
 fixtures already proposed on an open `bot/oracle-regressions-*` branch, lists flaky and duplicate candidates in its job

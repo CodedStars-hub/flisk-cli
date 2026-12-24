@@ -107,6 +107,7 @@ export function planNativeRun(selected, vars = process.env, projectRoot, project
     const disabled = new Set(selected
         .filter((resource) => resource.config?.enabled === false)
         .map((resource) => resource.name));
+    const skippedByProfile = new Map((options.skippedResources ?? []).map((resource) => [resource.name, resource]));
     const names = new Set(active.map((resource) => resource.name));
     const byStack = new Map();
     for (const resource of active) {
@@ -141,6 +142,13 @@ export function planNativeRun(selected, vars = process.env, projectRoot, project
                     : "service.json or its sibling service.local.json";
                 // Explicit policy: a dependent refuses to start while its dependency is disabled locally.
                 errors.push(`service "${resource.name}" dependsOn "${dep}", which is disabled locally (enabled: false in ${where}). Enable it or remove the dependency before starting "${resource.name}".`);
+            }
+            else if (skippedByProfile.has(dep)) {
+                const profiles = skippedByProfile.get(dep)?.profiles;
+                const profileHint = Array.isArray(profiles) && profiles.length > 0
+                    ? profiles.map((p) => `--profile ${p}`).join(" or ")
+                    : "--profile <name>";
+                errors.push(`service "${resource.name}" dependsOn "${dep}", which was skipped because of its profile. Pass ${profileHint} to start it, or remove "${dep}" from dependsOn.`);
             }
             else {
                 errors.push(`service "${resource.name}" dependsOn "${dep}", which is not a service in this project. Add a "${dep}" service with a command, or with an "image" to run it as a container (a database, a cache), or remove it from dependsOn.`);

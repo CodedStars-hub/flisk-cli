@@ -6,17 +6,17 @@ A copy-paste GitHub Actions workflow for **your own repository**, with two jobs:
 
 - **Checked by running** (Flisk 1.3.86 from a checkout of `main`, macOS, no `flisk up`): the commands of the first job, `flisk project --yes`, `flisk doctor --no-ping` and `flisk config verify`, in a scratch git repository and in a fresh clone of it. Results are under [what each command does](#what-each-command-does-in-the-first-job).
 - **Checked by running** (CLI 1.3.186 built from the `feature/issue-1735-project-without-docker` branch, macOS, Docker and Tilt removed from `PATH`): `flisk project --yes` in a scratch git repository, and `flisk up` in the project it created. Results are under [what the first job needs from the machine](#what-the-first-job-needs-from-the-machine).
-- **Not run anywhere:** the workflow file itself on GitHub, and the second job. Booting a stack needs Docker networks, which could not be created on the machine this page was written on. The second job reuses the logic of `e2e-journeys.yml`, which runs daily in this repository, but the exact script below was **not executed**. Run it once in a throwaway branch before you rely on it.
-- **Linting:** the YAML parses and every `run:` block passes `bash -n`. `actionlint` was not installed, so it was not run; this repository's `ci.yml` runs it on `.github/workflows-disabled/`, not on `docs/`.
+- **Not run anywhere:** the workflow file itself on GitHub, and the second job. Booting a stack needs Docker networks, which could not be created on the machine this page was written on. The second job reuses the logic of `e2e-journeys.yml`, which is switched off in this repository today, and the exact script below was **not executed**. Run it once in a throwaway branch before you rely on it.
+- **Linting:** `actionlint` 1.7.7 reports nothing for this workflow (2026-12-24). This repository's `ci.yml` lints `.github/workflows/`, not `docs/`.
 - **GitLab CI and other systems:** not tried. The commands are plain shell, but nothing here was tested outside GitHub Actions.
 - **Timings:** none are claimed. The timeouts below are quoted from this repository's workflows or marked as a choice.
 
 ## The workflow
 
-Save it as `.github/workflows-disabled/flisk-ci.yml`. The same file lives in the repository as [`docs/examples/ci/flisk-ci.yml`](examples/ci/flisk-ci.yml).
+Save it as `.github/workflows/flisk-ci.yml`. The same file lives in the repository as [`docs/examples/ci/flisk-ci.yml`](examples/ci/flisk-ci.yml).
 
 ```yaml
-# Copy to .github/workflows-disabled/flisk-ci.yml in your own repository.
+# Copy to .github/workflows/flisk-ci.yml in your own repository.
 # Two jobs: `verify` checks the committed Flisk files without starting any
 # container; `boot` runs a real `flisk up` and waits for every service's /health.
 # Adapted from flisk's e2e-examples.yml and e2e-journeys.yml.
@@ -38,7 +38,7 @@ concurrency:
 env:
   # The flisk version CI uses. Replace it with the version your team runs; raise
   # `minFliskVersion` in .flisk/project.json when you raise this.
-  FLISK_VERSION: "1.3.110"
+  FLISK_VERSION: "1.4.91"
   # The stack `flisk up` starts in the `boot` job.
   FLISK_STACK: shop
   # What the `boot` job waits for, as space-separated <route>:<tilt resource>
@@ -52,10 +52,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10 # a ceiling chosen for this recipe, not a measurement
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
 
@@ -63,7 +63,11 @@ jobs:
       # `flisk project --yes` only writes files and does not need the runtime.
       # The runner image has Docker; Tilt is not preinstalled.
       - name: Install Tilt
-        run: curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh | bash
+        run: |
+          curl -fsSL -o tilt.tgz https://github.com/tilt-dev/tilt/releases/download/v0.37.8/tilt.0.37.8.linux.x86_64.tar.gz
+          echo "e39513f958705d30524d55f68b1d46fbef2b46a0da568efd00e6383dee6be44f  tilt.tgz" | sha256sum -c -
+          if [ "$(id -u)" -eq 0 ]; then tar -xzf tilt.tgz -C /usr/local/bin tilt; else sudo tar -xzf tilt.tgz -C /usr/local/bin tilt; fi
+          rm -f tilt.tgz
 
       - name: Install flisk
         run: |
@@ -88,15 +92,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # the value e2e-journeys.yml uses
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
 
       - name: Install Tilt
-        run: curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh | bash
+        run: |
+          curl -fsSL -o tilt.tgz https://github.com/tilt-dev/tilt/releases/download/v0.37.8/tilt.0.37.8.linux.x86_64.tar.gz
+          echo "e39513f958705d30524d55f68b1d46fbef2b46a0da568efd00e6383dee6be44f  tilt.tgz" | sha256sum -c -
+          if [ "$(id -u)" -eq 0 ]; then tar -xzf tilt.tgz -C /usr/local/bin tilt; else sudo tar -xzf tilt.tgz -C /usr/local/bin tilt; fi
+          rm -f tilt.tgz
 
       # From .github/actions/free-postgres-port: exit when nothing listens
       # on 5432; otherwise stop and mask the units. No apt purge.
@@ -198,7 +206,7 @@ jobs:
 
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: flisk-logs-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/flisk-logs/
@@ -220,15 +228,15 @@ Change three values at the top: `FLISK_VERSION`, `FLISK_STACK` and `HEALTH_SERVI
 | --- | --- | --- |
 | `npm install --global @flisk-sh/flisk@<version>` | Yes | Needs Node.js 22.12+ ([README](../README.md#installation)); `actions/setup-node` with `node-version: 22` is what this repository's workflows use. Pinning the version is [documented](upgrading.md#install-a-specific-version). |
 | `curl -fsSL https://flisk.sh/install.sh \| sh` | No | Prebuilt binary, no Node.js. Whether it can install an older version is [not documented](upgrading.md#install-a-specific-version), so it cannot be pinned the same way. Its script was not audited ([security](security.md)). |
-| Tilt | Yes, `curl ... tilt-dev/tilt/master/scripts/install.sh \| bash` | The command every workflow in this repository uses. It installs whatever the script's current default is; this repository does not pin a Tilt version. |
+| Tilt 0.37.8 release archive | Yes | The version and SHA-256 that this repository's [`setup-tilt` action](../.github/actions/setup-tilt/action.yml) pins. To take a newer Tilt, change both. |
 
 `flisk upgrade` is not used in CI: it goes to the latest release and has no version argument.
 
-The version in the file (`1.3.110`) is the latest npm release at the time of writing. It was **not** run through this workflow. Pin the version your team develops with.
+The version in the file (`1.4.91`) was the latest npm release on 2026-12-24. The workflow itself was **not** run with it; `flisk project --yes` and `flisk config verify` were, in a scratch git repository on Linux without Tilt, and both exited 0. Pin the version your team develops with.
 
 ### Pin the version in the repository too
 
-Add `minFliskVersion` to `.flisk/project.json` ([upgrading](upgrading.md#set-a-minimum-version-for-the-repo)). It is a floor: `flisk doctor` fails on an older CLI and says `Run: flisk upgrade`. `flisk up` checks it as well. The CHANGELOG lists both under **Unreleased** at the time of writing, so check `flisk doctor` on the version you pin before you depend on it.
+Add `minFliskVersion` to `.flisk/project.json` ([upgrading](upgrading.md#set-a-minimum-version-for-the-repo)). It is a floor: `flisk doctor` fails on an older CLI and says `Run: flisk upgrade`. `flisk up` checks it as well. Flisk 1.4.91 does both.
 
 ## What each command does in the first job
 
@@ -261,7 +269,7 @@ From [machine-readable CLI](reference/machine-readable-cli.md): for `flisk confi
 
 ### A repository that already has a `.tiltignore`
 
-`flisk project` leaves an existing root `.tiltignore` alone ([gradual adoption](gradual-adoption.md#your-own-tiltignore)). `flisk config verify` now reports it as `not generated by Flisk, left as is` instead of drift, but the CHANGELOG lists that fix under **Unreleased**. On a flisk that predates it, `flisk config verify` fails with `Out of sync: .tiltignore`. If you hit it, move to a version that has the fix. A `.tiltignore` Flisk generated and someone edited is still reported (exit 1 above).
+`flisk project` leaves an existing root `.tiltignore` alone ([gradual adoption](gradual-adoption.md#your-own-tiltignore)). `flisk config verify` now reports it as `not generated by Flisk, left as is` instead of drift. Flisk 1.3.110 and newer do this. On an older flisk, `flisk config verify` fails with `Out of sync: .tiltignore`. If you hit it, move to a version that has the fix. A `.tiltignore` Flisk generated and someone edited is still reported (exit 1 above).
 
 ## What the second job does
 
@@ -272,7 +280,7 @@ Mirrors [`e2e-journeys.yml`](../.github/workflows-disabled/e2e-journeys.yml), re
 3. Poll the URLs every 10 seconds until all answer with a 2xx status. At most 120 polls, which is the 20 minutes `e2e-journeys.yml` allows; the quickstart suite's 30-minute timeout is the value in `tests/e2e/journeys/quickstart/suite.json`.
 4. Once a minute, ask Tilt (`tilt get uiresources`) for resources whose update status is `error`. Tilt does not retry a failed image build, so after two checks in a row the job stops with the resource names instead of waiting out the timeout. The quickstart workflow also stops early when Tilt has no resource for a service (a service Flisk never discovered); that check is left out here.
 5. Collect `docker ps -a`, `tilt get uiresources`, `flisk doctor` and the last 200 lines of every container into `flisk-logs/`, and upload it with `actions/upload-artifact` (kept 7 days, a choice). The step runs on success too, so a green run leaves the same record.
-6. `flisk down --prune-networks`. `--prune-networks` came with PR `flisk#585` and is under **Unreleased** in the CHANGELOG; an older flisk rejects the flag (exit 1 for an unknown option, checked), so the step falls back to `flisk down`. Without the flag the project's Docker networks stay. `flisk down` needs no confirmation, so `--force` is unnecessary. On a throwaway runner the networks do not matter; on a self-hosted runner they do.
+6. `flisk down --prune-networks`. `--prune-networks` came with Flisk 1.3.111 (`flisk#585`); an older flisk rejects the flag (exit 1 for an unknown option, checked), so the step falls back to `flisk down`. Without the flag the project's Docker networks stay. `flisk down` needs no confirmation, so `--force` is unnecessary. On a throwaway runner the networks do not matter; on a self-hosted runner they do.
 
 Not covered by the repository's own workflows, so not claimed here: caching Docker layers or the images Flisk builds locally. None of this repository's workflows does it. On a clean runner the first `flisk up` builds the project's golden layers and each service image from scratch; how long that takes for your stack was not measured.
 
@@ -284,7 +292,7 @@ Not covered by the repository's own workflows, so not claimed here: caching Dock
 
 ## Action versions and permissions
 
-The workflow uses major version tags (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`), as this repository's workflows do; its `zizmor.yml` switches the `unpinned-uses` rule off on purpose, and a few actions there are pinned to a commit SHA. If your organisation requires SHA pins, replace the tags with SHAs. The workflow asks for `permissions: contents: read` only, and `persist-credentials: false` on checkout, because no step pushes. It reads no secrets.
+The workflow pins every action to a commit SHA, with the major version in a comment, as this repository's workflows do. Dependabot moves such pins when your repository has a `github-actions` entry in `.github/dependabot.yml`. Tilt is a pinned release, checked against its SHA-256 before it is unpacked. The workflow asks for `permissions: contents: read` only, and `persist-credentials: false` on checkout, because no step pushes. It reads no secrets.
 
 ## Related
 

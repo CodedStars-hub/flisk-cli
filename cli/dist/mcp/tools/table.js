@@ -3,7 +3,7 @@ import { buildDownArgs, downArgs } from "./families/down.js";
 import { buildLogsArgs, logsArgs } from "./families/logs.js";
 import { buildProjectEjectArgs, buildProjectImportArgs, buildProjectInfoArgs, buildProjectInitArgs, IMPORT_TIMEOUT_MS, PROJECT_INIT_TIMEOUT_MS, projectEjectArgs, projectImportArgs, projectInfoArgs, projectInitArgs, projectTemplatesRun, } from "./families/project.js";
 import { agentListArgs, agentSessionsArgs, buildAgentListArgs, buildAgentSessionsArgs, buildResourceCreateArgs, buildResourceRunArgs, buildToolAddArgs, resourceCreateArgs, resourceListArgs, resourceListRun, resourceRestartArgs, resourceRestartRun, resourceRunArgs, toolAddArgs, } from "./families/resource.js";
-import { buildNetworkListArgs, buildStackAssignArgs, networkListArgs, stackAssignArgs, stackListArgs, stackListRun, } from "./families/stack.js";
+import { buildNetworkListArgs, networkListArgs, stackAssignArgs, stackAssignRun, stackListArgs, stackListRun, } from "./families/stack.js";
 import { buildRuntimeCheckArgs, doctorArgs, doctorRun, runtimeCheckArgs, statusArgs, statusRun, } from "./families/status.js";
 import { upArgs, upRun } from "./families/up.js";
 import { waitArgs, waitRun } from "./families/wait.js";
@@ -244,7 +244,7 @@ export const TOOL_TABLE = [
         description: "Assign resources that have no stack yet to a stack (writes `stack` into their service.json). A resource already in a stack is refused unless move is true, which moves it out of its current stack. Returns the structured envelope: data.stack and data.assigned (name and service.json path of each resource), or errors with a code and suggestions (for example the valid resource names). Set projectPath when the MCP server is not running from the project root.",
         inputSchema: stackAssignArgs.inputSchema({ projectPath: true }),
         annotations: { ...WRITES_LOCALLY, idempotentHint: true },
-        run: viaCli(buildStackAssignArgs),
+        run: stackAssignRun,
     },
     {
         name: "project_init",
