@@ -1,6 +1,8 @@
-import { declaredDependsOn, dependencyEdges, unnamedEntries } from "../dependency-graph.js";
+import { declaredDependsOn, dependencyEdges, dependsOnOf, unnamedEntries, } from "../dependency-graph.js";
 import { formatCount } from "../formatting.js";
+import { isNativeProject } from "../native-service.js";
 import { findProjectRoot } from "../paths.js";
+import { applyServiceLocalOverrides } from "../service-local-overrides.js";
 import { discoverResourcesFromRoot } from "../services.js";
 import { knownDependsonNames } from "../shared-platform-postgres.js";
 import { filePath } from "./shared.js";
@@ -106,14 +108,20 @@ export function checkUnknownDependsOn(projectRoot = findProjectRoot() ?? process
         fix: `Change each name to one of: ${valid.join(", ")}`,
     };
 }
-/** An enabled service cannot start while a service it dependsOn has `enabled: false`. */
+/**
+ * Local runtime only: an enabled service cannot start while a service it dependsOn is disabled, in service.json or
+ * service.local.json. The Docker runtime starts such a dependent without it, so this must not fail there.
+ */
 export function checkDisabledDependsOn(projectRoot = findProjectRoot() ?? process.cwd(), resources = discoverResourcesFromRoot(projectRoot)) {
-    const byName = new Map(resources.map((r) => [r.name, r]));
+    const local = isNativeProject(resources)
+        ? applyServiceLocalOverrides(resources, { skipInvalidFiles: true }).resources
+        : [];
+    const byName = new Map(local.map((r) => [r.name, r]));
     const problems = [];
-    for (const resource of resources) {
+    for (const resource of local) {
         if (resource.config?.enabled === false)
             continue;
-        for (const dep of declaredDependsOn(resource.config) ?? []) {
+        for (const dep of dependsOnOf(resource.config)) {
             if (byName.get(dep)?.config?.enabled === false) {
                 problems.push(`${filePath(projectRoot, resource)} dependsOn "${dep}": "${dep}" is disabled (enabled: false)`);
             }
