@@ -70,15 +70,20 @@ export function isPrivilegedBindFree(
   return errorCode === "EACCES" && platform === "darwin";
 }
 
+const WINDOWS_CONNECT_PROBE_TIMEOUT_MS = 100;
+
 export async function isHostPortAvailable(
   port: number,
   platform: NodeJS.Platform = process.platform,
 ): Promise<boolean> {
-  // On Windows a refused loopback connect is retried by the TCP stack, so the connect probe
-  // waits out its full 500 ms timeout for every free port (#873). The bind test below decides
-  // immediately there (EADDRINUSE or EACCES), so skip the connect probe on win32. Other
-  // platforms keep it: on macOS a bind can succeed while another process already listens.
-  if (platform !== "win32" && (await hasLocalListener(port))) return false;
+  // The bind test below is not enough on its own: on macOS and Windows it succeeds on 127.0.0.1 while another process
+  // listens on 0.0.0.0 or [::], as most dev servers do. On Windows a refused loopback connect is retried by the TCP stack,
+  // so a free port waits out the whole timeout (#873), while a listener answers in about 1 ms: wait only briefly there.
+  const listening =
+    platform === "win32"
+      ? hasLocalListener(port, WINDOWS_CONNECT_PROBE_TIMEOUT_MS)
+      : hasLocalListener(port);
+  if (await listening) return false;
   return new Promise((resolve) => {
     const server = createServer();
     server.once("error", (error: NodeJS.ErrnoException) => {
