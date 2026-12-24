@@ -186,6 +186,7 @@ describe("upgradeCommand action handler", () => {
     });
 
     it("prints manual install hints and exits with 1 when the registry request fails", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
       m.npmViewMock.mockImplementation(() => {
         throw new Error("npm error: registry unavailable");
       });
@@ -197,7 +198,6 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("bun install -g @flisk-sh/flisk@latest");
       expect(res.stderr).not.toContain("command not found");
       expect(m.execSyncMock).not.toHaveBeenCalled();
-      expect(fetch).not.toHaveBeenCalled();
     });
 
     it("exits with 0 when already on the latest version and --force is not passed", async () => {
@@ -339,6 +339,7 @@ describe("upgradeCommand action handler", () => {
 
   describe("configured npm registry lookup", () => {
     beforeEach(() => {
+      vi.stubEnv("npm_config_registry", "https://npm.example.invalid/");
       const bin = join(getTmp(), "node_modules", ".bin", "flisk");
       mkdirSync(dirname(bin), { recursive: true });
       writeFileSync(bin, "#!/bin/sh");
@@ -400,7 +401,7 @@ describe("upgradeCommand action handler", () => {
         "https://registry.npmjs.org/@flisk-sh%2fflisk/latest",
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
-      expect(m.npmViewMock).toHaveBeenCalledOnce();
+      expect(m.npmViewMock).not.toHaveBeenCalled();
       expect(m.execSyncMock).not.toHaveBeenCalled();
     });
 

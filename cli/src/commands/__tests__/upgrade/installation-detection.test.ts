@@ -188,19 +188,75 @@ describe("getLatestVersion", () => {
     expect(m.npmViewMock).not.toHaveBeenCalled();
   });
 
-  it("asks the user's own npm for the version off Windows, with a timeout", async () => {
+  it("fetches the version off Windows instead of spawning npm view (#883)", async () => {
     m.platformMock.isWindows.mockReturnValue(false);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ version: "1.4.6" })));
+
+    expect(await upgrade.getLatestVersion({ quiet: true })).toBe("1.4.6");
+    expect(m.npmViewMock).not.toHaveBeenCalled();
+  });
+
+  it("asks the user's own npm when a custom registry is configured (#883)", async () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const previous = process.env.npm_config_registry;
+    process.env.npm_config_registry = "https://npm.example.invalid/";
     m.npmViewMock.mockReturnValueOnce("1.4.6\n");
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await upgrade.getLatestVersion({ quiet: true })).toBe("1.4.6");
+      expect(m.npmViewMock).toHaveBeenCalledWith(["view", "@flisk-sh/flisk", "version"], {
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 10_000,
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.npm_config_registry;
+      else process.env.npm_config_registry = previous;
+    }
+  });
 
+  it.each([
+    [
+      "the scope first",
+      "@flisk-sh:registry = https://npm.example.invalid/\nregistry=https://registry.npmjs.org/\n",
+      true,
+    ],
+    [
+      "the scope last",
+      "registry=https://registry.npmjs.org/\n@flisk-sh:registry=https://npm.example.invalid/\n",
+      true,
+    ],
+    [
+      "a public scope over a private default",
+      "registry=https://npm.example.invalid/\n@flisk-sh:registry=https://registry.npmjs.org/\n",
+      false,
+    ],
+    ["a comment only", `# registry=https://npm.example.invalid/\n${" ".repeat(50_000)}\n`, false],
+  ])("reads the registry for @flisk-sh from .npmrc: %s (#883)", async (_name, npmrc, asksNpm) => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    const dir = mkdtempSync(join(tmpdir(), "flisk-npmrc-"));
+    writeFileSync(join(dir, "npmrc"), npmrc);
+    vi.stubEnv("npm_config_userconfig", join(dir, "npmrc"));
+    vi.stubEnv("npm_config_globalconfig", join(dir, "none"));
+    vi.stubEnv("npm_config_registry", "");
+    m.npmViewMock.mockReturnValue("1.0.0\n");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ version: "2.0.0" })));
+    try {
+      expect(await upgrade.getLatestVersion({ quiet: true })).toBe(asksNpm ? "1.0.0" : "2.0.0");
+    } finally {
+      m.npmViewMock.mockReset();
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("asks npm when the public registry cannot be reached directly, for example behind a proxy (#883)", async () => {
+    m.platformMock.isWindows.mockReturnValue(false);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    m.npmViewMock.mockReturnValueOnce("1.4.6\n");
     expect(await upgrade.getLatestVersion({ quiet: true })).toBe("1.4.6");
-    expect(m.npmViewMock).toHaveBeenCalledWith(["view", "@flisk-sh/flisk", "version"], {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 10_000,
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([

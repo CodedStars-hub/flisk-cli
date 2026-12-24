@@ -15,11 +15,13 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readSync,
   realpathSync,
   renameSync,
   rmSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve, win32 } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -764,6 +766,51 @@ export function getCurrentVersion(): string {
   }
 }
 
+/** The settings of one .npmrc file. A later line wins, as in npm. Empty when the file cannot be read. */
+function readNpmrc(file: string): Map<string, string> {
+  const settings = new Map<string, string>();
+  let text = "";
+  try {
+    text = readFileSync(file, "utf-8");
+  } catch {
+    return settings;
+  }
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    const equals = line.indexOf("=");
+    if (equals <= 0 || line.startsWith("#") || line.startsWith(";")) continue;
+    const value = line.slice(equals + 1).trim();
+    settings.set(line.slice(0, equals).trim(), value.replace(/^(["'])(.*)\1$/, "$2"));
+  }
+  return settings;
+}
+
+/** The prefix the running node belongs to: <prefix>/bin/node on Unix, <prefix>/node.exe on Windows. */
+const nodePrefix = (): string =>
+  isWindows() ? dirname(process.execPath) : dirname(dirname(process.execPath));
+
+/** npm's user and global settings; the user's win. A project's .npmrc does not apply to a global install. */
+function npmSettings(): Map<string, string> {
+  const user = process.env.npm_config_userconfig?.trim() || join(homedir(), ".npmrc");
+  const global = process.env.npm_config_globalconfig?.trim() || join(nodePrefix(), "etc", "npmrc");
+  return new Map([...readNpmrc(global), ...readNpmrc(user)]);
+}
+
+/**
+ * Whether npm would ask another registry than the public one for @flisk-sh/flisk. A private or mirrored registry can serve
+ * another latest version, or be the only one in reach, so those users keep the `npm view` lookup that carries their npm
+ * configuration. Everyone else asks the public registry directly and no npm process is started (#883). A registry for the
+ * @flisk-sh scope wins over the general one, wherever each is written.
+ */
+function usesCustomNpmRegistry(): boolean {
+  const settings = npmSettings();
+  const registry =
+    settings.get("@flisk-sh:registry") ||
+    process.env.npm_config_registry?.trim() ||
+    settings.get("registry");
+  return Boolean(registry) && !/^https?:\/\/registry\.npmjs\.org\/?$/.test(registry ?? "");
+}
+
 function getNpmRegistryVersion(): string | null {
   try {
     // The user's own npm, found on PATH, is the point here: it carries their registry configuration.
@@ -790,10 +837,20 @@ export async function getLatestVersion(options: { quiet?: boolean } = {}): Promi
   const spinner = quiet ? null : startSpinner("Checking for latest version...");
 
   try {
-    // Keep npm's configured registry on Unix. Windows already uses the HTTP path.
-    const result =
-      (isWindows() ? null : getNpmRegistryVersion()) ??
+    const fetchPublic = async () =>
       (await fetchRegistryVersion(AbortSignal.timeout(10_000))).trim();
+    // Only a custom registry needs npm itself to answer, and only off Windows, where npm is a plain executable (#883). When
+    // the public registry cannot be reached directly, npm may still know a way, for example a proxy in its own settings.
+    let result: string;
+    if (isWindows()) result = await fetchPublic();
+    else if (usesCustomNpmRegistry()) result = getNpmRegistryVersion() ?? (await fetchPublic());
+    else {
+      result = await fetchPublic().catch((err: unknown) => {
+        const version = getNpmRegistryVersion();
+        if (version) return version;
+        throw err;
+      });
+    }
     spinner?.succeed(`Latest version: ${chalk.green(result)}`);
     return result;
   } catch (err: unknown) {
@@ -809,6 +866,39 @@ export async function getLatestVersion(options: { quiet?: boolean } = {}): Promi
 }
 
 /**
+ * Whether the legacy package is in a global folder this manager would remove it from, read from disk so that an absent package
+ * costs no npm or bun process (#883). With a target that is the one folder the install writes to. Without one: the configured
+ * prefix, the one the running node belongs to, and the usual per-user ones. A copy under some other prefix is not seen; the
+ * install then fails with EEXIST and prints the command that removes it.
+ */
+function legacyPackageInstalled(
+  manager: "npm" | "bun",
+  target?: { npmPrefix?: string; bunInstallDir?: string },
+): boolean {
+  let modules: string[];
+  if (manager === "bun") {
+    const root =
+      target?.bunInstallDir || process.env.BUN_INSTALL?.trim() || join(homedir(), ".bun");
+    modules = [join(root, "install", "global", "node_modules")];
+  } else {
+    const configured = process.env.npm_config_prefix?.trim() || npmSettings().get("prefix");
+    const prefixes = target?.npmPrefix
+      ? [target.npmPrefix]
+      : [
+          ...(configured ? [configured.replace(/^~(?=$|[\\/])/, homedir())] : []),
+          nodePrefix(),
+          join(homedir(), ".npm-global"),
+          ...(isWindows() && process.env.APPDATA ? [join(process.env.APPDATA, "npm")] : []),
+        ];
+    modules = prefixes.flatMap((prefix) => [
+      join(prefix, "lib", "node_modules"),
+      join(prefix, "node_modules"),
+    ]);
+  }
+  return modules.some((dir) => existsSync(join(dir, ...LEGACY_PACKAGE.split("/"))));
+}
+
+/**
  * Removes the package the CLI shipped under before the rename. It owns the old `flisk` command,
  * so npm and bun refuse to install @flisk-sh/flisk next to it (EEXIST) and the upgrade dies
  * before it starts. The removal is best effort: the package is often not installed at all.
@@ -817,6 +907,7 @@ function removeLegacyInstallation(
   manager: "npm" | "bun",
   target?: { npmPrefix?: string; bunInstallDir?: string },
 ): void {
+  if (!legacyPackageInstalled(manager, target)) return;
   try {
     if (manager === "npm") {
       runNpmGlobal("uninstall", LEGACY_PACKAGE, target?.npmPrefix, {
