@@ -1,0 +1,1 @@
+- `flisk project` no longer stops when Bun is not installed. It sets the project up and says how to install Bun for services that run on it (#1230).
