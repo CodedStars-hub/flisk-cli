@@ -596,7 +596,7 @@ export function nativeUpPlan(run: NativeUpRun): void {
     run.vars,
     projectRoot,
     readProjectNameOrUndefined(projectRoot),
-    { persistCheckout: !run.input.dryRun },
+    { persistCheckout: !run.input.dryRun, skippedResources: run.input.skipped },
   );
   run.databaseNames = databaseResourceNames(selected);
   for (const service of run.plan.services) {
