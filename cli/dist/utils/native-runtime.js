@@ -30,7 +30,7 @@ export { dependencyWaves, detachesServices, findMissingPrograms, isOneShotJob, l
 // Readiness: port and health probes, the ready wait, process liveness
 export { isPortListening, isProcessAlive, probeServiceReady, waitForServiceReady, } from "./native-runtime/ready.js";
 // Run state and logs: run.json paths, the status query, prefixed output
-export { formatPrefix, isNativeRunSupervisorAlive, NATIVE_DIR, NATIVE_STARTING_REASON, nativeControlDir, nativeLogPath, nativeRunIdsByService, nativeRunStatePath, nativeRuntimePorts, nativeRuntimeUrls, nativeServiceStates, readNativeLogLines, readNativeRunState, recordedNativeServiceNames, } from "./native-runtime/state.js";
+export { formatPrefix, isNativeRunSupervisorAlive, NATIVE_DIR, NATIVE_STARTING_REASON, NATIVE_UNSUPERVISED_REASON, nativeControlDir, nativeLogPath, nativeRunIdsByService, nativeRunStatePath, nativeRuntimePorts, nativeRuntimeUrls, nativeServiceStates, readNativeLogLines, readNativeRunState, recordedNativeServiceNames, verifyUnsupervisedServices, } from "./native-runtime/state.js";
 // Stopping and steering a run: process-group signals, down, the restart request channel
 export { requestNativeRestart, shellInvocation, signalGroup, stopNativeRun, terminateSupervisorProcess, } from "./native-runtime/supervision.js";
 // The supervisor itself: starts and restarts the planned services, writes run.json

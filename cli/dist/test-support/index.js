@@ -8,6 +8,7 @@ export { runCompletionCommand } from "./completion.js";
 export { compareConfigModels, composeConfigAvailable, composeConfigModel, composeConfigParity, MISSING_COMPOSE_MESSAGE, } from "./compose-config.js";
 export { captureExit, makeResource } from "./doubles.js";
 export { installFakeContainerTools } from "./fake-container-tools.js";
+export { installFakePrograms } from "./fake-programs.js";
 export { freePort } from "./free-port.js";
 export { git, singleCommitRepo } from "./git-repo.js";
 export { expectGeneratedFile, expectPinnedHash, goldenUpdate, } from "./golden.js";

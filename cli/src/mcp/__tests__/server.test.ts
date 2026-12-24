@@ -321,13 +321,16 @@ describe("tool policy", () => {
     expect(ok.result.isError).toBe(false);
   });
 
-  it("--tools and FLISK_MCP_TOOLS allow only the named tools", async () => {
+  it("--tools and FLISK_MCP_TOOLS allow only the named tools, aliases included", async () => {
     for (const policy of [
       resolveToolPolicy(all, { tools: "up" }, {}),
+      resolveToolPolicy(all, { tools: "start_stack" }, {}),
       resolveToolPolicy(all, {}, { FLISK_MCP_TOOLS: " up " }),
     ]) {
       const srv = createMcpServer(all, { name: "flisk", version: "1" }, policy);
       expect((await call(srv, "tools/list", {})).result.tools.map((t) => t.name)).toEqual(["up"]);
+      const byAlias = await call(srv, "tools/call", { name: "start_stack", arguments: {} });
+      expect(byAlias.result.isError).toBe(false);
       const refused = await call(srv, "tools/call", { name: "status", arguments: {} });
       expect(refused.result.isError).toBe(true);
       expect(refused.result.content[0]?.text).toContain("--tools");
@@ -346,6 +349,9 @@ describe("tool policy", () => {
   it("names each allowlisted tool that read-only removes, from flags or the environment", () => {
     expect(toolsSkippedByReadOnly(all, { readOnly: true, tools: "up,status" }, {})).toEqual(["up"]);
     expect(
+      toolsSkippedByReadOnly(all, { readOnly: true, tools: "start_stack,status" }, {}),
+    ).toEqual(["start_stack"]);
+    expect(
       toolsSkippedByReadOnly(all, {}, { FLISK_MCP_READ_ONLY: "1", FLISK_MCP_TOOLS: "status, up" }),
     ).toEqual(["up"]);
     // Nothing is removed by the intersection without read-only, without an allowlist, or when every name is read-only.
@@ -355,6 +361,24 @@ describe("tool policy", () => {
     expect(
       toolsSkippedByReadOnly(all, { readOnly: false, tools: "up" }, { FLISK_MCP_READ_ONLY: "1" }),
     ).toEqual([]);
+  });
+
+  it("rejects an empty allowlist from --tools or FLISK_MCP_TOOLS instead of serving every tool", () => {
+    for (const tools of ["", " ", ",", " , "]) {
+      expect(() => resolveToolPolicy(all, { tools }, {})).toThrow(
+        "--tools is empty: name at least one MCP tool",
+      );
+      expect(() => resolveToolPolicy(all, { readOnly: true, tools }, {})).toThrow(
+        "--tools is empty",
+      );
+      expect(() => resolveToolPolicy(all, {}, { FLISK_MCP_TOOLS: tools })).toThrow(
+        "FLISK_MCP_TOOLS is empty: name at least one MCP tool",
+      );
+    }
+    // The flag still wins over the environment, so a named --tools works with an empty FLISK_MCP_TOOLS.
+    const named = resolveToolPolicy(all, { tools: "status" }, { FLISK_MCP_TOOLS: "" });
+    expect(named?.isAllowed(readTool)).toBe(true);
+    expect(named?.isAllowed(writeTool)).toBe(false);
   });
 
   it("rejects an unknown tool name in the allowlist and restricts nothing by default", () => {
@@ -417,5 +441,120 @@ describe("mcp server unknown arguments", () => {
       params: { name: "echo", arguments: { anything: 1 } },
     });
     expect((res.result as ToolCallResult).isError).toBe(false);
+  });
+});
+
+describe("mcp server cancellation", () => {
+  it("aborts the signal of an in-flight call when the client sends notifications/cancelled", async () => {
+    let seen: AbortSignal | undefined;
+    const slow: McpTool = {
+      ...echo,
+      name: "slow",
+      handler: (_args, signal) => {
+        seen = signal;
+        return new Promise(() => {});
+      },
+    };
+    const cancelServer = createMcpServer([slow], { name: "flisk", version: "1.0.0" });
+    void cancelServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "slow", arguments: {} },
+      }),
+    );
+    const reply = await cancelServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 7 },
+      }),
+    );
+    expect(reply).toBeNull();
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it("aborts every in-flight call when the client closes stdin (close)", async () => {
+    const signals: AbortSignal[] = [];
+    const slow: McpTool = {
+      ...echo,
+      name: "slow",
+      handler: (_args, signal) => {
+        if (signal) signals.push(signal);
+        // Like a real tool: it stops when its signal aborts.
+        return new Promise((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+        );
+      },
+    };
+    const closeServer = createMcpServer([slow], { name: "flisk", version: "1.0.0" });
+    const first = closeServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "slow", arguments: {} },
+      }),
+    );
+    const second = closeServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "slow", arguments: {} },
+      }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    closeServer.close();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    // The aborted calls send no reply: stdout is the protocol channel and nobody is reading it any more.
+    expect(await first).toBeNull();
+    expect(await second).toBeNull();
+  });
+
+  it("keeps a numeric id and a string id apart, and a repeated id does not overwrite the first call", async () => {
+    const signals: Record<string, AbortSignal> = {};
+    const slow: McpTool = {
+      ...echo,
+      name: "slow",
+      handler: (args, signal) => {
+        if (signal) signals[String(args.tag)] = signal;
+        return new Promise(() => {});
+      },
+    };
+    const idServer = createMcpServer([slow], { name: "flisk", version: "1.0.0" });
+    const call = (id: number | string, tag: string) =>
+      idServer.handleLine(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: "slow", arguments: { tag } },
+        }),
+      );
+    void call(1, "numeric");
+    void call("1", "string");
+    void call(5, "first");
+    void call(5, "second");
+    await new Promise((resolve) => setImmediate(resolve));
+    await idServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: "1" },
+      }),
+    );
+    expect(signals.string?.aborted).toBe(true);
+    expect(signals.numeric?.aborted).toBe(false);
+    await idServer.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 5 },
+      }),
+    );
+    expect(signals.first?.aborted).toBe(true);
+    expect(signals.second?.aborted).toBe(true);
   });
 });

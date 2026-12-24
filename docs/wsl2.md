@@ -163,10 +163,10 @@ All should succeed without errors. If not, see [Troubleshooting](#troubleshootin
 
 ## CI evidence
 
-Flisk runs automated WSL2 smoke tests on GitHub-hosted `windows-2022` runners with Ubuntu 24.04 WSL2 and Docker Engine inside the distro. The workflow runs on every push to `main` and is a required check.
+Flisk has an automated WSL2 smoke test for GitHub-hosted `windows-2022` runners with Ubuntu 24.04 WSL2 and Docker Engine inside the distro. **It does not run today:** the workflow is switched off, so no recent run proves WSL2, and it is not a required check.
 
-- Workflow: [🐧 Platforms WSL2 E2E](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-platforms-wsl2.yml)
-- **Note**: CI uses **Docker Engine inside WSL2**, not Docker Desktop WSL integration. The guide above describes Docker Desktop integration; the two paths are functionally similar but not identical.
+- Workflow: [🐧 Platforms WSL2 E2E](../.github/workflows-disabled/e2e-platforms-wsl2.yml), and its [past runs](https://github.com/flisk-sh/flisk-cli/actions/workflows/e2e-platforms-wsl2.yml)
+- **Note**: the workflow uses **Docker Engine inside WSL2**, not Docker Desktop WSL integration. The guide above describes Docker Desktop integration; the two paths are functionally similar but not identical.
 
 ## See also
 

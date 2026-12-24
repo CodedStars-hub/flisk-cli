@@ -44,6 +44,7 @@ declare const native: {
     isNativeRunSupervisorAlive: typeof runtime.isNativeRunSupervisorAlive;
     NATIVE_DIR: string;
     NATIVE_STARTING_REASON: "starting";
+    NATIVE_UNSUPERVISED_REASON: "running unsupervised; run flisk up to restart or flisk down to stop";
     nativeControlDir: typeof runtime.nativeControlDir;
     nativeLogPath: typeof runtime.nativeLogPath;
     nativeRunIdsByService: typeof runtime.nativeRunIdsByService;
@@ -54,6 +55,7 @@ declare const native: {
     readNativeLogLines: typeof runtime.readNativeLogLines;
     readNativeRunState: typeof runtime.readNativeRunState;
     recordedNativeServiceNames: typeof runtime.recordedNativeServiceNames;
+    verifyUnsupervisedServices: typeof runtime.verifyUnsupervisedServices;
     requestNativeRestart: typeof runtime.requestNativeRestart;
     shellInvocation: typeof runtime.shellInvocation;
     signalGroup: typeof runtime.signalGroup;
@@ -125,6 +127,7 @@ declare const native: {
     captureExit: typeof testSupport.captureExit;
     makeResource: typeof testSupport.makeResource;
     installFakeContainerTools: typeof testSupport.installFakeContainerTools;
+    installFakePrograms: typeof testSupport.installFakePrograms;
     git: typeof testSupport.git;
     singleCommitRepo: typeof testSupport.singleCommitRepo;
     expectGeneratedFile: typeof testSupport.expectGeneratedFile;

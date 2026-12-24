@@ -4,6 +4,16 @@ import * as http from "node:http";
 
 export const AGENT_REQUEST_TIMEOUT_MS = 10_000;
 
+/** IDs accepted by both the CLI and the MCP agent_sessions tool. */
+export const AGENT_SESSION_ID_MAX_LENGTH = 128;
+export const AGENT_SESSION_ID_PATTERN = new RegExp(
+  `^[A-Za-z0-9_-]{1,${AGENT_SESSION_ID_MAX_LENGTH}}$`,
+);
+
+export function isAgentSessionId(value: unknown): value is string {
+  return typeof value === "string" && AGENT_SESSION_ID_PATTERN.test(value);
+}
+
 /** One row of an agent's `GET /sessions` answer. Fields the agent did not send are null. */
 export interface AgentSessionSummary {
   sessionId: string;
@@ -240,8 +250,7 @@ export function parseAgentSessionList(body: unknown): AgentSessionList | null {
  * list could not be read.
  */
 export type AgentOverview =
-  | { state: "not-running" }
-  | { state: "up"; ready: boolean; sessions: AgentSessionList | null };
+  { state: "not-running" } | { state: "up"; ready: boolean; sessions: AgentSessionList | null };
 
 /** Reads `/ready` and `/sessions` once, in parallel. Never throws: a failure is part of the answer. */
 export async function fetchAgentOverview(

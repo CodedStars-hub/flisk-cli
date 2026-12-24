@@ -8,6 +8,8 @@ import { parseEnv } from "../../env-validator.js";
 import { execAsync } from "../../exec-async.js";
 import { formatCount } from "../../formatting.js";
 import { findProjectRoot } from "../../paths.js";
+import { explicitSharedPostgresUsers } from "../../platform-services.js";
+import { discoverResourcesWithProblems } from "../../services.js";
 import { describeSharedPostgresUsers, evaluateSharedPlatformPostgres, } from "../../shared-platform-postgres.js";
 import { EXEC_TIMEOUT_MS, projectName } from "./shared.js";
 /**
@@ -28,6 +30,23 @@ import { EXEC_TIMEOUT_MS, projectName } from "./shared.js";
  */
 export function checkSharedPlatformPostgres(projectRoot = findProjectRoot() ?? process.cwd(), options) {
     if (!isDatabaseCapabilityEnabled(projectRoot, options)) {
+        let explicitUsers = [];
+        try {
+            explicitUsers = explicitSharedPostgresUsers(discoverResourcesWithProblems(projectRoot).resources);
+        }
+        catch {
+            explicitUsers = [];
+        }
+        if (explicitUsers.length > 0) {
+            const verb = explicitUsers.length === 1 ? "declares" : "declare";
+            return {
+                name: "Shared platform Postgres",
+                didPass: true,
+                isWarning: true,
+                message: `Database capability is disabled (capabilities.database: false), but ${explicitUsers.join(", ")} ${verb} a database resource or shared Postgres dependency. Shared Postgres will not start or provide DATABASE_URL.`,
+                fix: 'Set "capabilities.database": true in .flisk/project.json (or remove --no-database), then run `flisk config regenerate`',
+            };
+        }
         return {
             name: "Shared platform Postgres",
             didPass: null,

@@ -54,6 +54,7 @@ describe("url-check split (#4910): the taxonomy is pure and table-tested", () =>
     "route-not-found",
     "port-not-listening",
     "container-exited",
+    "resource-disabled",
     "missing-env",
     "timeout",
     "no-response",
@@ -75,6 +76,54 @@ describe("url-check split (#4910): the taxonomy is pure and table-tested", () =>
       { cause: "timeout" },
     );
     expect(described.message).toContain(`${URL_PROBE_TIMEOUT_MS / 1000}s`);
+  });
+
+  it("reports resource-disabled instead of Traefik has no route when Tilt reports the resource Disabled (#994)", async () => {
+    const { checkPrintedUrls, tiltResourceIsDisabled } = await import("../../url-check.js");
+    const uiResourcesJson = JSON.stringify({
+      items: [
+        { metadata: { name: "api" }, status: { disableStatus: { state: "Enabled" } } },
+        { metadata: { name: "billing" }, status: { disableStatus: { state: "Disabled" } } },
+      ],
+    });
+    expect(tiltResourceIsDisabled(uiResourcesJson, "billing")).toBe(true);
+    expect(tiltResourceIsDisabled(uiResourcesJson, "api")).toBe(false);
+    expect(tiltResourceIsDisabled(uiResourcesJson, "missing")).toBeNull();
+
+    const results = await checkPrintedUrls(
+      [
+        {
+          service: "billing",
+          url: "http://api.demo.localhost/api/billing",
+          profiles: ["admin"],
+        },
+      ],
+      {
+        probe: async () => ({
+          status: 404,
+          contentType: "text/plain; charset=utf-8",
+          contentLength: "19",
+          body: "404 page not found\n",
+        }),
+        diagnosis: {
+          isDisabled: async (name) => tiltResourceIsDisabled(uiResourcesJson, name),
+        },
+        deadlineMs: 10,
+        intervalMs: 1,
+      },
+    );
+    expect(results).toHaveLength(1);
+    expect(results[0]?.didAnswer).toBe(false);
+    expect(results[0]?.cause).toBe("resource-disabled");
+    expect(results[0]?.message).toContain("Disabled in Tilt");
+    expect(results[0]?.message).not.toContain("Traefik has no route");
+    expect(results[0]?.nextCommand).toBe("flisk down && flisk up --profile admin");
+
+    const withoutProfile = describeUrlFailure(
+      { service: "billing", url: "http://api.demo.localhost/api/billing" },
+      { cause: "resource-disabled" },
+    );
+    expect(withoutProfile.nextCommand).toContain("service.json profiles");
   });
 
   it("findMissingEnvName, healthUrlOf and isLocalGatewayUrl stay pure helpers of classify.ts", () => {

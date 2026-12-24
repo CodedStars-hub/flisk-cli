@@ -33,9 +33,47 @@ function withRepo(fn) {
   }
 }
 
-function check(root) {
-  return spawnSync("bash", [join(root, "scripts", "check-cli-dist.sh")], { encoding: "utf8" });
+function check(root, env = {}) {
+  return spawnSync("bash", [join(root, "scripts", "check-cli-dist.sh")], {
+    encoding: "utf8",
+    env: { ...process.env, FORK_BASE: "", ...env },
+  });
 }
+
+const commitFile = (root, path, text) => {
+  mkdirSync(join(root, path, ".."), { recursive: true });
+  writeFileSync(join(root, path), text);
+  execFileSync("git", ["add", "-f", path], { cwd: root, stdio: "pipe" });
+  execFileSync("git", ["commit", "-q", "-m", path], { cwd: root, stdio: "pipe" });
+};
+
+test("a fork that leaves the compiled files alone passes with a notice", () => {
+  withRepo((root) => {
+    commitFile(root, "cli/src/index.ts", "export const a = 2;\n");
+    writeFileSync(join(root, "cli", "dist", "index.js"), "export const a = 2;\n");
+    const result = check(root, { FORK_BASE: "HEAD^1" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /::notice::/);
+    assert.equal(check(root).status, 1, "our own pull requests still have to rebuild");
+  });
+});
+
+test("a fork that commits compiled files the build does not make fails", () => {
+  withRepo((root) => {
+    commitFile(root, "cli/dist/index.js", "export const a = 'not from the source';\n");
+    writeFileSync(join(root, "cli", "dist", "index.js"), "export const a = 1;\n");
+    const result = check(root, { FORK_BASE: "HEAD^1" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /::error::cli\/dist is stale/);
+  });
+});
+
+test("a base that cannot be read fails, it is not taken as unchanged", () => {
+  withRepo((root) => {
+    writeFileSync(join(root, "cli", "dist", "index.js"), "export const a = 2;\n");
+    assert.equal(check(root, { FORK_BASE: "HEAD^1" }).status, 1);
+  });
+});
 
 test("exits 0 when cli/dist matches the commit", () => {
   withRepo((root) => {

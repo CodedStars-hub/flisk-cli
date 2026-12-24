@@ -39,10 +39,6 @@ describe("package-manager upgrade failures", () => {
   it("does not switch to the GitHub default branch when npm install fails", async () => {
     m.execSyncMock.mockReset();
     const npmStderr = "npm error code EACCES: permission denied\n";
-    // The legacy-package removal runs first and fails silently; the install fails and is reported.
-    m.execSyncMock.mockImplementationOnce(() => {
-      throw new Error(`Command failed: npm uninstall -g ${LEGACY_PACKAGE}`);
-    });
     m.execSyncMock.mockImplementationOnce(() => {
       const error = new Error("Command failed: npm install -g @flisk-sh/flisk@latest");
       Object.assign(error, { stderr: Buffer.from(npmStderr) });
@@ -54,12 +50,12 @@ describe("package-manager upgrade failures", () => {
     try {
       const ok = await upgrade.upgradeViaNpm();
       expect(ok).toBe(false);
-      // The legacy package owns the old `flisk` command and blocks the install, so it goes first.
-      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`npm uninstall -g ${LEGACY_PACKAGE}`);
-      expect(String(m.execSyncMock.mock.calls[1]?.[0])).toBe(
+      // No legacy package under the global prefix, so no uninstall spawn (#883).
+      expect(m.execSyncMock).toHaveBeenCalledTimes(1);
+      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(
         "npm install -g @flisk-sh/flisk@latest",
       );
-      expect(m.execSyncMock.mock.calls[1]?.[1]).toMatchObject({
+      expect(m.execSyncMock.mock.calls[0]?.[1]).toMatchObject({
         stdio: ["inherit", "inherit", "pipe"],
       });
       expect(stderr).toHaveBeenCalledWith(npmStderr);
@@ -85,8 +81,8 @@ describe("package-manager upgrade failures", () => {
     try {
       const ok = await upgrade.upgradeViaBun();
       expect(ok).toBe(false);
-      // The legacy package owns the old `flisk` command and blocks the install, so it goes first.
-      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`bun remove -g ${LEGACY_PACKAGE}`);
+      // No legacy package under the Bun global root, so no remove spawn (#883).
+      expect(m.execSyncMock).not.toHaveBeenCalled();
       expect(m.execFileSyncMock).toHaveBeenCalledTimes(1);
       expect(m.execFileSyncMock.mock.calls[0]?.[1]).toEqual([
         "install",
@@ -101,6 +97,145 @@ describe("package-manager upgrade failures", () => {
       log.mockRestore();
     }
   });
+  it("removes the legacy package first when it is installed under the npm prefix (#883)", async () => {
+    const prefix = mkdtempSync(join(tmpdir(), "flisk-npm-prefix-"));
+    mkdirSync(join(prefix, "lib", "node_modules", ...LEGACY_PACKAGE.split("/")), {
+      recursive: true,
+    });
+    const previous = process.env.npm_config_prefix;
+    process.env.npm_config_prefix = prefix;
+    m.execSyncMock.mockReset();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await upgrade.upgradeViaNpm()).toBe(true);
+      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`npm uninstall -g ${LEGACY_PACKAGE}`);
+      expect(String(m.execSyncMock.mock.calls[1]?.[0])).toBe(
+        "npm install -g @flisk-sh/flisk@latest",
+      );
+    } finally {
+      log.mockRestore();
+      if (previous === undefined) delete process.env.npm_config_prefix;
+      else process.env.npm_config_prefix = previous;
+      rmSync(prefix, { recursive: true, force: true });
+    }
+  });
+
+  it("removes the legacy package first when it is installed under the Bun root (#883)", async () => {
+    const bunInstall = mkdtempSync(join(tmpdir(), "flisk-bun-root-"));
+    mkdirSync(join(bunInstall, "install", "global", "node_modules", ...LEGACY_PACKAGE.split("/")), {
+      recursive: true,
+    });
+    const previous = process.env.BUN_INSTALL;
+    process.env.BUN_INSTALL = bunInstall;
+    m.execSyncMock.mockReset();
+    m.execFileSyncMock.mockReset();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await upgrade.upgradeViaBun()).toBe(true);
+      expect(String(m.execSyncMock.mock.calls[0]?.[0])).toBe(`bun remove -g ${LEGACY_PACKAGE}`);
+      expect(m.execFileSyncMock.mock.calls[0]?.[1]).toEqual([
+        "install",
+        "-g",
+        "@flisk-sh/flisk@latest",
+      ]);
+    } finally {
+      log.mockRestore();
+      if (previous === undefined) delete process.env.BUN_INSTALL;
+      else process.env.BUN_INSTALL = previous;
+      rmSync(bunInstall, { recursive: true, force: true });
+    }
+  });
+
+  it("derives custom npm global prefixes on Unix and Windows layouts (#1111)", () => {
+    expect(
+      upgrade.npmPrefixForInstallPath(
+        "/tmp/flisk-old-npm/lib/node_modules/@flisk-sh/flisk/bin/flisk.js",
+      ),
+    ).toBe("/tmp/flisk-old-npm");
+    expect(
+      upgrade.npmPrefixForInstallPath(
+        "C:\\Users\\dev\\.npm-global\\node_modules\\@flisk-sh\\flisk\\bin\\flisk.js",
+      ),
+    ).toBe("C:\\Users\\dev\\.npm-global");
+    expect(upgrade.npmPrefixForInstallPath("/repo/node_modules/.bin/flisk")).toBeNull();
+    expect(upgrade.npmPrefixForInstallPath(undefined)).toBeNull();
+  });
+
+  it("passes --prefix to npm install and legacy uninstall for custom-prefix installs (#1111)", async () => {
+    m.execSyncMock.mockReset();
+    m.execFileSyncMock.mockReset();
+    m.findOnPathMock.mockReturnValue(null);
+
+    const prefix = mkdtempSync(join(tmpdir(), "flisk-old-npm-"));
+    mkdirSync(join(prefix, "lib", "node_modules", ...LEGACY_PACKAGE.split("/")), {
+      recursive: true,
+    });
+    const ok = await upgrade.upgradeViaNpm(prefix);
+    rmSync(prefix, { recursive: true, force: true });
+    expect(ok).toBe(true);
+    expect(m.execSyncMock).not.toHaveBeenCalled();
+    expect(m.execFileSyncMock).toHaveBeenNthCalledWith(
+      1,
+      "npm",
+      ["uninstall", "-g", "--prefix", prefix, LEGACY_PACKAGE],
+      expect.objectContaining({ timeout: 60000 }),
+    );
+    expect(m.execFileSyncMock).toHaveBeenNthCalledWith(
+      2,
+      "npm",
+      ["install", "-g", "--prefix", prefix, "@flisk-sh/flisk@latest"],
+      expect.objectContaining({ stdio: ["inherit", "inherit", "pipe"], timeout: 120000 }),
+    );
+  });
+
+  it("prints a --prefix retry hint when a custom-prefix npm upgrade fails (#1111)", async () => {
+    m.execFileSyncMock.mockReset();
+    m.findOnPathMock.mockReturnValue(null);
+    m.execFileSyncMock.mockImplementationOnce(() => {
+      throw new Error("EACCES: permission denied");
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    try {
+      const ok = await upgrade.upgradeViaNpm("/tmp/my npm prefix");
+      expect(ok).toBe(false);
+      const output = log.mock.calls.flat().map(String).join("\n");
+      expect(output).toContain(
+        'npm install -g --prefix "/tmp/my npm prefix" @flisk-sh/flisk@latest',
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each([
+    [false, '/tmp/a \\ "b" $c', '"/tmp/a \\\\ \\"b\\" \\$c"'],
+    [true, "C:\\Users\\John Doe\\npm", '"C:\\Users\\John Doe\\npm"'],
+  ])(
+    "quotes the retry hint's prefix for the shell (Windows: %s)",
+    async (windows, prefix, quoted) => {
+      m.execSyncMock.mockReset();
+      m.execFileSyncMock.mockReset();
+      m.findOnPathMock.mockReturnValue(null);
+      const previous = m.platformMock.isWindows.getMockImplementation();
+      m.platformMock.isWindows.mockReturnValue(windows);
+      const fail = () => {
+        throw new Error("EACCES: permission denied");
+      };
+      m.execSyncMock.mockImplementationOnce(fail);
+      m.execFileSyncMock.mockImplementationOnce(fail);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      try {
+        expect(await upgrade.upgradeViaNpm(prefix)).toBe(false);
+        const output = log.mock.calls.flat().map(String).join("\n");
+        expect(output).toContain(`npm install -g --prefix ${quoted} @flisk-sh/flisk@latest`);
+      } finally {
+        log.mockRestore();
+        if (previous) m.platformMock.isWindows.mockImplementation(previous);
+      }
+    },
+  );
 });
 
 describe("parseChecksums", () => {
@@ -152,6 +287,12 @@ describe("Windows upgrade installation routing", () => {
     expect(upgrade.windowsNpmUpgradeMessage("win32", { method: "npm" })).toBe(
       "use npm install -g @flisk-sh/flisk@latest",
     );
+    expect(
+      upgrade.windowsNpmUpgradeMessage("win32", {
+        method: "npm",
+        path: "C:\\Users\\dev\\.npm-global\\node_modules\\@flisk-sh\\flisk\\bin\\flisk.js",
+      }),
+    ).toBe("use npm install -g --prefix C:\\Users\\dev\\.npm-global @flisk-sh/flisk@latest");
   });
 });
 
@@ -292,7 +433,7 @@ describe("upgradeAllInstallations", () => {
 
   it("returns true on dry-run without performing upgrades", async () => {
     const binPath = join(tempDir, "flisk");
-    writeFileSync(binPath, "ELF");
+    writeFileSync(binPath, "\x7fELF");
     m.findAllOnPathMock.mockReturnValue([binPath]);
     m.findOnPathMock.mockReturnValue(null);
     m.execFileSyncMock.mockReturnValue("Mach-O 64-bit arm64");
@@ -308,7 +449,7 @@ describe("upgradeAllInstallations", () => {
 
   it("skips updating binary when already current, and updates npm and bun", async () => {
     const binPath = join(tempDir, "flisk");
-    writeFileSync(binPath, "ELF");
+    writeFileSync(binPath, "\x7fELF");
     const npmPath = join(tempDir, "node_modules", ".bin", "flisk");
     mkdirSync(dirname(npmPath), { recursive: true });
     writeFileSync(npmPath, "#!/bin/sh");
@@ -336,6 +477,161 @@ describe("upgradeAllInstallations", () => {
       expect(text).toContain("All Flisk installations on PATH are up to date.");
     } finally {
       logSpy.mockRestore();
+    }
+  });
+
+  it("upgrades each distinct npm prefix on PATH instead of skipping after the first (#1116)", async () => {
+    const prefixA = join(tempDir, "old-npm");
+    const prefixB = join(tempDir, "clean-npm");
+    const binA = join(prefixA, "bin", "flisk");
+    const binB = join(prefixB, "bin", "flisk");
+    const targetA = join(prefixA, "lib", "node_modules", "@flisk-sh", "flisk", "dist", "cli.js");
+    const targetB = join(prefixB, "lib", "node_modules", "@flisk-sh", "flisk", "dist", "cli.js");
+    mkdirSync(dirname(targetA), { recursive: true });
+    mkdirSync(dirname(targetB), { recursive: true });
+    writeFileSync(targetA, "#!/usr/bin/env node\n");
+    writeFileSync(targetB, "#!/usr/bin/env node\n");
+    mkdirSync(dirname(binA), { recursive: true });
+    mkdirSync(dirname(binB), { recursive: true });
+    writeFileSync(binA, "#!/usr/bin/env node\n");
+    writeFileSync(binB, "#!/usr/bin/env node\n");
+    // Symlink binA and binB to their node_modules targets just like `npm install -g --prefix`
+    rmSync(binA);
+    rmSync(binB);
+    const { symlinkSync } = await import("node:fs");
+    symlinkSync(targetA, binA);
+    symlinkSync(targetB, binB);
+
+    m.findAllOnPathMock.mockReturnValue([binA, binB]);
+    m.findOnPathMock.mockImplementation((name: string) => (name === "npm" ? "/usr/bin/npm" : null));
+    const npmCalls: string[][] = [];
+    m.execFileSyncMock.mockImplementation((cmd: string, args: string[]) => {
+      if (cmd === "/usr/bin/npm") npmCalls.push(args);
+      return "";
+    });
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const ok = await upgrade.upgradeAllInstallations(false);
+      expect(ok).toBe(true);
+      const installs = npmCalls.filter((a) => a[0] === "install");
+      expect(installs).toHaveLength(2);
+      expect(installs[0]).toEqual([
+        "install",
+        "-g",
+        "--prefix",
+        realpathSync(prefixA),
+        "@flisk-sh/flisk@latest",
+      ]);
+      expect(installs[1]).toEqual([
+        "install",
+        "-g",
+        "--prefix",
+        realpathSync(prefixB),
+        "@flisk-sh/flisk@latest",
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("upgrades each distinct bun global directory on PATH (#1116)", async () => {
+    const bunA = join(tempDir, "a", ".bun", "bin", "flisk");
+    const bunB = join(tempDir, "b", ".bun", "bin", "flisk");
+    mkdirSync(dirname(bunA), { recursive: true });
+    mkdirSync(dirname(bunB), { recursive: true });
+    writeFileSync(bunA, "#!/bin/sh\n");
+    writeFileSync(bunB, "#!/bin/sh\n");
+
+    m.findAllOnPathMock.mockReturnValue([bunA, bunB]);
+    m.findOnPathMock.mockImplementation((name: string) => (name === "bun" ? "/usr/bin/bun" : null));
+    const bunEnvs: Array<string | undefined> = [];
+    m.execFileSyncMock.mockImplementation(
+      (cmd: string, args: string[], opts?: { env?: Record<string, string> }) => {
+        if (cmd === "/usr/bin/bun" && args[0] === "install") {
+          bunEnvs.push(opts?.env?.BUN_INSTALL);
+        }
+        return "";
+      },
+    );
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const ok = await upgrade.upgradeAllInstallations(false);
+      expect(ok).toBe(true);
+      expect(bunEnvs).toEqual([
+        realpathSync(join(tempDir, "a", ".bun")),
+        realpathSync(join(tempDir, "b", ".bun")),
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("puts the npm prefix in the environment on Windows, where npm runs through a shell (#1116)", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    m.execSyncMock.mockReset();
+    m.execFileSyncMock.mockReset();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await upgrade.upgradeViaNpm("C:\\R&D\\npm")).toBe(true);
+      expect(m.execFileSyncMock).not.toHaveBeenCalled();
+      expect(m.execSyncMock).toHaveBeenLastCalledWith(
+        "npm install -g @flisk-sh/flisk@latest",
+        expect.objectContaining({
+          env: expect.objectContaining({ npm_config_prefix: "C:\\R&D\\npm" }),
+        }),
+      );
+    } finally {
+      log.mockRestore();
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
+  it("returns false when a second npm prefix fails to upgrade (#1116)", async () => {
+    const prefixA = join(tempDir, "old-npm");
+    const prefixB = join(tempDir, "bad-npm");
+    const binA = join(prefixA, "bin", "flisk");
+    const binB = join(prefixB, "bin", "flisk");
+    mkdirSync(join(prefixA, "lib", "node_modules"), { recursive: true });
+    mkdirSync(join(prefixB, "lib", "node_modules"), { recursive: true });
+    mkdirSync(dirname(binA), { recursive: true });
+    mkdirSync(dirname(binB), { recursive: true });
+    writeFileSync(binA, "#!/bin/sh\n");
+    writeFileSync(binB, "#!/bin/sh\n");
+    // Ensure packageManagerForPath detects both as npm via realpath or path:
+    const realA = join(prefixA, "lib", "node_modules", "@flisk-sh", "flisk", "dist", "cli.js");
+    const realB = join(prefixB, "lib", "node_modules", "@flisk-sh", "flisk", "dist", "cli.js");
+    mkdirSync(dirname(realA), { recursive: true });
+    mkdirSync(dirname(realB), { recursive: true });
+    writeFileSync(realA, "");
+    writeFileSync(realB, "");
+    rmSync(binA);
+    rmSync(binB);
+    const { symlinkSync } = await import("node:fs");
+    symlinkSync(realA, binA);
+    symlinkSync(realB, binB);
+
+    m.findAllOnPathMock.mockReturnValue([binA, binB]);
+    m.findOnPathMock.mockImplementation((name: string) => (name === "npm" ? "/usr/bin/npm" : null));
+    m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
+      if (args[0] === "install" && args.includes(realpathSync(prefixB))) {
+        throw new Error("EACCES");
+      }
+      return "";
+    });
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const ok = await upgrade.upgradeAllInstallations(false);
+      expect(ok).toBe(false);
+      const out = logSpy.mock.calls.flat().join(" ");
+      expect(out).not.toContain("All Flisk installations on PATH are up to date.");
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
     }
   });
 

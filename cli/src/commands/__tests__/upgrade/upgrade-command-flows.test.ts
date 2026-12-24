@@ -154,6 +154,15 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("Upgrade complete!");
     });
 
+    it("does not call a git upgrade failed when the new commit has the same version (#1111)", async () => {
+      m.getPackageVersionMock.mockReturnValue("1.4.0");
+      m.execFileSyncMock.mockImplementation(gitUpgradeExecHandler({ version: "1.4.0\n" }));
+
+      const res = await runUpgrade(["--yes"]);
+      expect(res.status).toBeUndefined();
+      expect(res.stdout).toContain("Upgrade complete!");
+    });
+
     it("displays git-specific verify hint when verification fails after git upgrade", async () => {
       m.execFileSyncMock.mockImplementation(
         gitUpgradeExecHandler({ versionError: new Error("corrupt executable") }),
@@ -177,6 +186,7 @@ describe("upgradeCommand action handler", () => {
     });
 
     it("prints manual install hints and exits with 1 when the registry request fails", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
       m.npmViewMock.mockImplementation(() => {
         throw new Error("npm error: registry unavailable");
       });
@@ -188,7 +198,6 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("bun install -g @flisk-sh/flisk@latest");
       expect(res.stderr).not.toContain("command not found");
       expect(m.execSyncMock).not.toHaveBeenCalled();
-      expect(fetch).not.toHaveBeenCalled();
     });
 
     it("exits with 0 when already on the latest version and --force is not passed", async () => {
@@ -226,15 +235,60 @@ describe("upgradeCommand action handler", () => {
       expect(res.stdout).toContain("flisk --help");
     });
 
-    it("shows restart warning when version appears unchanged after upgrade without --force", async () => {
+    it("does not report Upgrade complete and exits 1 when version is unchanged without --force (#1111)", async () => {
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
       m.getPackageVersionMock.mockReturnValue("1.3.0");
       m.execFileSyncMock.mockReturnValue("1.3.0\n");
 
       const res = await runUpgrade(["--yes"]);
+      expect(res.status).toBe(1);
+      expect(res.stdout).not.toContain("Upgrade complete!");
+      expect(res.stdout).toContain("Upgrade did not change the active Flisk version.");
+      expect(res.stdout).toContain("Tip: Version appears unchanged.");
+    });
+
+    it("still reports Upgrade complete when version is unchanged with --force (#1111)", async () => {
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+      m.getPackageVersionMock.mockReturnValue("1.4.0");
+      m.execFileSyncMock.mockReturnValue("1.4.0\n");
+
+      const res = await runUpgrade(["--yes", "--force"]);
       expect(res.status).toBeUndefined();
-      expect(res.stdout).toContain(
-        "Tip: Version appears unchanged. You may need to restart your terminal.",
+      expect(res.stdout).toContain("Upgrade complete!");
+    });
+
+    it("passes --prefix derived from custom npm installation path during flisk upgrade (#1111)", async () => {
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+      const customPrefix = join(getTmp(), "custom-npm");
+      const entryScript = join(
+        customPrefix,
+        "lib",
+        "node_modules",
+        "@flisk-sh",
+        "flisk",
+        "bin",
+        "flisk.js",
       );
+      mkdirSync(dirname(entryScript), { recursive: true });
+      writeFileSync(entryScript, "#!/usr/bin/env node\n");
+      const resolvedPrefix = realpathSync(customPrefix);
+
+      process.argv[1] = entryScript;
+      m.getPackageVersionMock.mockReturnValue("1.3.0");
+      m.execFileSyncMock.mockImplementation((_cmd: string, args: string[]) => {
+        if (args?.[0] === "version") return "1.4.0\n";
+        return "";
+      });
+
+      const res = await runUpgrade(["--yes"]);
+      expect(res.status).toBeUndefined();
+      expect(m.execFileSyncMock).toHaveBeenCalledWith(
+        expect.any(String), // npm as found on PATH
+        ["install", "-g", "--prefix", resolvedPrefix, "@flisk-sh/flisk@latest"],
+        expect.objectContaining({ stdio: ["inherit", "inherit", "pipe"] }),
+      );
+      expect(res.stdout).toContain("Upgrade complete!");
+      expect(res.stdout).toContain("Version: 1.3.0 → 1.4.0");
     });
 
     it("handles verification failure with permission error", async () => {
@@ -285,6 +339,7 @@ describe("upgradeCommand action handler", () => {
 
   describe("configured npm registry lookup", () => {
     beforeEach(() => {
+      vi.stubEnv("npm_config_registry", "https://npm.example.invalid/");
       const bin = join(getTmp(), "node_modules", ".bin", "flisk");
       mkdirSync(dirname(bin), { recursive: true });
       writeFileSync(bin, "#!/bin/sh");
@@ -346,7 +401,7 @@ describe("upgradeCommand action handler", () => {
         "https://registry.npmjs.org/@flisk-sh%2fflisk/latest",
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
-      expect(m.npmViewMock).toHaveBeenCalledOnce();
+      expect(m.npmViewMock).not.toHaveBeenCalled();
       expect(m.execSyncMock).not.toHaveBeenCalled();
     });
 
@@ -468,7 +523,7 @@ describe("upgradeCommand action handler", () => {
 
     function setupBinaryInstall(currentVersion: string): string {
       const binaryPath = join(realpathSync(getTmp()), "flisk");
-      writeFileSync(binaryPath, "ELF");
+      writeFileSync(binaryPath, "\x7fELF");
       m.findOnPathMock.mockReturnValue(binaryPath);
       Object.defineProperty(process, "execPath", { value: binaryPath, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");
@@ -619,6 +674,38 @@ describe("upgradeCommand action handler", () => {
       });
     });
 
+    it("reports a failed version lookup in the JSON envelope with --dry-run --json --all (#1109)", async () => {
+      const npmBin = join(getTmp(), "node_modules", ".bin", "flisk");
+      const bunBin = join(getTmp(), ".bun", "bin", "flisk");
+      mkdirSync(dirname(npmBin), { recursive: true });
+      mkdirSync(dirname(bunBin), { recursive: true });
+      writeFileSync(npmBin, "#!/bin/sh");
+      writeFileSync(bunBin, "#!/bin/sh");
+      m.findOnPathMock.mockReturnValue(npmBin);
+      m.findAllOnPathMock.mockReturnValue([npmBin, bunBin]);
+      m.getPackageVersionMock.mockReturnValue("1.3.0");
+      m.npmViewMock.mockImplementation(() => {
+        throw Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" });
+      });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+      const res = await runUpgrade(["--dry-run", "--json", "--all"]);
+
+      expect(res.status).toBe(1);
+      expect(res.stderr).toBe("Could not determine latest version\n");
+      expect(JSON.parse(res.stdout)).toEqual({
+        schemaVersion: 1,
+        data: null,
+        errors: [
+          expect.objectContaining({
+            code: "COMMAND_FAILED",
+            message: "Could not determine latest version",
+            suggestions: expect.arrayContaining([expect.stringContaining("npm registry access")]),
+          }),
+        ],
+      });
+    });
+
     function setupGitCheckout(): string {
       const gitDir = join(getTmp(), "json-repo");
       const binDir = join(gitDir, "flisk-cli", "bin");
@@ -633,7 +720,7 @@ describe("upgradeCommand action handler", () => {
 
     it("reports a release lookup failure, not an unsupported OS, on a supported platform", async () => {
       const binaryPath = join(realpathSync(getTmp()), "flisk");
-      writeFileSync(binaryPath, "ELF");
+      writeFileSync(binaryPath, "\x7fELF");
       m.findOnPathMock.mockReturnValue(binaryPath);
       Object.defineProperty(process, "execPath", { value: binaryPath, configurable: true });
       m.execFileSyncMock.mockReturnValue("ELF 64-bit executable");

@@ -9,6 +9,8 @@ import type { UrlCheck, UrlTarget } from "./targets.js";
 
 /** What the diagnosis may learn about a service after its URL failed. Each lookup is optional and may return null. */
 export interface UrlDiagnosisDeps {
+  /** True when the service's resource is Disabled in Tilt (`disableStatus.state === "Disabled"`). */
+  isDisabled?: (service: string) => Promise<boolean | null>;
   /** True when the service's container or process has exited. */
   hasExited?: (service: string) => Promise<boolean | null>;
   /** The service's recent log text. */
@@ -166,6 +168,8 @@ async function diagnoseService(
   service: string,
   deps: UrlDiagnosisDeps,
 ): Promise<{ cause: UrlFailureCause; envName?: string } | null> {
+  const isDisabled = deps.isDisabled ? await deps.isDisabled(service).catch(() => null) : null;
+  if (isDisabled) return { cause: "resource-disabled" };
   const logs = deps.logs ? await deps.logs(service).catch(() => null) : null;
   const envName = logs ? findMissingEnvName(logs) : null;
   if (envName) return { cause: "missing-env", envName };
@@ -195,6 +199,23 @@ export function urlFailureSuggestions(checks: readonly UrlCheck[]): string[] {
     .filter((check) => !check.didAnswer && check.nextCommand)
     .map((check) => `${check.service}: ${check.nextCommand}`);
   return [...new Set(next), "Tilt is still running; stop it with: flisk down"];
+}
+
+/** True when the Tilt resource is Disabled (`disableStatus.state === "Disabled"`), read from `tilt get uiresources -o json`. */
+export function tiltResourceIsDisabled(uiResourcesJson: string, service: string): boolean | null {
+  try {
+    const parsed = JSON.parse(uiResourcesJson) as {
+      items?: Array<{
+        metadata?: { name?: string };
+        status?: { disableStatus?: { state?: string } };
+      }>;
+    };
+    const item = parsed.items?.find((entry) => entry.metadata?.name === service);
+    if (!item) return null;
+    return item.status?.disableStatus?.state === "Disabled";
+  } catch {
+    return null;
+  }
 }
 
 /** True when the Tilt resource of a service has exited (`runtimeStatus: error`), read from `tilt get uiresources -o json`. */

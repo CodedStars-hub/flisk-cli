@@ -330,7 +330,8 @@ flisk resource old-api --path services/old-api --register-existing
 | `-s`, `--stack <stack>` | Stack to assign the resource to |
 | `-p`, `--path <path>` | Custom resource directory. `--resource-path` is an older alias |
 | `--register-existing` | Register an existing resource without creating templates |
-| `--local` | Scaffold a frontend, backend, worker, mcp or agent as a host process without Docker or Tilt |
+| `--local` | Scaffold a frontend, backend, worker, mcp or agent as a host process without Docker or Tilt. This is the default in a local-process project (for example one made by `flisk create`), so no flag is needed there |
+| `--docker` | Scaffold a frontend, backend, worker, mcp or agent for Docker and Tilt with a Dockerfile. This is the default outside a local-process project; inside one it is refused before anything is written, because `flisk up` cannot mix the two runtimes |
 | `--durability <kind>` | Agent session checkpoint storage. Choose `files` (default, named volume) or `postgres`. Applies to `--type agent` |
 | `-y`, `--yes` | No prompts, use defaults |
 | `--port <port>` | Port (default: next free in 4000-5999) |

@@ -149,20 +149,26 @@ describe("cold preflight scope", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it("still blocks the scaffold scope when Bun is missing", async () => {
+  it("does not block the scaffold scope when Bun is missing (#1230)", async () => {
     probes.findOnPath.mockImplementation(() => null);
 
-    await expect(assertMachineReadyOrExit({ scope: "scaffold" })).rejects.toThrow(
+    await expect(assertMachineReadyOrExit({ scope: "scaffold" })).resolves.toBeUndefined();
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("blocks the scaffold scope without Bun when the caller runs Bun itself", async () => {
+    probes.findOnPath.mockImplementation(() => null);
+
+    await expect(assertMachineReadyOrExit({ scope: "scaffold", requireBun: true })).rejects.toThrow(
       "process.exit(1)",
     );
 
     const output = errorOutput();
     expect(output).toContain("Project setup blocked. Bun 1.2+ must be installed on PATH.");
     expect(output).toContain("FAIL bun");
-    // The runtime stays out of the scaffold gate, so it is not reported here.
     expect(output).not.toContain("FAIL docker");
-    expect(output).not.toContain("FAIL compose");
-    expect(output).not.toContain("FAIL tilt");
   });
 });
 
@@ -171,15 +177,21 @@ describe("runtime prerequisites", () => {
     expect(detectRuntimePrerequisites(() => null)).toEqual({
       hasDockerCli: false,
       hasTiltCli: false,
+      hasBunCli: false,
     });
     expect(detectRuntimePrerequisites(() => "/usr/local/bin/tool")).toEqual({
       hasDockerCli: true,
       hasTiltCli: true,
+      hasBunCli: true,
     });
   });
 
   it("gives an actionable hint for every missing runtime executable", () => {
-    const lines = formatRuntimeNextSteps({ hasDockerCli: false, hasTiltCli: false }).join("\n");
+    const lines = formatRuntimeNextSteps({
+      hasDockerCli: false,
+      hasTiltCli: false,
+      hasBunCli: true,
+    }).join("\n");
 
     expect(lines).toContain("Docker is not installed");
     expect(lines).toContain("Tilt is not installed");
@@ -188,7 +200,11 @@ describe("runtime prerequisites", () => {
   });
 
   it("still points at the runtime when both executables are installed", () => {
-    const lines = formatRuntimeNextSteps({ hasDockerCli: true, hasTiltCli: true }).join("\n");
+    const lines = formatRuntimeNextSteps({
+      hasDockerCli: true,
+      hasTiltCli: true,
+      hasBunCli: true,
+    }).join("\n");
 
     expect(lines).not.toContain("is not installed");
     expect(lines).toContain("flisk up");

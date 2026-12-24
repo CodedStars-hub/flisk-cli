@@ -62,6 +62,17 @@ describe("MCP argument errors carry the --json envelope", () => {
     expect(runs()).toBe(0);
   });
 
+  it("up with a negative waitSeconds", async () => {
+    const { call, runs } = setup();
+    const result = await call("up", { waitSeconds: -1 });
+    expectEnvelope(
+      result,
+      "COMMAND_FAILED",
+      "waitSeconds must be a number of seconds from 0 to 60",
+    );
+    expect(runs()).toBe(0);
+  });
+
   it("config_explain without a file", async () => {
     const { call, runs } = setup();
     const result = await call("config_explain", {});

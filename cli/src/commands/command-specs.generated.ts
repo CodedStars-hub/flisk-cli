@@ -238,7 +238,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       {
         flags: "--profile <names...>",
         description:
-          'Also start the services whose "profiles" in service.json include one of these names (without it they are left out)',
+          'Also start the services whose "profiles" in service.json include one of these names (without it they are left out). On a running stack, if those services are Disabled, run `flisk down` first or pass --force to replace it',
       },
       {
         flags: "--env-file <path>",
@@ -392,7 +392,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     arguments: [],
     helpTexts: {
       after: [
-        '\nThe server reads JSON-RPC on stdin and waits for a client, so it prints nothing in a terminal.\nAdd it to an MCP client instead:\n  { "command": "flisk", "args": ["mcp"] }\n\nExamples:\n  flisk mcp                # started by an MCP client\n  flisk mcp --read-only    # for a reviewer or CI agent: doctor, status, logs and the other read tools only\n  flisk mcp --tools status,logs,doctor\n  flisk mcp check tools    # check the MCP resource named tools\n\nWith both --read-only and --tools, only the named tools that change nothing are served. Each named\ntool that --read-only removes is reported on stderr (`up is not read-only; skipped because of\n--read-only`) and the server still starts. An unknown tool name is an error (exit code 1).',
+        '\nThe server reads JSON-RPC on stdin and waits for a client, so it prints nothing in a terminal.\nAdd it to an MCP client instead:\n  { "command": "flisk", "args": ["mcp"] }\n\nExamples:\n  flisk mcp                # started by an MCP client\n  flisk mcp --read-only    # for a reviewer or CI agent: doctor, status, logs and the other read tools only\n  flisk mcp --tools status,logs,doctor\n  flisk mcp check tools    # check the MCP resource named tools\n\nWith both --read-only and --tools, only the named tools that change nothing are served. Each named\ntool that --read-only removes is reported on stderr (`up is not read-only; skipped because of\n--read-only`) and the server still starts. An unknown tool name, or an empty --tools "", is an\nerror (exit code 1).',
       ],
     },
     subcommands: [
@@ -1170,7 +1170,13 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       {
         flags: "--local",
         description:
-          "Scaffold to run on your computer as a plain process: no Dockerfile, a plain Vite config and a `command` in service.json, so it needs no Docker or Tilt (frontend, backend, worker, mcp and agent)",
+          "Scaffold to run on your computer as a plain process: no Dockerfile, a plain Vite config and a `command` in service.json, so it needs no Docker or Tilt (frontend, backend, worker, mcp and agent; the default in a local-process project)",
+        defaultValue: false,
+      },
+      {
+        flags: "--docker",
+        description:
+          "Scaffold for Docker and Tilt with a Dockerfile (frontend, backend, worker, mcp and agent; the default outside a local-process project, refused inside one)",
         defaultValue: false,
       },
       {

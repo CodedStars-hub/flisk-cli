@@ -205,6 +205,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-adopter-coverage.mjs
+      # 11 of 11 conflicting contributor pull requests conflicted in docs/CHANGELOG.md (docs/design/adr-changelog-files.md).
+      - name: Changelog entry is a file of its own
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/changelog.mjs check --base "$BASE_SHA" --head "$HEAD_SHA"
       # Every non-merge commit in a pull request must carry a Signed-off-by line (DCO, see CONTRIBUTING.md). Bot-authored
       # commits are exempt. This was its own workflow (dco.yml) that used a runner for 8 s of work (#3894).
       - name: DCO sign-off
@@ -226,7 +233,7 @@ jobs:
             echo "Add a sign-off with: git commit --amend -s (or git rebase --signoff $BASE_SHA)"
             exit 1
           fi
-      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+      - uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         with:
           base: ${{ github.event.pull_request.base.sha }}
@@ -507,6 +514,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2 # the dist check compares a fork's merge commit with its base
           persist-credentials: false
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] composite action resolves from this commit
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -522,7 +530,10 @@ jobs:
       # step, and prepack bundles it into the package's cli/dist-bundle.
       # Fail if a source change was committed without rebuilding it.
       # Locally: `npm run check:dist` in cli/ does both steps.
+      # A fork may leave cli/dist out: HEAD is then the merge commit and HEAD^1 the base it merges into.
       - name: Check committed cli/dist is up to date
+        env:
+          FORK_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'HEAD^1' || '' }}
         run: scripts/check-cli-dist.sh
 
       - name: Pack the CLI tarball

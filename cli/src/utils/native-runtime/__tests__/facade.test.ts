@@ -33,6 +33,7 @@ const EXPECTED_VALUE_EXPORTS = [
   "localUrl",
   "NATIVE_DIR",
   "NATIVE_STARTING_REASON",
+  "NATIVE_UNSUPERVISED_REASON",
   "nativeControlDir",
   "nativeLogPath",
   "nativeRunIdsByService",
@@ -53,6 +54,7 @@ const EXPECTED_VALUE_EXPORTS = [
   "signalGroup",
   "stopNativeRun",
   "terminateSupervisorProcess",
+  "verifyUnsupervisedServices",
   "waitForServiceReady",
 ];
 

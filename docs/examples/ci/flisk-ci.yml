@@ -1,4 +1,4 @@
-# Copy to .github/workflows-disabled/flisk-ci.yml in your own repository.
+# Copy to .github/workflows/flisk-ci.yml in your own repository.
 # Two jobs: `verify` checks the committed Flisk files without starting any
 # container; `boot` runs a real `flisk up` and waits for every service's /health.
 # Adapted from flisk's e2e-examples.yml and e2e-journeys.yml.
@@ -20,7 +20,7 @@ concurrency:
 env:
   # The flisk version CI uses. Replace it with the version your team runs; raise
   # `minFliskVersion` in .flisk/project.json when you raise this.
-  FLISK_VERSION: "1.3.110"
+  FLISK_VERSION: "1.4.91"
   # The stack `flisk up` starts in the `boot` job.
   FLISK_STACK: shop
   # What the `boot` job waits for, as space-separated <route>:<tilt resource>

@@ -94,7 +94,7 @@ scripts/benchmark/flisk-up-warm-start.sh \
 
 ## CI report
 
-`.github/workflows/benchmarks.yml` runs this benchmark on the restaurant example nightly on the latest `main`, after each release, and when it is started by hand from the Actions tab (manual runs measure but do not publish). The cases are in `tests/e2e/scale/benchmarks/` (`run.sh B1 B2 B3`). It builds the CLI from the tested commit, measures one cold and three warm starts on a GitHub-hosted runner, and publishes an HTML report with tabs for warm and cold starts, per-service build times, the committed history and the environment: <https://flisk-sh.github.io/flisk/>.
+The workflow `benchmarks.yml` is switched off today (it sits in `.github/workflows-disabled/`), so the published report does not get newer. While it is on, it runs this benchmark on the restaurant example nightly on the latest `main`, after each release, and when it is started by hand from the Actions tab (manual runs measure but do not publish). The cases are in `tests/e2e/scale/benchmarks/` (`run.sh B1 B2 B3`). It builds the CLI from the tested commit, measures one cold and three warm starts on a GitHub-hosted runner, and publishes an HTML report with tabs for warm and cold starts, per-service build times, the committed history and the environment: <https://flisk-sh.github.io/flisk/>.
 
 The same page is built locally by `node scripts/benchmark/build-report.mjs --run <run dir> --out <dir>`; it needs no network access.
 

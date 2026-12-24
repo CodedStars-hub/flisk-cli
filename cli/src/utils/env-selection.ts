@@ -140,7 +140,7 @@ export function readEnvFileValues(path: string): Map<string, string> {
       ["Check the permissions of the env file"],
     );
   }
-  return parseEnv(content);
+  return parseEnv(content, { source: path });
 }
 
 /** The platform keys the file is missing, so the run would start without them. */
@@ -160,21 +160,23 @@ export function missingRequiredEnvKeys(values: Map<string, string>): string[] {
 export function selectEnvFile(
   projectRoot: string,
   requested: string,
-  options: { baseDir?: string } = {},
+  options: { baseDir?: string; requirePlatformKeys?: boolean } = {},
 ): SelectedEnvFile {
   const path = resolveEnvFilePath(projectRoot, requested, options);
   const values = readEnvFileValues(path);
-  const missing = missingRequiredEnvKeys(values);
-  if (missing.length > 0) {
-    throw new EnvFileError(
-      "ENV_FILE_INVALID",
-      `Env file ${requested} is missing ${missing.join(", ")}`,
-      [
-        "The selected env file replaces the project .env for this run, so it needs the same keys",
-        "Copy them from the project .env (they are per-project credentials)",
-        "Run without --env-file to use the project .env",
-      ],
-    );
+  if (options.requirePlatformKeys !== false) {
+    const missing = missingRequiredEnvKeys(values);
+    if (missing.length > 0) {
+      throw new EnvFileError(
+        "ENV_FILE_INVALID",
+        `Env file ${requested} is missing ${missing.join(", ")}`,
+        [
+          "The selected env file replaces the project .env for this run, so it needs the same keys",
+          "Copy them from the project .env (they are per-project credentials)",
+          "Run without --env-file to use the project .env",
+        ],
+      );
+    }
   }
   return {
     path,

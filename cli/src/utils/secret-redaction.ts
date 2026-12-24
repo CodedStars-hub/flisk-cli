@@ -100,7 +100,10 @@ export function secretValuesFromEnv(
   };
   for (const [name, value] of Object.entries(entries)) {
     if (!SECRET_NAME.test(name)) continue;
-    keep(value);
+    // A bare ${VAR} reference is a variable name, not a secret literal; keep only its expanded value.
+    if (typeof value !== "string" || !/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value.trim())) {
+      keep(value);
+    }
     if (typeof value === "string") keep(expandEnvValue(value, vars));
   }
   return found;

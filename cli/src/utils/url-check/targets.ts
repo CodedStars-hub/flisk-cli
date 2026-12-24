@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { DiscoveredResource } from "../../types/index.js";
+import { profilesOf } from "../profiles.js";
 import { isHealthCheckOptional } from "../service-manifest.js";
 import { resolveServiceUrl } from "../service-urls.js";
 import type { UrlFailureCause } from "./classify.js";
@@ -13,6 +14,8 @@ export interface UrlTarget {
   url: string;
   /** The service's declared port, named in the port-not-listening message. */
   port?: number;
+  /** Opt-in profiles from `service.json` so a Disabled-resource hint preserves `--profile`. */
+  profiles?: string[];
 }
 
 /** The per-URL result `flisk up` prints and carries in `flisk up --json` (`data.urls`). */
@@ -47,10 +50,14 @@ export function buildPrintedUrlTargets(
     const url = resolveServiceUrl(resource, ingressPort);
     if (!url) continue;
     const port = resource.config?.port;
-    targets.push({ service: resource.name, url, ...(port ? { port } : {}) });
+    const profiles = profilesOf(resource);
+    const meta = {
+      ...(port ? { port } : {}),
+      ...(profiles.length > 0 ? { profiles } : {}),
+    };
+    targets.push({ service: resource.name, url, ...meta });
     const healthUrl = printedHealthUrl(resource, url);
-    if (healthUrl)
-      targets.push({ service: resource.name, url: healthUrl, ...(port ? { port } : {}) });
+    if (healthUrl) targets.push({ service: resource.name, url: healthUrl, ...meta });
   }
   return targets;
 }

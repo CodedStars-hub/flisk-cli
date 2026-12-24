@@ -49,6 +49,16 @@ export declare function portRangeFindings(dir: string, files: string[], readFile
  * when `flisk-import` neither translated nor listed them in `keys not translated:` (#629, #637).
  */
 export declare function untranslatedContainerKeyFindings(dir: string, files: string[], importerStdout: string, readFile?: (path: string) => string | null): CoverageFinding[];
+/**
+ * Reports a Compose `network_mode` the importer neither translated nor named (#595). The
+ * imported service runs on the default Flisk network, so `service:<name>` no longer shares
+ * that service's network namespace (localhost stops reaching it) and `host`/`none` lose
+ * their meaning, all silently without this finding. Report only: translating
+ * `service:<name>` to `sidecarOf` is left to the importer. A service whose `network_mode` or
+ * `sidecarOf` the plan already names is left out; the others are still reported. The default
+ * `bridge` mode matches the Flisk network closely enough to stay unreported.
+ */
+export declare function networkModeFindings(dir: string, files: string[], importerStdout: string, readFile?: (path: string) => string | null): CoverageFinding[];
 /** Reports `depends_on` conditions like `service_completed_successfully` that Flisk downgrades (#606). */
 export declare function dependsOnConditionFindings(dir: string, files: string[], readFile?: (path: string) => string | null): CoverageFinding[];
 /** Extracts top-level `include:` file paths from a Compose file. */

@@ -9,9 +9,7 @@ import { NATIVE_CONTAINER_LABEL } from "../native-container.js";
  * before the container ever starts, so restarting only repeats the error and hides it behind "kept exiting".
  */
 export type DockerStartupError =
-  | { kind: "port"; port: number }
-  | { kind: "mount" }
-  | { kind: "image" };
+  { kind: "port"; port: number } | { kind: "mount" } | { kind: "image" };
 
 /** Exit code `docker run` uses when the daemon refused to create or start the container. */
 export const DOCKER_RUN_FAILED_EXIT = 125;

@@ -1,5 +1,6 @@
 import type { DiscoveredResource, HostPortPlan, LocalOverride } from "../types/index.js";
 import { type CheckoutIdentity } from "../utils/checkout-id.js";
+import type { ContainerRuntimeStatus } from "../utils/docker.js";
 import { type SelectedEnvFile } from "../utils/env-selection.js";
 import { FliskError } from "../utils/errors.js";
 import { type JsonEmitter, type JsonError } from "../utils/json-output.js";
@@ -74,7 +75,9 @@ export declare function waitForTiltUi(port: number, timeoutMs?: number): Promise
  *
  * @throws FliskError when the file cannot be used; the run stops before it starts
  */
-export declare function selectRunEnvFile(projectRoot: string | null, requested: string | undefined): SelectedEnvFile | undefined;
+export declare function selectRunEnvFile(projectRoot: string | null, requested: string | undefined, options?: {
+    requirePlatformKeys?: boolean;
+}): SelectedEnvFile | undefined;
 /**
  * Shared error builder for `up --json` (#4522).
  * Ensures `suggestions` is always a present string[] array.
@@ -105,7 +108,9 @@ export interface NativeUpSelection {
  * Tilt runs that Tiltfile through the generated wrapper, whatever its services declare. Refuses (through `fail`) an unknown
  * stack or service, an invalid service.json, and a run that would mix native and container services.
  */
-export declare function selectNativeRun(stackName: string | undefined, only: string[] | undefined, fail: UpRun["fail"], cwd?: string): NativeUpSelection | null;
+export declare function selectNativeRun(stackName: string | undefined, only: string[] | undefined, fail: UpRun["fail"], cwd?: string, options?: {
+    database?: boolean;
+}): NativeUpSelection | null;
 /** Flags and environment of this run, for the fast no-op decision. */
 export declare function fastNoopFlags(options: Record<string, unknown>, stackName: string | undefined, configuredTiltPort: number | undefined): FastNoopFlags;
 /**
@@ -168,6 +173,8 @@ export interface UpRun {
     readonly projectWarnings: string[];
     /** The low-disk field the disk guard produced, reported with the --json result. */
     diskWarning: Record<string, unknown> | undefined;
+    /** The Docker runtime status the machine preflight already confirmed, so the Tilt check does not probe it again (#861). */
+    containerRuntimeStatus?: ContainerRuntimeStatus;
     /** Warn-level disk lines held back until selection validates the stack, so a usage error prints first (#97). */
     pendingDiskWarning?: string[];
     /** The one refusal path: emit the error's machine form, print it and exit. */
@@ -279,6 +286,12 @@ export declare function createUpRun(stackName: string | undefined, options: UpOp
  * The empty-project refusal happens here too, before Tilt starts Traefik and Postgres for nothing (#3781).
  */
 export declare function containerServiceSelection(run: UpRun): void;
+/**
+ * Returns the requested `--profile` names whose services in `servicesToStart` are missing or Disabled in the running
+ * Tilt UIResources snapshot (`tilt get uiresources -o json`). Returns an empty list when every profiled service is
+ * already active.
+ */
+export declare function findMissingProfilesOnRunningTilt(servicesToStart: readonly DiscoveredResource[], requestedProfiles: readonly string[], uiResourcesJson: string | null): string[];
 /**
  * The `flisk up` pipeline in order: the gates every run passes before a runtime is chosen, the runtime branches that
  * end the run early (git clone, --wait, fast no-op, inferred Node project, native run), and the container path.

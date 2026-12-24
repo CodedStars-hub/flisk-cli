@@ -165,6 +165,10 @@ Write a short imperative sentence that says what the commit does, such as "Honor
 
 Do not bump the version in `package.json` or `cli/package.json`. CI opens a `Release x.y.z (automatic version bump)` commit after a release, and [the release workflow skips those commits](../.github/workflows/release-binaries.yml) so they cannot publish an empty next version. A hand-edited version fights that flow.
 
+### Changelog entry
+
+If your change matters to someone who uses Flisk, add one small file to [`docs/changelog.d/`](../docs/changelog.d/README.md) with a line that starts with `- `. Do not edit `docs/CHANGELOG.md`: every open pull request would conflict with yours there. If you already did, `node scripts/changelog.mjs move` fixes it.
+
 ### A first pull request, end to end
 
 1. Pick an issue from [good first issues](https://github.com/flisk-sh/flisk-cli/labels/good%20first%20issue) or [help wanted](https://github.com/flisk-sh/flisk-cli/labels/help%20wanted), then comment `I'll take this` so the bot assigns it to you (see [Find something to work on](#find-something-to-work-on)).
@@ -200,6 +204,10 @@ node scripts/pr-readiness.mjs 123
 
 An automated merge pass runs that command and merges only on exit code 0 (1 means not ready, 2 means it could not tell).
 
+### Checks before a push
+
+`bun install` (or `npm install`) turns on a pre-push hook. In a few seconds it checks what most often fails in CI: the sign-off, lint, a stale `cli/dist` and the changelog entry. Each failure prints the command that fixes it. If you already have hooks of your own, they stay on; run `git config core.hooksPath .githooks` to use these. `git push --no-verify` skips the checks once. Why: [ADR](../docs/design/adr-pre-push-checks.md).
+
 ### What CI runs, and how to reproduce it
 
 [03-open-a-pr.md](../docs/contributing/03-open-a-pr.md#what-github-runs) has the current job list. In short:
@@ -209,10 +217,10 @@ An automated merge pass runs that command and merges only on exit code 0 (1 mean
 | Lint, typecheck, fuzz, schema (`ci.yml`) | `bun run typecheck` and `bun run lint` from the repository root |
 | CLI unit tests (`ci.yml`) | `bun run test`; add `-- <filter>` to run one file |
 | `cli/dist` is current (`ci.yml`) | `cd cli && npm run check:dist` after any `cli/src/` change; commit the changed `cli/dist/` files |
-| Quickstart E2E (`e2e-journeys.yml`) | `make test-e2e GROUP=journeys SUITE=quickstart` (needs Docker, Tilt and a built CLI) |
+| Quickstart E2E: not run on pull requests (`e2e-journeys.yml` is switched off), only on a release candidate | `make test-e2e GROUP=journeys SUITE=quickstart` (needs Docker, Tilt and a built CLI) |
 | Spell check and other quick checks (`ci.yml`) | `typos --config .github/_typos.toml`; see [Spell check](#spell-check) |
 
-Docs-only pull requests still run the always-on CI jobs; the Quickstart E2E suite runs only when a changed path matches it. If a required check fails, read its log, fix the cause on the same branch and push again.
+Docs-only pull requests still run the always-on CI jobs. No live-stack E2E suite runs on a pull request today, so run the one your change touches yourself. If a required check fails, read its log, fix the cause on the same branch and push again.
 
 ### AI-assisted contributions
 
@@ -307,7 +315,7 @@ npm --prefix cli run build
 git add -f cli/dist cli/src/commands/command-specs.generated.ts
 ```
 
-The CI bot can rebuild `cli/dist/` and push it for pull requests from this repository. It cannot push to pull requests from forks, so if you opened yours from a fork, run the one-line rebuild command above and push the commit yourself.
+The CI bot can rebuild `cli/dist/` and push it for pull requests from this repository. It cannot push to pull requests from forks, so from a fork you may leave the compiled files out: a bot rebuilds them on `main` after the merge. If you do commit them, they must match the build.
 
 Related contributor DX tracking: committed build output ([#466](https://github.com/flisk-sh/flisk-cli/issues/466)), `cli/README.md` conflict hotspots ([#458](https://github.com/flisk-sh/flisk-cli/issues/458)), and a single local verify command ([#463](https://github.com/flisk-sh/flisk-cli/issues/463)).
 

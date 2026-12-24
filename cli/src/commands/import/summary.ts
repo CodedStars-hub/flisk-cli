@@ -43,6 +43,7 @@ const FEATURE_ANCHORS: ReadonlyArray<readonly [RegExp, string]> = [
     "cov-env-interpolation",
   ],
   [/build\.cache_from/, "cov-build-cache-from"],
+  [/network_mode/, "cov-network-mode"],
   [/it is outside the project\b/, "cov-outside-project"],
 ];
 
@@ -270,6 +271,7 @@ export function importCoverageSummary(
     ...envFindings.dropped,
     ...buildCacheFromFindings(options.dir, files, options.readFile),
     ...serviceSecretsConfigsFindings(options.dir, files, options.readFile),
+    ...networkModeFindings(options.dir, files, importerStdout, options.readFile),
   );
   coverage.byDesign.push(...buildTargetAndArgs.byDesign);
   coverage.approximated.push(...envFindings.approximated);
@@ -379,6 +381,119 @@ export function untranslatedContainerKeyFindings(
       if (!seen.has(label)) {
         seen.add(label);
         findings.push({ label, anchor: TABLE_ANCHOR });
+      }
+    }
+  }
+  return findings;
+}
+
+/** The services whose `network_mode` or `sidecarOf` the printed plan already names: in their block, or at the start of the line. */
+function servicesWithNetworkNote(importerStdout: string): Set<string> {
+  const named = new Set<string>();
+  let service = "";
+  for (const line of importerStdout.split("\n")) {
+    const header = SERVICE_HEADER.exec(line);
+    if (header) service = header[1];
+    else if (!line.trim()) service = "";
+    if (!/network_mode|sidecarOf/.test(line)) continue;
+    const lead = /^\s*(?:service\s+)?"?([\w.-]+)"?\s*[:(]/.exec(line)?.[1];
+    if (lead && lead !== "note" && lead !== "network_mode" && lead !== "sidecarOf") named.add(lead);
+    else if (service) named.add(service);
+  }
+  return named;
+}
+
+const NETWORK_MODE_FIELD = /^\s*network_mode\s*:\s*(.*)$/;
+
+/** What the user must change for one untranslated `network_mode` value. */
+function networkModeGuidance(service: string, value: string): string {
+  if (value.startsWith("service:")) {
+    const target = value.slice("service:".length);
+    return (
+      `${service} gets its own network namespace, so call ${target} by its service name ` +
+      "instead of localhost"
+    );
+  }
+  if (value.startsWith("container:")) {
+    const target = value.slice("container:".length);
+    return (
+      `${service} gets its own network namespace, so call ${target} by its service name ` +
+      "instead of localhost"
+    );
+  }
+  if (value === "host") {
+    return (
+      `${service} runs on the default Flisk network instead of the host network, so publish ` +
+      "the ports it needs and call other services by name"
+    );
+  }
+  if (value === "none") {
+    return (
+      `${service} runs on the default Flisk network instead of having no network, so remove ` +
+      "network_mode or keep it out of the imported stack if it must stay isolated"
+    );
+  }
+  return `${service} runs on the default Flisk network; check service.json and adjust its networking`;
+}
+
+/**
+ * Reports a Compose `network_mode` the importer neither translated nor named (#595). The
+ * imported service runs on the default Flisk network, so `service:<name>` no longer shares
+ * that service's network namespace (localhost stops reaching it) and `host`/`none` lose
+ * their meaning, all silently without this finding. Report only: translating
+ * `service:<name>` to `sidecarOf` is left to the importer. A service whose `network_mode` or
+ * `sidecarOf` the plan already names is left out; the others are still reported. The default
+ * `bridge` mode matches the Flisk network closely enough to stay unreported.
+ */
+export function networkModeFindings(
+  dir: string,
+  files: string[],
+  importerStdout: string,
+  readFile: (path: string) => string | null = (path) =>
+    existsSync(path) ? readFileSync(path, "utf-8") : null,
+): CoverageFinding[] {
+  const handled = servicesWithNetworkNote(importerStdout);
+  const findings: CoverageFinding[] = [];
+  const seen = new Set<string>();
+  for (const file of files) {
+    const text = readFile(join(dir, file));
+    if (!text) continue;
+    let inServices = false;
+    let serviceIndent = -1;
+    let fieldIndent = -1;
+    let service = "";
+    for (const rawLine of text.split("\n")) {
+      const line = stripYamlComment(rawLine).trimEnd();
+      if (!line.trim()) continue;
+      const indent = line.length - line.trimStart().length;
+      if (indent === 0) {
+        inServices = SERVICES_KEY.test(line);
+        serviceIndent = -1;
+        fieldIndent = -1;
+        service = "";
+        continue;
+      }
+      if (!inServices) continue;
+      if (serviceIndent === -1) serviceIndent = indent;
+      if (indent === serviceIndent) {
+        const key = SERVICE_KEY.exec(line);
+        service = key ? (key[1] ?? key[2] ?? key[3] ?? "") : "";
+        fieldIndent = -1;
+        continue;
+      }
+      if (!service) continue;
+      if (fieldIndent === -1) fieldIndent = indent;
+      if (indent !== fieldIndent) continue;
+      const field = NETWORK_MODE_FIELD.exec(line);
+      if (!field) continue;
+      const value = field[1].trim().replace(/^["']|["']$/g, "");
+      if (!value || value === "bridge" || value === "default" || handled.has(service)) continue;
+      const label =
+        `${service}: network_mode "${value}" is not translated; ` +
+        networkModeGuidance(service, value);
+      if (!seen.has(label)) {
+        seen.add(label);
+        findings.push({ label, anchor: "cov-network-mode" });
       }
     }
   }

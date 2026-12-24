@@ -100,8 +100,9 @@ describe("pruneProjectNetworks", () => {
       calls.push(args);
       if (args[1] === "ls")
         return "bridge\r\nshop_backend\r\nshop_database\r\nother_backend\r\nshop_proxy\r\n";
-      if (args[2] === "shop_database") {
+      if (args.includes("shop_database")) {
         throw Object.assign(new Error("x"), {
+          stdout: "shop_backend\nshop_proxy\n",
           stderr:
             "Error response from daemon: network shop_database has active endpoints\nsecond line",
         });
@@ -116,9 +117,35 @@ describe("pruneProjectNetworks", () => {
         reason: "Error response from daemon: network shop_database has active endpoints",
       },
     ]);
-    const removed = calls.filter((a) => a[1] === "rm").map((a) => a[2]);
-    expect(removed).not.toContain("other_backend");
-    expect(removed).not.toContain("bridge");
+    const rmCalls = calls.filter((a) => a[1] === "rm");
+    // One batched rm for every existing project network (#872): ls + rm = 2 docker spawns.
+    expect(rmCalls).toEqual([["network", "rm", "shop_backend", "shop_database", "shop_proxy"]]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("keeps each refused network with its own stderr reason from the batched rm (#872)", () => {
+    const runner = vi.fn((_cmd: string, args: string[]) => {
+      if (args[1] === "ls") return "shop_backend\nshop_database\nshop_proxy\n";
+      throw Object.assign(new Error("x"), {
+        stdout: "shop_proxy\n",
+        stderr: [
+          "Error response from daemon: network shop_backend has active endpoints",
+          "Error response from daemon: network shop_database has active endpoints",
+        ].join("\n"),
+      });
+    });
+    const result = pruneProjectNetworks("shop", runner);
+    expect(result.removed).toEqual(["shop_proxy"]);
+    expect(result.kept).toEqual([
+      {
+        name: "shop_backend",
+        reason: "Error response from daemon: network shop_backend has active endpoints",
+      },
+      {
+        name: "shop_database",
+        reason: "Error response from daemon: network shop_database has active endpoints",
+      },
+    ]);
   });
 
   it("handles errors where stderr is a Buffer", () => {

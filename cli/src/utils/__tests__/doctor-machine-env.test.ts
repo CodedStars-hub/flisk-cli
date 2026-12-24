@@ -54,4 +54,15 @@ describe("doctor environment check before the first flisk up", () => {
     expect(result.didPass).toBe(false);
     expect(result.message).toMatch(/Invalid env variables: DB_PASSWORD is set but empty/);
   });
+
+  it("reports an unterminated quoted value instead of throwing", () => {
+    makeProject('TILT_ENV=dev\nNOTE="first line\nsecond line\nDB_PASSWORD=secret\n');
+
+    const result = checkEnvironmentVariables();
+
+    expect(result.didPass).toBe(false);
+    expect(result.message).toMatch(/Unterminated quoted value for NOTE/);
+    expect(result.message).toMatch(/at line 2/);
+    expect(result.fix).toMatch(/Close the " quote on the NOTE value/);
+  });
 });

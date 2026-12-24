@@ -49,7 +49,7 @@ Your rank is simply the hardest tier you have had merged. Merge a 7 kyu and you 
 The map is generated from the issue labels (`island: ...`, with `tracking` issues skipped):
 
 ```bash
-node scripts/journey-map.mjs   # needs the gh CLI, rewrites docs/journey/map.svg and hacktoberfest.svg (CI publishes them daily to the `journey-map` branch)
+node scripts/journey-map.mjs   # needs the gh CLI, rewrites docs/journey/map.svg and hacktoberfest.svg (the workflow that published them daily to the `journey-map` branch, `journey-map.yml`, is switched off today)
 ```
 
 The same workflow adds the Hacktoberfest map to every open `hacktoberfest` issue (daily, and when the label is applied) with `scripts/hacktoberfest-embed.mjs`; issues that already show it are skipped.

@@ -18,6 +18,7 @@ export {
   formatUrlFailures,
   probeUrl,
   tiltResourceHasExited,
+  tiltResourceIsDisabled,
   URL_CHECK_CONCURRENCY,
   URL_CHECK_DEADLINE_MS,
   URL_PROBE_TIMEOUT_MS,

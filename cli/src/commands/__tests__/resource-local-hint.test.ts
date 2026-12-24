@@ -48,42 +48,84 @@ function createdManifest(root: string, name: string) {
   ) as Record<string, unknown>;
 }
 
-// #3687: `flisk resource <name> --yes` in a local-processes project scaffolded a Dockerfile service, printed
-// `flisk up app` as the next step, and that `flisk up` then refused the mixed runtimes. The command now warns
-// about the mismatch and points at --local instead of naming `flisk up` as a next step.
-describe("resource in a local-processes project (#3687)", () => {
-  it("warns that a new backend cannot join `flisk up` and points at --local", async () => {
+// #995: `flisk resource <name> --yes` in a local-processes project scaffolded a Dockerfile service, and
+// `flisk up` then refused the mixed runtimes for the whole project. The scaffold now follows the project
+// runtime: local by default in a local project, Docker by default elsewhere, and an explicit --docker in
+// a local project is refused before anything is written.
+describe("resource in a local-processes project (#995)", () => {
+  it("scaffolds a local backend by default and says so", async () => {
     const root = createTempProject(nativeProjectSpec());
     const result = await runResource(root, ["probe-api", "--yes"]);
 
     expect(result.status ?? 0).toBe(0);
     expect(result.stdout).toContain("runs as local processes");
-    expect(result.stdout).toContain("has a Dockerfile and cannot join `flisk up`");
-    expect(result.stdout).toContain("flisk resource probe-api --local --yes");
-    expect(result.stdout).not.toContain("flisk up app");
-    expect(existsSync(join(root, "services", "app", "probe-api"))).toBe(true);
-    expect(createdManifest(root, "probe-api").command).toBeUndefined();
+    expect(result.stdout).toContain("scaffolding probe-api as a local process");
+    expect(result.stdout).not.toContain("Delete it and run again");
+    expect(result.stdout).toContain("flisk up app");
+    expect(existsSync(join(root, "services", "app", "probe-api", "Dockerfile"))).toBe(false);
+    expect(createdManifest(root, "probe-api").command).toBeTypeOf("string");
   });
 
-  it("warns that a new frontend cannot join `flisk up` and names --type frontend", async () => {
+  it("scaffolds a local frontend by default", async () => {
     const root = createTempProject(nativeProjectSpec());
     const result = await runResource(root, ["probe-web", "--type", "frontend", "--yes"]);
 
     expect(result.status ?? 0).toBe(0);
-    expect(result.stdout).toContain("runs as local processes");
-    expect(result.stdout).toContain("flisk resource probe-web --type frontend --local --yes");
-    expect(result.stdout).not.toContain("flisk up app");
+    expect(result.stdout).toContain("scaffolding probe-web as a local process");
+    expect(result.stdout).toContain("flisk up app");
+    expect(existsSync(join(root, "services", "app", "probe-web", "Dockerfile"))).toBe(false);
+    expect(createdManifest(root, "probe-web").command).toBeTypeOf("string");
   });
 
-  it("warns that a new agent cannot join `flisk up` and names --type agent", async () => {
+  it("scaffolds a local agent by default", async () => {
     const root = createTempProject(nativeProjectSpec());
     const result = await runResource(root, ["probe-bot", "--type", "agent", "--yes"]);
 
     expect(result.status ?? 0).toBe(0);
-    expect(result.stdout).toContain("runs as local processes");
-    expect(result.stdout).toContain("has a Dockerfile and cannot join `flisk up`");
-    expect(result.stdout).toContain("flisk resource probe-bot --type agent --local --yes");
-    expect(result.stdout).not.toContain("flisk up app");
+    expect(result.stdout).toContain("scaffolding probe-bot as a local process");
+    expect(result.stdout).toContain("flisk up app");
+    expect(existsSync(join(root, "services", "app", "probe-bot", "Dockerfile"))).toBe(false);
+    expect(createdManifest(root, "probe-bot").command).toBeTypeOf("string");
+  });
+
+  it("refuses an explicit --docker in a local project without writing files", async () => {
+    const root = createTempProject(nativeProjectSpec());
+    const result = await runResource(root, ["probe-api", "--docker", "--yes"]);
+
+    expect(result.status ?? 0).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain("--docker");
+    expect(result.stdout + result.stderr).toContain("Nothing was written");
+    expect(existsSync(join(root, "services", "app", "probe-api"))).toBe(false);
+  });
+
+  it("refuses --feature prisma in a local project without writing files", async () => {
+    const root = createTempProject(nativeProjectSpec());
+    const result = await runResource(root, ["probe-api", "--feature", "prisma", "--yes"]);
+
+    expect(result.status ?? 0).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain("prisma");
+    expect(existsSync(join(root, "services", "app", "probe-api"))).toBe(false);
+    expect(existsSync(join(root, "services", "app", "probe-api-migrator"))).toBe(false);
+  });
+
+  it("keeps the Docker default in a Docker project, with and without --docker", async () => {
+    for (const extra of [[], ["--docker"]]) {
+      const root = createTempProject({
+        projectJson: PROJECT_JSON,
+        stacks: {
+          app: {
+            web: { appType: "frontend", port: 3000 },
+            api: { appType: "backend", port: 4000 },
+          },
+        },
+      });
+      const result = await runResource(root, ["probe-api", ...extra, "--yes"]);
+
+      expect(result.status ?? 0).toBe(0);
+      expect(result.stdout).not.toContain("scaffolding probe-api as a local process");
+      expect(result.stdout).toContain("flisk up app");
+      expect(createdManifest(root, "probe-api").command).toBeUndefined();
+    }
   });
 
   it("scaffolds a local-process agent with --local: a command, no Dockerfile, a localhost bind", async () => {
@@ -131,7 +173,7 @@ describe("resource in a local-processes project (#3687)", () => {
     expect(existsSync(join(root, "services", "app", "probe-pg", "Dockerfile"))).toBe(false);
   });
 
-  it("still warns when the project also runs an image-based container", async () => {
+  it("still defaults to local when the project also runs an image-based container", async () => {
     const root = createTempProject(
       nativeProjectSpec({
         stacks: {
@@ -146,8 +188,9 @@ describe("resource in a local-processes project (#3687)", () => {
     const result = await runResource(root, ["probe-api", "--yes"]);
 
     expect(result.status ?? 0).toBe(0);
-    expect(result.stdout).toContain("flisk resource probe-api --local --yes");
-    expect(result.stdout).not.toContain("flisk up app");
+    expect(result.stdout).toContain("scaffolding probe-api as a local process");
+    expect(result.stdout).toContain("flisk up app");
+    expect(createdManifest(root, "probe-api").command).toBeTypeOf("string");
   });
 
   it("prints no warning for a --local backend, and keeps `flisk up` in the next steps", async () => {

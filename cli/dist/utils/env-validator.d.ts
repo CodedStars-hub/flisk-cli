@@ -21,8 +21,17 @@ export interface EnvKeyOptions {
  * instead of from a second list.
  */
 export declare const COMPLETED_ENV_VARS: string[];
-/** Parses the Compose-compatible subset used by Flisk for project environment files. */
-export declare function parseEnv(content: string): Map<string, string>;
+/**
+ * Parses the Compose-compatible subset used by Flisk for project environment files. A quoted
+ * value may span physical lines (a PEM key, a certificate, pretty-printed JSON), so `flisk run`
+ * and the local-process `flisk up` path, which both read through here, hand a child process the
+ * same value Compose gives the container.
+ *
+ * @throws FliskError when a quoted value is never closed, naming the source and the line it starts on
+ */
+export declare function parseEnv(content: string, options?: {
+    source?: string;
+}): Map<string, string>;
 export declare function generateEnvFile(options?: EnvKeyOptions): string;
 export declare function validateEnvFile(projectRoot: string, options?: EnvKeyOptions): {
     missing: string[];

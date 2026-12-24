@@ -69,6 +69,7 @@ Run `make help` to inspect all available targets:
 - Agent contracts location: Agent-facing contracts (`llms.txt`, `llms-full.txt`, and the AI agents guide) live in `docs/agents/`; keep them there, not in the repo root.
 - Repo-change playbooks: `docs/agents/add-a-command.md` and `docs/agents/add-a-doctor-check.md` are the numbered recipes for common changes. Follow them when adding a command or a doctor check, and link new playbooks from both this file and `.github/CONTRIBUTING.md`.
 - The one-command demo is P1: `npx @flisk-sh/flisk demo` is the first thing a new user runs, so a regression in it outranks every other task. Its CI suite is `tests/e2e/journeys/demo` (check "🎬 Demo command, run twice"). It runs the demo twice, because the second run meets the first run's Docker volumes, and runs it with Docker not running (cases N1-N3), where the demo must fall back to the three-service app (website, API, kitchen worker) as local processes (`cli/src/utils/native-demo.ts`, `cli/templates/demo-native/`). Native Windows runs that fallback too (`tests/e2e/platforms/windows` W5). Keep it passing, and extend it when the demo's behaviour changes.
+- Changelog: a change users notice gets its own file in `docs/changelog.d/` (see [its README](docs/changelog.d/README.md)). Do not add lines to `docs/CHANGELOG.md`; `node scripts/changelog.mjs move` fixes a branch that did.
 - Never commit secrets or `.env`: Keep credentials, API keys, and environment overrides out of version control.
 - Sign off commits: All commits must be signed off (`git commit -s`) to comply with the Developer Certificate of Origin (DCO).
 
@@ -94,3 +95,15 @@ This repo is worked on by several agents at once. To keep their runs independent
 - Never share `cli/dist/` rebuilds: each agent runs `npm --prefix cli run build` in its own worktree and commits only its own output.
 - Rebase on `main` before `npm --prefix cli run check:dist`, so the dist check compares against the newest source.
 - Safe to run in parallel across worktrees: `npm run typecheck`, `npm --prefix cli run lint`, `npm --prefix cli test` and `npm run check:static`; they write only inside their own worktree.
+
+<!-- gel:principles:start -->
+## Flisk principles
+
+These hold for every Flisk repository. This repository's own documents win where they differ.
+
+- Before you change what a person sees, or decide what to build: [product principles](https://github.com/flisk-sh/.github/blob/main/docs/PRODUCT.md) and [design principles](https://github.com/flisk-sh/.github/blob/main/docs/DESIGN.md).
+- Before you add or judge a security measure: the [threat model](https://github.com/flisk-sh/.github/blob/main/docs/SECURITY.md). It says what we accept, too.
+- Before you open a pull request: run `/code-review` on the change and check the result in the running product ([why](https://github.com/flisk-sh/.github/blob/main/docs/adr/0009-claude-reviews-and-the-merge-job-approves.md)).
+
+GEL writes this block. Change it [in flisk-sh/gel](https://github.com/flisk-sh/gel/blob/main/lib/batch/principles.mjs).
+<!-- gel:principles:end -->

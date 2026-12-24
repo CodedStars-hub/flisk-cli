@@ -260,6 +260,91 @@ describe("choosing the native runtime for flisk up", () => {
       }),
     );
   });
+  it("leaves a registered SDK out of the native run and the mixed-runtime refusal", () => {
+    const root = createTempProject({
+      files: {
+        "api/service.json": JSON.stringify(native("api")),
+        "shared/service.json": JSON.stringify({
+          appName: "shared",
+          appType: "sdk",
+          schemaVersion: 1,
+        }),
+      },
+    });
+    expect(selectNativeRun(undefined, undefined, fail, root)).toMatchObject({
+      selected: [expect.objectContaining({ name: "api" })],
+    });
+    // `--only api shared` runs api alone: the SDK is neither started nor counted.
+    expect(selectNativeRun(undefined, ["api", "shared"], fail, root)).toMatchObject({
+      selected: [expect.objectContaining({ name: "api" })],
+    });
+  });
+
+  it("does not list a registered SDK among the dependencies of an --only native run", () => {
+    const root = createTempProject({
+      files: {
+        "api/service.json": JSON.stringify(native("api", { dependsOn: ["shared"] })),
+        "shared/service.json": JSON.stringify({
+          appName: "shared",
+          appType: "sdk",
+          schemaVersion: 1,
+        }),
+      },
+    });
+    expect(selectNativeRun(undefined, ["api"], fail, root)).toMatchObject({
+      selected: [expect.objectContaining({ name: "api" })],
+      dependencies: [],
+    });
+  });
+
+  it("refuses an --only selection of only an SDK as nothing to start, not as a mixed run", () => {
+    const root = createTempProject({
+      files: {
+        "api/service.json": JSON.stringify(native("api")),
+        "shared/service.json": JSON.stringify({
+          appName: "shared",
+          appType: "sdk",
+          schemaVersion: 1,
+        }),
+      },
+    });
+    expect(() => selectNativeRun(undefined, ["shared"], fail, root)).toThrow(
+      expect.objectContaining({
+        code: "NOTHING_TO_START",
+        message: expect.stringContaining("shared is an SDK"),
+      }),
+    );
+  });
+
+  it("does not blame a registered SDK in a mixed refusal", () => {
+    const root = createTempProject({
+      files: {
+        "api/service.json": JSON.stringify(native("api")),
+        "shared/service.json": JSON.stringify({
+          appName: "shared",
+          appType: "sdk",
+          schemaVersion: 1,
+        }),
+        "worker/service.json": JSON.stringify({
+          appName: "worker",
+          appType: "worker",
+          stack: "shop",
+          schemaVersion: 1,
+          dockerfile: "Dockerfile",
+        }),
+      },
+    });
+    let refusal: Refused | undefined;
+    try {
+      selectNativeRun(undefined, ["worker"], fail, root);
+    } catch (error) {
+      refusal = error as Refused;
+    }
+    expect(refusal?.code).toBe("MIXED_RUNTIME");
+    expect(refusal?.message).toContain("worker");
+    expect(refusal?.message).not.toContain("shared");
+  });
+
   describe("a project that wraps its own Tiltfile", () => {
     // What `flisk import tiltfile` (flisk-import) writes to .flisk/project.json.
     const wrapsTiltfile = {
@@ -312,6 +397,22 @@ describe("choosing the native runtime for flisk up", () => {
         isNewProject: false,
         selected: [expect.objectContaining({ name: "api" })],
       });
+    });
+
+    it("skips unreferenced shared database resources when database is false (--no-database) (#1256)", () => {
+      const root = createTempProject({
+        stacks: {
+          main: {
+            api: native("api"),
+            db: { appType: "database", type: "database", framework: "postgres", schemaVersion: 1 },
+          },
+        },
+      });
+      expect(() => selectNativeRun(undefined, undefined, fail, root)).toThrow(
+        /shared database resource/,
+      );
+      const selection = selectNativeRun(undefined, undefined, fail, root, { database: false });
+      expect(selection?.selected.map((s) => s.name)).toEqual(["api"]);
     });
   });
 });

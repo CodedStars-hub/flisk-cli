@@ -22,7 +22,7 @@ import { projectConfigEnablesVerdaccio } from "../utils/doctor/process.js";
 import { getDeferredResourceNames, summarizeTiltBuildError } from "../utils/doctor-runtime.js";
 import { checkLiteralPorts, listTiltInstances } from "../utils/doctor-wiring.js";
 import { applyEnvFileSelection, assertEngineSupportsEnvFile, EnvFileError, envFileWarning, PROJECT_ENV_FILE_VAR, selectEnvFile, } from "../utils/env-selection.js";
-import { completeEnvFile, scopeCheckoutEnvFile } from "../utils/env-validator.js";
+import { completeEnvFile, scopeCheckoutEnvFile, validateEnvFile } from "../utils/env-validator.js";
 import { errorFactories, FliskError, getErrorMessage, NO_RESOURCES_SUGGESTIONS, requireProjectBeforeDocker, requireProjectRoot, runCommand, showError, showErrorAndExit, withTiltCheck, } from "../utils/errors.js";
 import { ensureSmokeRecordsIgnored } from "../utils/file-helpers.js";
 import { enforceFliskVersionGate } from "../utils/flisk-version-gate.js";
@@ -38,7 +38,7 @@ import { collectRequiredModels, runModelPreflight } from "../utils/model-preflig
 import { isNativeContainerService, shellQuote } from "../utils/native-container.js";
 import { findFreePort } from "../utils/native-demo.js";
 import { hasNearbyServiceJson } from "../utils/native-project.js";
-import { formatImageOnlyRuntimeRefusal, formatMixedRuntimeRefusal, isNativeProject, isNativeService, resolveRuntimeMode, } from "../utils/native-service.js";
+import { formatImageOnlyRuntimeRefusal, formatMixedRuntimeRefusal, isNativeProject, isNativeService, isSdkResource, resolveRuntimeMode, } from "../utils/native-service.js";
 import { runNativeUp } from "../utils/native-up.js";
 import { nativeWindowsStackRefusal } from "../utils/native-windows.js";
 import { findProjectRoot, getPackageVersion } from "../utils/paths.js";
@@ -46,7 +46,7 @@ import { findAvailablePort } from "../utils/port-assignment.js";
 import { createPortClaimer } from "../utils/port-claims.js";
 import { formatPortFallbackNotice } from "../utils/port-fallback-notice.js";
 import { findPortContainer, findPortOccupant } from "../utils/port-occupant.js";
-import { applyProfiles, declaredProfiles, describeSkipped, } from "../utils/profiles.js";
+import { applyProfiles, declaredProfiles, describeSkipped, profilesOf, } from "../utils/profiles.js";
 import { findForeignContainerOwners, upOwnerRefusal } from "../utils/project-owner.js";
 import { readProjectJson } from "../utils/project-reader.js";
 import { projectNameAt, recordProjectRoot } from "../utils/project-registry.js";
@@ -82,7 +82,7 @@ import { evaluateTiltReadiness, getDisabledHealthResourceNames, getOptionalHealt
 import { serviceTimings } from "../utils/up-timings.js";
 import { defaultUpWaitDeps, failedWaitMessages, fetchUnhealthyReport, formatUnhealthyLogTails, parseWaitTimeout, unhealthyLogTails, upAndWait, withServiceHealthReport, withUnhealthyLogs, } from "../utils/up-wait.js";
 import { unhealthyWaitServiceNames, upWaitServiceHealth, } from "../utils/up-wait-health.js";
-import { buildPrintedUrlTargets, checkPrintedUrls, formatUrlFailures, healthUrlOf, printedHealthUrl, tiltResourceHasExited, urlFailureSuggestions, } from "../utils/url-check.js";
+import { buildPrintedUrlTargets, checkPrintedUrls, formatUrlFailures, healthUrlOf, printedHealthUrl, tiltResourceHasExited, tiltResourceIsDisabled, urlFailureSuggestions, } from "../utils/url-check.js";
 import { enableDiscoveredStacks, writeDefaultProjectConfig } from "./project.js";
 export function formatUpSuccess(port, options = {}) {
     const { appUrls = [], serviceHealth = [], showLogsHint = serviceHealth.length > 0 } = options;
@@ -255,13 +255,13 @@ export function waitForTiltUi(port, timeoutMs = 30_000) {
  *
  * @throws FliskError when the file cannot be used; the run stops before it starts
  */
-export function selectRunEnvFile(projectRoot, requested) {
+export function selectRunEnvFile(projectRoot, requested, options = {}) {
     if (requested === undefined)
         return undefined;
     if (!projectRoot) {
         throw errorFactories.notInProject();
     }
-    const selection = selectEnvFile(projectRoot, requested);
+    const selection = selectEnvFile(projectRoot, requested, options);
     // A project created before this option vendored an engine that ignores the selection, so the run
     // would silently use the project .env instead.
     assertEngineSupportsEnvFile(projectRoot);
@@ -342,7 +342,7 @@ function failInvalidDiscoveredServices(fail, projectRoot, problems) {
  * Tilt runs that Tiltfile through the generated wrapper, whatever its services declare. Refuses (through `fail`) an unknown
  * stack or service, an invalid service.json, and a run that would mix native and container services.
  */
-export function selectNativeRun(stackName, only, fail, cwd = process.cwd()) {
+export function selectNativeRun(stackName, only, fail, cwd = process.cwd(), options = {}) {
     const foundRoot = findProjectRoot(cwd);
     if (!foundRoot && !hasNearbyServiceJson(cwd))
         return null;
@@ -385,17 +385,27 @@ export function selectNativeRun(stackName, only, fail, cwd = process.cwd()) {
         }
     }
     // A process cannot start before what it depends on, so a stack or --only selection always brings its dependsOn closure.
-    const names = only ?? requested.map((service) => service.name);
+    // When --no-database is passed without --only, omit unreferenced shared database resources so they do not force MIXED_RUNTIME.
+    const defaultSelected = options.database === false
+        ? requested.filter((service) => service.type !== DATABASE_RESOURCE_TYPE)
+        : requested;
+    const names = only ?? defaultSelected.map((service) => service.name);
     const selection = resolveOnlySelection(names, committed);
-    const { mode, mixed } = resolveRuntimeMode(selection.selected, committed);
+    // An SDK is a library, never a process: it stays out of the runtime decision and out of the run.
+    const runnable = selection.selected.filter((service) => !isSdkResource(service));
+    // `--only <sdk>` alone has nothing to start: say so, instead of blaming the SDK as a Docker service in a mixed run.
+    if (runnable.length === 0 && selection.selected.length > 0) {
+        fail("NOTHING_TO_START", sdkOnlyMessage(selection.selected));
+    }
+    const { mode, mixed } = resolveRuntimeMode(runnable, committed);
     if (mode === "container") {
         // A selection of ready-made images alone is not a mixed run: there is no local process in it, and an image can only
         // start next to one (#3698).
-        if (selection.selected.length > 0 && selection.selected.every(isNativeContainerService)) {
-            fail("MIXED_RUNTIME", formatImageOnlyRuntimeRefusal(selection.selected.map((service) => service.name), mixed));
+        if (runnable.length > 0 && runnable.every(isNativeContainerService)) {
+            fail("MIXED_RUNTIME", formatImageOnlyRuntimeRefusal(runnable.map((service) => service.name), mixed));
         }
-        const blamed = selection.selected.some(isNativeService) ? selection.selected : committed;
-        const blockers = blamed.filter((service) => !isNativeService(service) && !isNativeContainerService(service));
+        const blamed = runnable.some(isNativeService) ? runnable : committed;
+        const blockers = blamed.filter((service) => !isNativeService(service) && !isNativeContainerService(service) && !isSdkResource(service));
         const sharedDatabaseNames = blockers
             .filter((service) => service.type === DATABASE_RESOURCE_TYPE)
             .map((service) => service.name);
@@ -422,12 +432,15 @@ export function selectNativeRun(stackName, only, fail, cwd = process.cwd()) {
         fail("INVALID_SERVICE_CONFIG", error instanceof Error ? error.message : String(error));
     }
     const overriddenSelection = resolveOnlySelection(names, all);
+    const sdkNames = new Set(committed.filter(isSdkResource).map((service) => service.name));
     return {
         projectRoot,
         isNewProject: !foundRoot,
         all,
-        selected: overriddenSelection.selected,
-        dependencies: only ? overriddenSelection.dependencies : [],
+        selected: overriddenSelection.selected.filter((service) => !isSdkResource(service)),
+        dependencies: only
+            ? overriddenSelection.dependencies.filter((name) => !sdkNames.has(name))
+            : [],
         overrides,
     };
 }
@@ -711,6 +724,11 @@ export async function checkStackUrls(tiltPort, resources, ingressPort, deferred,
     let uiResources;
     const checks = await (deps.check ?? checkPrintedUrls)(targets, {
         diagnosis: {
+            isDisabled: async (name) => {
+                uiResources ??= tiltGetUiResources(tiltPort);
+                const json = await uiResources;
+                return json ? tiltResourceIsDisabled(json, name) : null;
+            },
             hasExited: async (name) => {
                 uiResources ??= tiltGetUiResources(tiltPort);
                 const json = await uiResources;
@@ -853,6 +871,10 @@ export function createUpRun(stackName, options) {
         }
         : undefined;
     return run;
+}
+/** The `NOTHING_TO_START` message for a `--only` selection that holds only registered SDKs (#1010). */
+function sdkOnlyMessage(sdks) {
+    return `${sdks.map((service) => service.name).join(", ")} ${sdks.length === 1 ? "is an SDK" : "are SDKs"}: a library has no process, image or port, so flisk up has nothing to start. Name a service with --only.`;
 }
 /** The `flisk up` refusal for an empty project, shared by the selection check and the start step (#4966). */
 function refuseNoResources(run) {
@@ -1039,7 +1061,9 @@ async function upInferredNodeProject(run) {
  * files (#2229). Decided before any Docker or Tilt check; a project without `command` services never enters this branch.
  */
 async function upNativeRun(run) {
-    const nativeRun = selectNativeRun(run.stackName, run.options.only, run.fail);
+    const nativeRun = selectNativeRun(run.stackName, run.options.only, run.fail, process.cwd(), {
+        database: run.options.database,
+    });
     // Local processes need no Docker, Tilt or WSL2, so native Windows runs them; the WSL2 refusal below is for container runs.
     if (nativeRun) {
         const { projectRoot } = nativeRun;
@@ -1052,7 +1076,9 @@ async function upNativeRun(run) {
         let envFilePath;
         if (run.options.envFile !== undefined) {
             try {
-                envFilePath = selectEnvFile(projectRoot, run.options.envFile).path;
+                envFilePath = selectEnvFile(projectRoot, run.options.envFile, {
+                    requirePlatformKeys: false,
+                }).path;
             }
             catch (error) {
                 const { failure, exitCode } = envFileFailure(error);
@@ -1131,6 +1157,20 @@ function upPlatformGate(_run) {
  * The env file of the run. `--env-file` replaces the project .env for this run, so the file is
  * resolved and read before any prerequisite check, any write and any service starts.
  */
+function needsPlatformEnvKeys(projectRoot) {
+    if (!projectRoot || isTiltfileOrchestration(projectRoot))
+        return true;
+    try {
+        const { resources } = discoverResourcesWithProblems(projectRoot);
+        // With no local process the run goes to `tilt up`, which needs the keys even for ready-made images alone.
+        if (!resources.some(isNativeService))
+            return true;
+        return !resources.every((resource) => isNativeService(resource) || isNativeContainerService(resource) || isSdkResource(resource));
+    }
+    catch {
+        return true;
+    }
+}
 function upEnvFile(run) {
     if (run.options.envFile === undefined) {
         // Without the option the project .env is the env file of the run, whatever the environment
@@ -1139,7 +1179,9 @@ function upEnvFile(run) {
     }
     if (run.options.envFile !== undefined) {
         try {
-            run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile);
+            run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile, {
+                requirePlatformKeys: needsPlatformEnvKeys(run.envFileRoot ?? null),
+            });
         }
         catch (error) {
             const { failure, exitCode } = envFileFailure(error);
@@ -1218,7 +1260,10 @@ async function upMachinePreflight(run) {
     if (run.options.dryRun)
         return;
     const { assertMachineReadyOrExit } = await import("../utils/cold-preflight.js");
-    await assertMachineReadyOrExit({ hints: upFailureHints({ kind: "machine" }) });
+    // The preflight's own `docker ps` answers for the Tilt check that follows, so it is not asked again (#861).
+    run.containerRuntimeStatus = await assertMachineReadyOrExit({
+        hints: upFailureHints({ kind: "machine" }),
+    });
 }
 // ---- container-run steps: the Docker + Tilt path, run inside the Tilt availability check ----
 /**
@@ -1231,7 +1276,7 @@ async function upContainerRun(run) {
         await runCommand(action);
     }
     else {
-        await withTiltCheck(action);
+        await withTiltCheck(action, { containerRuntimeStatus: run.containerRuntimeStatus });
     }
 }
 /**
@@ -1509,17 +1554,22 @@ export function containerServiceSelection(run) {
     let servicesToStart;
     let stackDescription;
     let focusServiceNames = [];
+    // An SDK is a library with no process, image or port: it is never started, counted or focused. Every branch below
+    // filters it before its counts are written, so the stack description matches what starts.
+    const startable = (services) => services.filter((s) => !isSdkResource(s));
+    const sdkNames = new Set(run.resources.filter(isSdkResource).map((s) => s.name));
     if (run.stackName) {
-        servicesToStart = getResourcesForStack(run.stackName, run.resources);
-        if (servicesToStart.length === 0) {
+        const stackServices = getResourcesForStack(run.stackName, run.resources);
+        if (stackServices.length === 0) {
             const error = errorFactories.stackNotFound(run.stackName, run.stackNames);
             run.failError(error);
         }
+        servicesToStart = startable(stackServices);
         focusServiceNames = servicesToStart.map((s) => s.name);
         stackDescription = `stack "${run.stackName}"`;
     }
     else {
-        servicesToStart = run.resources;
+        servicesToStart = startable(run.resources);
         const allStacks = run.stacks ?? discoverStacks(run.resources);
         stackDescription = `all stacks (${formatCount(allStacks.length, "stack")}, ${formatCount(servicesToStart.length, "service")})`;
     }
@@ -1527,10 +1577,15 @@ export function containerServiceSelection(run) {
     if (run.options.only) {
         // Dependencies come from the whole project, not just the named stack: dependsOn may cross stacks.
         const selection = resolveOnlySelection(run.options.only, run.resources);
-        servicesToStart = selection.selected;
-        dependencyNames = selection.dependencies;
+        servicesToStart = startable(selection.selected);
+        // `--only <sdk>` alone has nothing to start in a Docker project (a local-process project refuses it in selectNativeRun).
+        if (servicesToStart.length === 0 && selection.selected.length > 0) {
+            run.fail("NOTHING_TO_START", sdkOnlyMessage(selection.selected));
+        }
+        dependencyNames = selection.dependencies.filter((name) => !sdkNames.has(name));
         focusServiceNames = servicesToStart.map((s) => s.name);
-        stackDescription = `${formatCount(run.options.only.length, "requested service")}${dependencyNames.length > 0 ? ` plus ${dependencyNames.join(", ")}` : ""}`;
+        const requestedCount = run.options.only.filter((name) => !sdkNames.has(name)).length;
+        stackDescription = `${formatCount(requestedCount, "requested service")}${dependencyNames.length > 0 ? ` plus ${dependencyNames.join(", ")}` : ""}`;
     }
     else {
         const enabledServices = servicesToStart.filter((s) => s.config?.enabled !== false);
@@ -1651,6 +1706,21 @@ async function containerStartupPlan(run) {
                 console.warn(chalk.yellow(`⚠️  Literal ports: ${literalPortsCheck.message}`));
             }
         }
+        // No .env yet (a fresh clone) is not a problem to report: a real `flisk up` writes the file.
+        if (run.foundRoot && !run.envFileSelection && existsSync(join(run.projectRoot, ".env"))) {
+            const { missing, invalid } = validateEnvFile(run.projectRoot, {
+                databaseKeys: projectNeedsDatabaseKeys(run.projectRoot),
+                verdaccio: projectConfigEnablesVerdaccio(run.projectRoot),
+            });
+            if (missing.length > 0 || invalid.length > 0) {
+                const problems = [...missing, ...invalid].join(", ");
+                const message = `Missing required env variables in .env: ${problems}`;
+                run.projectWarnings.push(message);
+                if (!options.quiet) {
+                    console.warn(chalk.yellow(`⚠️  ${message}`));
+                }
+            }
+        }
     }
     if (!options.quiet) {
         console.log(chalk.blue(formatHostPortPlan(hostPortPlan)));
@@ -1737,6 +1807,32 @@ async function containerTiltPortScan(run) {
     });
 }
 /**
+ * Returns the requested `--profile` names whose services in `servicesToStart` are missing or Disabled in the running
+ * Tilt UIResources snapshot (`tilt get uiresources -o json`). Returns an empty list when every profiled service is
+ * already active.
+ */
+export function findMissingProfilesOnRunningTilt(servicesToStart, requestedProfiles, uiResourcesJson) {
+    if (requestedProfiles.length === 0)
+        return [];
+    const requestedSet = new Set(requestedProfiles);
+    const profiledServices = servicesToStart.filter((r) => profilesOf(r).some((p) => requestedSet.has(p)));
+    if (profiledServices.length === 0)
+        return [];
+    if (!uiResourcesJson)
+        return [...requestedSet];
+    const missing = new Set();
+    for (const resource of profiledServices) {
+        const disabled = tiltResourceIsDisabled(uiResourcesJson, resource.name);
+        if (disabled !== false) {
+            for (const p of profilesOf(resource)) {
+                if (requestedSet.has(p))
+                    missing.add(p);
+            }
+        }
+    }
+    return [...new Set(requestedProfiles)].filter((p) => missing.has(p));
+}
+/**
  * Attach to the Tilt this project already runs: --env-file is refused, --json waits for real readiness and reports
  * it (a Tilt a failed `flisk up` left running is a failure, not "healthy"), and the human path takes one snapshot.
  */
@@ -1754,6 +1850,16 @@ async function containerAttachRunning(run) {
             run.fail("ENV_FILE_ALREADY_RUNNING", message);
         }
         const runningPort = decision.ports[0] ?? run.watchedPort;
+        let prefetchedSnapshot;
+        if (options.profile && options.profile.length > 0) {
+            prefetchedSnapshot = await tiltGetUiResources(runningPort);
+            const missingProfiles = findMissingProfilesOnRunningTilt(run.servicesToStart, options.profile, prefetchedSnapshot);
+            if (missingProfiles.length > 0) {
+                const label = missingProfiles.length === 1 ? "profile" : "profiles";
+                const message = `A Tilt is already running on port ${runningPort} without ${label} ${missingProfiles.join(", ")}. Run \`flisk down\` first, or pass --force to replace the running stack.`;
+                run.fail("TILT_ALREADY_RUNNING", message);
+            }
+        }
         const tiltUrl = `http://localhost:${runningPort}`;
         const parsedWaitTimeout = emit && typeof options.waitTimeout !== "undefined"
             ? parseWaitTimeout(options.waitTimeout)
@@ -1833,7 +1939,7 @@ async function containerAttachRunning(run) {
             return;
         }
         // Attached: one look is enough. A stack that is still building is running; one with a failed resource is not.
-        const snapshot = await tiltGetUiResources(runningPort);
+        const snapshot = prefetchedSnapshot !== undefined ? prefetchedSnapshot : await tiltGetUiResources(runningPort);
         // The same health filters as the --json wait, so a service with its health check disabled, or whose probe cannot run,
         // does not fail the attached run while --json calls the stack healthy.
         const current = snapshot

@@ -392,7 +392,10 @@ describe("runDemoBootstrap", () => {
       input({ rootOptions: { keep: false, help: false, yes: false, template: "restaurant" } }),
     );
     expect(code).toBe(0);
-    expect(mocks.assertMachineReadyOrExit).toHaveBeenCalledWith({ scope: "scaffold" });
+    expect(mocks.assertMachineReadyOrExit).toHaveBeenCalledWith({
+      scope: "scaffold",
+      requireBun: true,
+    });
     expect(mocks.initializeProject).toHaveBeenCalled();
     expect(mocks.runStackQuiet).toHaveBeenCalled();
     expect(mocks.stage.finish).toHaveBeenCalled();

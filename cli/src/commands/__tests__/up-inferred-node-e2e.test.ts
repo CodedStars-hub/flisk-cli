@@ -79,7 +79,7 @@ describe("flisk up with inferred plain Node project", () => {
     const env = { HOME: home, USERPROFILE: home };
     const deadPid = 2_147_483_647;
     for (const [expected, supervisor, child, ready, exitCode] of [
-      ["stopped", deadPid, process.pid, true, 1],
+      ["stopped", deadPid, deadPid, true, 1],
       ["pending", process.pid, process.pid, false, 1],
       ["pending", process.pid, deadPid, true, 1],
       ["ready", process.pid, process.pid, true, 0],

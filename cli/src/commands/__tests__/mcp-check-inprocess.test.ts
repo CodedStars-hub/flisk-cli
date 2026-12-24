@@ -366,4 +366,42 @@ describe("flisk mcp check (in-process)", () => {
     expect(envelope.errors[0]?.message).toContain("Could not find project root");
     expect(checker.runMcpCheck).not.toHaveBeenCalled();
   });
+
+  it("suggests starting the stack when a named MCP resource fails with ENOTFOUND (#1212)", async () => {
+    paths.findProjectRoot.mockReturnValue("/project");
+    discovery.createDiscoveryContext.mockReturnValue({
+      resources: [makeResource("my-mcp", "mcp", { port: 4001 })],
+    });
+    hostPorts.getHostPortPlan.mockResolvedValue({ ingressHttp: 80 });
+    statusPorts.buildServicePorts.mockReturnValue({
+      url: "http://api.demo.localhost/api/my-mcp",
+    });
+    checker.runMcpCheck.mockResolvedValue({
+      url: "http://api.demo.localhost/api/my-mcp/mcp",
+      iconUrl: null,
+      serverName: null,
+      didPass: false,
+      failures: 1,
+      checks: [
+        {
+          check: "initialize",
+          didPass: false,
+          detail: "no answer: fetch failed (ENOTFOUND), server (none), capabilities []",
+        },
+      ],
+    });
+
+    const run = await runCheck(["my-mcp", "--json"]);
+    const envelope = parseEnvelope(run.stdout) as {
+      data: McpCheckReport;
+      errors: Array<{ suggestions?: string[] }>;
+    };
+
+    expect(envelope.data.checks[0]?.detail).toBe(
+      "Could not reach http://api.demo.localhost/api/my-mcp/mcp (host not found). Is the stack running? Start it with: flisk up",
+    );
+    expect(envelope.errors[0]?.suggestions?.[0]).toContain(
+      "Is the stack running? Start it with: flisk up",
+    );
+  });
 });

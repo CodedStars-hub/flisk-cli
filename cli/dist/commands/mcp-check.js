@@ -145,10 +145,15 @@ export function createMcpCheckCommand() {
                 userAgent: `flisk-mcp-check/${getPackageVersion()} (+https://flisk.sh)`,
             });
             const initialize = report.checks[0];
-            if (target.resource &&
-                initialize &&
-                /^no answer: .*\b(?:ECONNREFUSED|ConnectionRefused)\b/.test(initialize.detail)) {
-                initialize.detail = `Could not reach ${report.url} (connection refused). Is the stack running? Start it with: flisk up`;
+            if (target.resource && initialize && /^no answer: /.test(initialize.detail)) {
+                const reason = /\b(?:ECONNREFUSED|ConnectionRefused)\b/.test(initialize.detail)
+                    ? "connection refused"
+                    : /\b(?:ENOTFOUND|getaddrinfo|EAI_AGAIN)\b/.test(initialize.detail)
+                        ? "host not found"
+                        : null;
+                if (reason) {
+                    initialize.detail = `Could not reach ${report.url} (${reason}). Is the stack running? Start it with: flisk up`;
+                }
             }
             return { report, target };
         };
