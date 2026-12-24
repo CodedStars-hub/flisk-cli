@@ -17,14 +17,7 @@ import {
 } from "../types/index.js";
 
 export type ToolGroup =
-  | "frontend"
-  | "backend"
-  | "data"
-  | "ai"
-  | "devops"
-  | "widgets"
-  | "guidewire"
-  | "cloud";
+  "frontend" | "backend" | "data" | "ai" | "devops" | "widgets" | "guidewire" | "cloud";
 
 interface ToolBase {
   /** The id people type: `flisk tool add <id>`. */

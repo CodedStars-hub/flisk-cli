@@ -138,13 +138,11 @@ export function healthCheckErrors(
 
 /** How a service shows it is ready: an HTTP path, an open TCP port, or a command that exits 0 (#2875). */
 export type ReadinessProbe =
-  | { kind: "port"; port: number }
-  | { kind: "command"; command: string[] };
+  { kind: "port"; port: number } | { kind: "command"; command: string[] };
 
 /** A manifest, or the `config` of a discovered resource, as the health check helpers read it. */
 type HealthCheckSource =
-  | { healthCheck?: unknown; healthCheckPath?: unknown }
-  | Readonly<Record<string, unknown>>;
+  { healthCheck?: unknown; healthCheckPath?: unknown } | Readonly<Record<string, unknown>>;
 
 /** The `healthCheck` object of a manifest, or an empty one when it is a boolean or absent. */
 function healthCheckObject(manifest?: HealthCheckSource): HealthCheckObjectConfig {
