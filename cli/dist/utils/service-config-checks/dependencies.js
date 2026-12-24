@@ -106,3 +106,30 @@ export function checkUnknownDependsOn(projectRoot = findProjectRoot() ?? process
         fix: `Change each name to one of: ${valid.join(", ")}`,
     };
 }
+/** An enabled service cannot start while a service it dependsOn has `enabled: false`. */
+export function checkDisabledDependsOn(projectRoot = findProjectRoot() ?? process.cwd(), resources = discoverResourcesFromRoot(projectRoot)) {
+    const byName = new Map(resources.map((r) => [r.name, r]));
+    const problems = [];
+    for (const resource of resources) {
+        if (resource.config?.enabled === false)
+            continue;
+        for (const dep of declaredDependsOn(resource.config) ?? []) {
+            if (byName.get(dep)?.config?.enabled === false) {
+                problems.push(`${filePath(projectRoot, resource)} dependsOn "${dep}": "${dep}" is disabled (enabled: false)`);
+            }
+        }
+    }
+    if (problems.length === 0) {
+        return {
+            name: "Disabled dependsOn",
+            didPass: true,
+            message: "No service depends on a disabled service",
+        };
+    }
+    return {
+        name: "Disabled dependsOn",
+        didPass: false,
+        message: `${formatCount(problems.length, "disabled dependsOn", "disabled dependsOn")}:\n    ${problems.join("\n    ")}`,
+        fix: "Enable each disabled dependency or remove it from dependsOn",
+    };
+}

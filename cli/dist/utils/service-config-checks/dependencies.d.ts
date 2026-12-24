@@ -11,3 +11,5 @@ export declare function checkCircularDependencies(projectRoot?: string, resource
  * A self-dependency is a real service name, so it stays a cycle for checkCircularDependencies.
  */
 export declare function checkUnknownDependsOn(projectRoot?: string, resources?: DiscoveredResource[]): CheckResult;
+/** An enabled service cannot start while a service it dependsOn has `enabled: false`. */
+export declare function checkDisabledDependsOn(projectRoot?: string, resources?: DiscoveredResource[]): CheckResult;
