@@ -372,7 +372,7 @@ export function nativeUpEnv(run) {
  */
 export function nativeUpPlan(run) {
     const { projectRoot, selected } = run.input;
-    run.plan = planNativeRun(selected, run.vars, projectRoot, readProjectNameOrUndefined(projectRoot), { persistCheckout: !run.input.dryRun });
+    run.plan = planNativeRun(selected, run.vars, projectRoot, readProjectNameOrUndefined(projectRoot), { persistCheckout: !run.input.dryRun, skippedResources: run.input.skipped });
     run.databaseNames = databaseResourceNames(selected);
     for (const service of run.plan.services) {
         if (!service.container) {

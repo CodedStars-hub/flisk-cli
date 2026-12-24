@@ -6,14 +6,14 @@ What a real project needs from Flisk when it moves from Docker Compose, which of
 
 ## Repositories checked
 
-The *Linux amd64 CI* column marks repositories also run on Linux amd64 CI (`nightly-adopters.yml` on `ubuntu-*` runners, the rest of this doc's run evidence is macOS); the link is a passing job.
+The *Linux amd64 CI* column marks repositories also run on Linux amd64 CI (`nightly-adopters.yml` on `ubuntu-*` runners, switched off today, so the runs do not get newer; the rest of this doc's run evidence is macOS); the link is a passing job.
 
 | Repository | Kind | State | Compose features it needed | Linux amd64 CI |
 |---|---|---|---|---|
 | biolend83/tubehaus | 6 services, Caddy proxy, WARP | Flisk setup merged as an option (#40, #42) | ports with a host address from `.env`, `cap_add`, `init`, named volumes, `sidecarOf`, `env` with `${VAR:-default}` | [passing run](https://github.com/flisk-sh/flisk-cli/actions/runs/45013036248/job/137179307702) |
 | dilolabs/nosia | Rails, Postgres, Caddy | Draft proposal | `command`, `models`, `on-failure:N`, `depends_on` conditions, healthcheck, published ports on every interface, named volumes | [passing run](https://github.com/flisk-sh/flisk-cli/actions/runs/45013036248/job/137179307863) |
 | LycheeOrg/Lychee | Laravel, MariaDB, sidecars | Draft spec | profiles, `tmpfs`, `env_file`, `deploy` limits, renamed services, `start_period`, volume names, bind mounts | [passing run](https://github.com/flisk-sh/flisk-cli/actions/runs/45013036248/job/137179307932) |
-| iv-org/invidious | Crystal app built from source, Postgres | Nightly CI only (`nightly-adopters.yml`) | `build` with `dockerfile`, `depends_on` with `service_healthy` and `restart`, healthcheck, ports with a host address, bind-mounted init script, named volume | [passing run](https://github.com/flisk-sh/flisk-cli/actions/runs/45013036248/job/137179307878) |
+| iv-org/invidious | Crystal app built from source, Postgres | CI only (`nightly-adopters.yml`, switched off today) | `build` with `dockerfile`, `depends_on` with `service_healthy` and `restart`, healthcheck, ports with a host address, bind-mounted init script, named volume | [passing run](https://github.com/flisk-sh/flisk-cli/actions/runs/45013036248/job/137179307878) |
 | karatektus/pl_mail | Symfony, Postgres | Issue open | image with `${VAR}`, `entrypoint`, `stop_grace_period`, network aliases, `healthcheck: disable`, ports with variables, a committed `.env` | n/a |
 | labsai/EDDI | Java, MongoDB | Not opened | `$$` escapes in commands, one-shot jobs, `service_completed_successfully` (its image does not start on every CPU) | n/a |
 | anyproto/any-sync-dockercompose | 15 services | Not opened | bind sources from variables, SELinux labels, `${VAR:?message}` images | n/a |

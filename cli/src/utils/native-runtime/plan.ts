@@ -174,7 +174,11 @@ export function planNativeRun(
   vars: Readonly<Record<string, string | undefined>> = process.env,
   projectRoot?: string,
   projectName?: string,
-  options: { includeDisabled?: boolean; persistCheckout?: boolean } = {},
+  options: {
+    includeDisabled?: boolean;
+    persistCheckout?: boolean;
+    skippedResources?: ReadonlyArray<{ name: string; profiles?: readonly string[] }>;
+  } = {},
 ): NativeRunPlan {
   const detectedRoot = projectRoot ?? findProjectRoot(selected[0]?.path ?? process.cwd());
   const root = detectedRoot ?? process.cwd();
@@ -197,6 +201,9 @@ export function planNativeRun(
     selected
       .filter((resource) => resource.config?.enabled === false)
       .map((resource) => resource.name),
+  );
+  const skippedByProfile = new Map(
+    (options.skippedResources ?? []).map((resource) => [resource.name, resource]),
   );
   const names = new Set(active.map((resource) => resource.name));
   const byStack = new Map<string, string[]>();
@@ -229,6 +236,15 @@ export function planNativeRun(
         // Explicit policy: a dependent refuses to start while its dependency is disabled locally.
         errors.push(
           `service "${resource.name}" dependsOn "${dep}", which is disabled locally (enabled: false in ${where}). Enable it or remove the dependency before starting "${resource.name}".`,
+        );
+      } else if (skippedByProfile.has(dep)) {
+        const profiles = skippedByProfile.get(dep)?.profiles;
+        const profileHint =
+          Array.isArray(profiles) && profiles.length > 0
+            ? profiles.map((p) => `--profile ${p}`).join(" or ")
+            : "--profile <name>";
+        errors.push(
+          `service "${resource.name}" dependsOn "${dep}", which was skipped because of its profile. Pass ${profileHint} to start it, or remove "${dep}" from dependsOn.`,
         );
       } else {
         errors.push(

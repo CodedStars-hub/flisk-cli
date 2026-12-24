@@ -4,7 +4,7 @@ Every contributor whose pull request is merged into Flisk gets a personal `FLISK
 
 ## Where your badge lives
 
-After a maintainer merges your PR, the [Hall of fame workflow](https://github.com/flisk-sh/flisk-cli/actions/workflows/hall-of-fame.yml) rebuilds the [Hall of fame: community contributors](https://github.com/flisk-sh/flisk-cli/issues?q=is%3Aissue+is%3Aopen+label%3Acommunity) issue. Your row includes:
+The [Hall of fame workflow](../../.github/workflows-disabled/hall-of-fame.yml) is switched off today, so a merged PR does not add a badge by itself. While it is on, it rebuilds, after each merge, the [Hall of fame: community contributors](https://github.com/flisk-sh/flisk-cli/issues?q=is%3Aissue+is%3Aopen+label%3Acommunity) issue. Your row includes:
 
 - A `FLISK HALL OF FAME @<your-login> • <N> merged PRs` badge image
 - A copy-ready markdown snippet under **Copy your badge**

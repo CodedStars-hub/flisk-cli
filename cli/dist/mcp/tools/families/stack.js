@@ -3,6 +3,7 @@
 import { stacksEnvelope } from "../../../commands/stacks.js";
 import { argSpec, flag, option, positional } from "../../spec-args.js";
 import { inProcessResult, toolProjectRoot } from "../in-process.js";
+import { viaCli } from "../run.js";
 /**
  * The stack family: stack topology (`stack_list`), the ingress URLs across stacks (`network_list`) and assigning
  * resources between stacks (`stack_assign`). Each tool's arguments are declared once in an argSpec table bound to the
@@ -59,3 +60,31 @@ export const stackAssignArgs = argSpec(["stack"], [
 export function buildStackAssignArgs(args) {
     return stackAssignArgs.build(args);
 }
+const CLI_MOVE_SUGGESTION = /^Pass --move\b/i;
+function rewriteStackAssignSuggestions(result) {
+    if (!result.isError)
+        return result;
+    const envelope = result.data;
+    if (!envelope || !Array.isArray(envelope.errors))
+        return result;
+    let changed = false;
+    const errors = envelope.errors.map((err) => {
+        if (!Array.isArray(err.suggestions))
+            return err;
+        const suggestions = err.suggestions.map((suggestion) => {
+            if (!CLI_MOVE_SUGGESTION.test(suggestion))
+                return suggestion;
+            changed = true;
+            return "Pass move: true to move it out of its current stack.";
+        });
+        return { ...err, suggestions };
+    });
+    if (!changed)
+        return result;
+    return { ...result, data: { ...envelope, errors }, text: undefined };
+}
+/** The `stack_assign` row's handler: rewrites CLI-only `--move` / `--remove` hints to `move: true`. */
+export const stackAssignRun = (deps) => async (args) => {
+    const result = await viaCli(buildStackAssignArgs)(deps)(args);
+    return rewriteStackAssignSuggestions(result);
+};

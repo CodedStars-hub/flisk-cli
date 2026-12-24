@@ -42,6 +42,22 @@ function wantsSharedPostgres(resource: DiscoveredResource, databaseNames: string
 }
 
 /**
+ * Resources that explicitly declare a `database` resource, `featuresEnabled: ["database-management"]`,
+ * or a `dependsOn` reference to `postgres`, `database-management`, or a `database` resource.
+ */
+export function explicitSharedPostgresUsers(resources: readonly DiscoveredResource[]): string[] {
+  const databaseNames = resources
+    .filter((resource) => resource.config?.appType === "database")
+    .map((r) => r.name);
+  return resources
+    .filter(
+      (resource) =>
+        databaseNames.includes(resource.name) || wantsSharedPostgres(resource, databaseNames),
+    )
+    .map((r) => r.name);
+}
+
+/**
  * What the resources need. Backends, workers, agents, migrators and MCP servers use the shared PostgreSQL. A frontend is
  * a gateway user but not a database user unless it opts in through `database-management` in `featuresEnabled` or a
  * `dependsOn` of `postgres`/`database-management`/a `database` resource. Bring-your-own resources are only gateway users
@@ -50,15 +66,7 @@ function wantsSharedPostgres(resource: DiscoveredResource, databaseNames: string
 export function evaluatePlatformServiceNeeds(
   resources: readonly DiscoveredResource[],
 ): PlatformServiceNeeds {
-  const databaseNames = resources
-    .filter((resource) => resource.config?.appType === "database")
-    .map((r) => r.name);
-  const postgresUsers = resources
-    .filter(
-      (resource) =>
-        databaseNames.includes(resource.name) || wantsSharedPostgres(resource, databaseNames),
-    )
-    .map((r) => r.name);
+  const postgresUsers = explicitSharedPostgresUsers(resources);
 
   if (resources.length > 0 && isNativeProject(resources)) {
     const nativeDatabaseUsers = [...new Set(postgresUsers)].sort(byCodeUnit);

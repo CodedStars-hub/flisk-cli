@@ -104,8 +104,7 @@ export interface ResolveProjectOptions {
  * the error to report when the value cannot name one.
  */
 export type ExplicitProjectResolution =
-  | { root: string; error?: never }
-  | { root?: never; error: FliskError };
+  { root: string; error?: never } | { root?: never; error: FliskError };
 
 /**
  * Resolves an explicit `--project <path>` value to a Flisk project root, with one shared error per

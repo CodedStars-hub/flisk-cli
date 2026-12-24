@@ -7,7 +7,7 @@ Facts on this page were read from the files `flisk project` and `flisk resource`
 ## Local only, or also staging and CI?
 
 - **Local:** the intended use.
-- **CI:** it works as a throwaway environment. The repository's own [quickstart workflow](../.github/workflows-disabled/e2e-journeys.yml) runs a real `flisk up` on a GitHub-hosted runner. A copy-paste workflow for your own repository is in [Running Flisk in CI](ci.md); its `flisk up` job has not been run on GitHub.
+- **CI:** it works as a throwaway environment. Every [release candidate](../.github/workflows/release-candidate.yml) of this repository runs a real `flisk up` on a GitHub-hosted runner. A copy-paste workflow for your own repository is in [Running Flisk in CI](ci.md); its `flisk up` job has not been run on GitHub.
 - **Staging or production:** no. There is no command that deploys, exports a chart, or generates cluster configuration. `flisk export render`, `wrangler`, `compose` and `sevalla` (opt-in) only write files from `service.json` (`render.yaml`, `wrangler.toml`, a standalone `docker-compose.yml`, Terraform files for the `sevalla/sevalla` provider) for you to review; they never deploy or apply them.
 
 ## What differs from production

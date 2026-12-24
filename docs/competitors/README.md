@@ -59,7 +59,7 @@ ICE score = the mean of the three, one decimal. `scripts/competitor-gap-issues.m
 row with the marker `<!-- competitor-gap:<competitor>:<row> -->`, labels from `labels.json` (missing ones are created, existing
 ones never edited), the Feature issue type when the org has it. It never reopens an issue a maintainer closed and never touches
 an issue without the marker. The body follows `.github/ISSUE_TEMPLATE/competitor-gap.yml`. The weekly workflow
-(`competitor-gap-issues.yml`) is a dry run until its `SCHEDULE_APPLY` line is changed.
+(`competitor-gap-issues.yml`) is switched off today; when it is on, it is a dry run until its `SCHEDULE_APPLY` line is changed.
 
 ## Add a competitor
 
