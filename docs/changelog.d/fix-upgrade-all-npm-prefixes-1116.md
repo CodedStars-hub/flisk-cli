@@ -1,1 +1,0 @@
-- `flisk upgrade --all` now upgrades every npm prefix and every Bun global directory on PATH that holds Flisk. It used to upgrade the first npm (or Bun) installation only and then said that all of them were up to date (#1116).

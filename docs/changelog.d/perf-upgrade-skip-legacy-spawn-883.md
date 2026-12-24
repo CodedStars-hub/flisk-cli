@@ -1,1 +1,0 @@
-- `flisk upgrade` no longer starts npm or bun just to uninstall the legacy package when it is not installed, and it fetches the latest version from the public registry instead of spawning `npm view`. A custom registry in the environment or user `.npmrc` still uses `npm view`, so private and mirrored registries keep answering for themselves (#883).

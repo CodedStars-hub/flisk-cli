@@ -1,1 +1,0 @@
-- The MCP `up` tool now refuses a `waitSeconds` that is negative, not a finite number or not a number at all, with an error, instead of starting the stack anyway with a zero or default wait. A `waitForReady` that is not a boolean is also refused before anything starts (#1209).

@@ -1,1 +1,0 @@
-- `flisk up --wait` reads only newly appended log bytes on each poll and waits for JSON results split across writes (#874).

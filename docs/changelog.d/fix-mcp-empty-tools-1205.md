@@ -1,1 +1,0 @@
-- `flisk mcp --tools ""` (or an empty `FLISK_MCP_TOOLS`) now exits 1 with an error asking for at least one tool name, instead of starting with every tool served (#1205).
