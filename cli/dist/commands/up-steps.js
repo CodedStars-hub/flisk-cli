@@ -255,13 +255,13 @@ export function waitForTiltUi(port, timeoutMs = 30_000) {
  *
  * @throws FliskError when the file cannot be used; the run stops before it starts
  */
-export function selectRunEnvFile(projectRoot, requested) {
+export function selectRunEnvFile(projectRoot, requested, options = {}) {
     if (requested === undefined)
         return undefined;
     if (!projectRoot) {
         throw errorFactories.notInProject();
     }
-    const selection = selectEnvFile(projectRoot, requested);
+    const selection = selectEnvFile(projectRoot, requested, options);
     // A project created before this option vendored an engine that ignores the selection, so the run
     // would silently use the project .env instead.
     assertEngineSupportsEnvFile(projectRoot);
@@ -1070,7 +1070,9 @@ async function upNativeRun(run) {
         let envFilePath;
         if (run.options.envFile !== undefined) {
             try {
-                envFilePath = selectEnvFile(projectRoot, run.options.envFile).path;
+                envFilePath = selectEnvFile(projectRoot, run.options.envFile, {
+                    requirePlatformKeys: false,
+                }).path;
             }
             catch (error) {
                 const { failure, exitCode } = envFileFailure(error);
@@ -1149,6 +1151,19 @@ function upPlatformGate(_run) {
  * The env file of the run. `--env-file` replaces the project .env for this run, so the file is
  * resolved and read before any prerequisite check, any write and any service starts.
  */
+function needsPlatformEnvKeys(projectRoot) {
+    if (!projectRoot || isTiltfileOrchestration(projectRoot))
+        return true;
+    try {
+        const { resources } = discoverResourcesWithProblems(projectRoot);
+        if (resources.length === 0)
+            return true;
+        return !resources.every((resource) => isNativeService(resource) || isNativeContainerService(resource) || isSdkResource(resource));
+    }
+    catch {
+        return true;
+    }
+}
 function upEnvFile(run) {
     if (run.options.envFile === undefined) {
         // Without the option the project .env is the env file of the run, whatever the environment
@@ -1157,7 +1172,9 @@ function upEnvFile(run) {
     }
     if (run.options.envFile !== undefined) {
         try {
-            run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile);
+            run.envFileSelection = selectRunEnvFile(run.envFileRoot ?? null, run.options.envFile, {
+                requirePlatformKeys: needsPlatformEnvKeys(run.envFileRoot ?? null),
+            });
         }
         catch (error) {
             const { failure, exitCode } = envFileFailure(error);
