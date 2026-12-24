@@ -46,7 +46,7 @@ For example: a new database usually changes Tilt `.star` files, Docker/Compose `
 - Find or add tests under `cli/src/**/__tests__/`.
 - Update `cli/README.md` if a command, option, or output changed.
 - Run `bun run typecheck`, `bun run lint`, and `bun run test` from the repo root.
-- If you changed anything under `cli/src/`, run `npm run check:dist` in `cli/`, then commit the changed `cli/dist/` files (use `git add -f` for new files). CI fails with "cli/dist is stale" otherwise.
+- If you changed anything under `cli/src/`, run `npm run check:dist` in `cli/`, then commit the changed `cli/dist/` files (use `git add -f` for new files). CI fails with "cli/dist is stale" otherwise. From a fork you may leave `cli/dist/` out: a bot rebuilds it after the merge.
 
 </details>
 
