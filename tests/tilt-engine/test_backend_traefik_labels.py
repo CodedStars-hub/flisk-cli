@@ -280,6 +280,32 @@ r = {'labels': l}
     assert labels["traefik.http.routers.testproj-orders-api.rule"] == "Host(`custom.orders.local`) || (Path(`/custom/orders`) || PathPrefix(`/custom/orders/`))"
 
 
+def test_shared_stack_backend_with_its_own_host_keeps_every_path(tmp_path):
+    """A host only one backend uses cannot collide, so `/`, `/health` and every other path on it stay routed."""
+    body = """
+load('@NETWORKING/traefik.star', 'get_backend_traefik_labels')
+
+l = ''
+for name, path in [('orders-api', '/api/orders'), ('payments-api', '/api/payments')]:
+    host = name + '.example.com'
+    manifest = {
+        'appType': 'backend',
+        'appName': name,
+        'stack': 'shop',
+        'port': 4000,
+        '_stackBackendCount': 2,
+        '_traefikHostCount': 1,
+        'traefik': {'host': host},
+    }
+    l += get_backend_traefik_labels(name, host, path, name, 4000, '/health', manifest=manifest)
+r = {'labels': l}
+"""
+    labels = run_traefik_labels(tmp_path, "testproj", body)
+
+    assert labels["traefik.http.routers.testproj-orders-api.rule"] == "Host(`orders-api.example.com`)"
+    assert labels["traefik.http.routers.testproj-payments-api.rule"] == "Host(`payments-api.example.com`)"
+
+
 def test_shared_stack_explicit_host_only_routes_by_resource_path(tmp_path):
     """Two backends that share one explicit host and set no path get distinct path-scoped rules."""
     body = """
@@ -293,6 +319,7 @@ for name, path in [('orders-api', '/api/orders'), ('payments-api', '/api/payment
         'stack': 'shop',
         'port': 4000,
         '_stackBackendCount': 2,
+        '_traefikHostCount': 2,
         'traefik': {'host': 'api.example.com'},
     }
     l += get_backend_traefik_labels(
