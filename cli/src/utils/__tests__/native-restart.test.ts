@@ -10,7 +10,7 @@ import {
   readNativeRunState,
   requestNativeRestart,
 } from "../native-runtime.js";
-import { withFailureLogs } from "../native-up.js";
+import { nativeUpReload, withFailureLogs } from "../native-up.js";
 
 const NODE = JSON.stringify(process.execPath);
 const SERVER = `import { createServer } from "node:http";
@@ -274,5 +274,55 @@ describe("failure log diagnostics", () => {
     expect(failure?.logs?.at(-1)?.length).toBeLessThanOrEqual(400);
     expect(failure?.logs?.at(-1)?.endsWith("…")).toBe(true);
     expect(failure?.logs?.[0]).toBe("line 46");
+  });
+});
+
+describe("nativeUpReload (#1320)", () => {
+  it("picks up edits to service.json env and command on reload", () => {
+    const root = createTempDir();
+    mkdirSync(join(root, ".flisk"), { recursive: true });
+    writeFileSync(
+      join(root, ".flisk", "project.json"),
+      JSON.stringify({
+        version: "1.0.0",
+        project: { name: "reload-test", version: "1.0.0" },
+        discovery: { paths: ["services/**"] },
+      }),
+    );
+    mkdirSync(join(root, "services", "api"), { recursive: true });
+    const initialResource = service(join(root, "services", "api"), "api", {
+      appName: "api",
+      appType: "backend",
+      command: `${NODE} -e "setInterval(() => {}, 1000)"`,
+      port: 4199,
+      env: { GREETING: "v1" },
+      schemaVersion: 1,
+    });
+    writeFileSync(
+      join(root, "services", "api", "service.json"),
+      JSON.stringify(initialResource.config),
+    );
+
+    const run = {
+      input: { projectRoot: root, selected: [initialResource], dependencies: {}, dryRun: true },
+      vars: {},
+      databaseNames: [],
+      chosenPorts: new Map<string, number>(),
+      declaredPorts: new Map<string, number>(),
+      quiet: true,
+    } as unknown as Parameters<typeof nativeUpReload>[0];
+
+    expect(nativeUpReload(run).plans[0]?.env.GREETING).toBe("v1");
+
+    writeFileSync(
+      join(root, "services", "api", "service.json"),
+      JSON.stringify({
+        ...initialResource.config,
+        env: { GREETING: "v2" },
+      }),
+    );
+
+    const reloaded = nativeUpReload(run);
+    expect(reloaded.plans[0]?.env.GREETING).toBe("v2");
   });
 });

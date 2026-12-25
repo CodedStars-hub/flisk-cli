@@ -57,6 +57,8 @@ import { findPortOccupant } from "./port-occupant.js";
 import { readProjectNameOrUndefined } from "./project-reader.js";
 import { readProjectRecords } from "./project-registry.js";
 import { runDatabaseUses, writeRunDatabases } from "./run-databases.js";
+import { applyServiceLocalOverrides } from "./service-local-overrides.js";
+import { clearDiscoveryResultCache, discoverResourcesWithProblems } from "./services.js";
 import { databaseResourceNames, namesSharedPlatformPostgres } from "./shared-platform-postgres.js";
 import { describeToolchainFinding, findToolchainMismatches } from "./toolchain.js";
 import { classifyUpFailure, withUpFailureCodes } from "./up-failure-codes.js";
@@ -843,8 +845,23 @@ export async function nativeUpRuntimePreflight(run: NativeUpRun): Promise<void> 
   if (portProblems.length > 0) run.failProblems(portProblems);
 }
 
-/** What a restart (`flisk restart`, the MCP resource_restart) replans from: the env as it is now. */
-function nativeUpReload(run: NativeUpRun): {
+function refreshSelectedResources(
+  projectRoot: string,
+  selected: readonly DiscoveredResource[],
+): readonly DiscoveredResource[] {
+  try {
+    clearDiscoveryResultCache(projectRoot);
+    const { resources } = discoverResourcesWithProblems(projectRoot);
+    const overridden = applyServiceLocalOverrides(resources, { skipInvalidFiles: true }).resources;
+    const byName = new Map(overridden.map((resource) => [resource.name, resource]));
+    return selected.map((previous) => byName.get(previous.name) ?? previous);
+  } catch {
+    return selected;
+  }
+}
+
+/** What a restart (`flisk restart`, the MCP resource_restart) replans from: the env and service.json as they are now (#1320). */
+export function nativeUpReload(run: NativeUpRun): {
   plans: readonly NativeServicePlan[];
   baseEnv: Readonly<Record<string, string | undefined>>;
 } {
@@ -859,7 +876,7 @@ function nativeUpReload(run: NativeUpRun): {
     );
   }
   const replanned = planNativeRun(
-    selected,
+    refreshSelectedResources(projectRoot, selected),
     fresh,
     projectRoot,
     readProjectNameOrUndefined(projectRoot),
