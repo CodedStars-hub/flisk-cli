@@ -443,7 +443,7 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
         // Lines were masked when written; masking again covers a log from before a secret was added, and the guard masks a
         // private key that spans lines.
         const read = readNativeLogLines(projectRoot, selected, {
-          tail: source ? MAX_LOG_TAIL : tail,
+          tail: source || after !== undefined ? MAX_LOG_TAIL : tail,
           sinceMs,
           run: runSelector,
           ...(runSelector === "current" && Number.isFinite(startedAt)
@@ -451,9 +451,11 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
             : {}),
         });
         // Number before redaction: a secret added later must not move a line's seq.
+        const sourceFiltered = source ? filterLogSource(read, source) : read;
         const page = applyLogCursor(
-          (source ? filterLogSource(read, source) : read).slice(-tail),
+          after !== undefined ? sourceFiltered : sourceFiltered.slice(-tail),
           after,
+          after !== undefined && !grep ? tail : undefined,
         );
         const redacted = redactLogLines(page.lines, secrets);
         const lines = grep ? filterLogContent(redacted, grep, context) : redacted;
@@ -647,12 +649,14 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
               )
             : parsed;
         const dated = filterLogLinesSince(scoped, sinceMilliseconds(options.since));
+        const sourceFiltered = source ? filterLogSource(dated, source) : dated;
         windowLines = redactLogLines(
-          (source ? filterLogSource(dated, source) : dated).slice(-tail),
+          after !== undefined ? sourceFiltered : sourceFiltered.slice(-tail),
           secrets,
         );
       } else {
-        const args = ["--port", activePortText, "--tail", String(source ? MAX_LOG_TAIL : tail)];
+        const fetchTail = source || after !== undefined ? MAX_LOG_TAIL : tail;
+        const args = ["--port", activePortText, "--tail", String(fetchTail)];
         if (structured) args.push("--json");
         // `--` so a service name that starts with "-" is never read as a Tilt flag.
         if (selectedServices.length > 0) args.push("--", ...selectedServices);
@@ -670,13 +674,18 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
           process.stdout.write(redactSecrets(result.stdout, secrets));
           return;
         }
-        const parsed = parseTiltLogLines(result.stdout, source ? MAX_LOG_TAIL : tail);
+        const parsed = parseTiltLogLines(result.stdout, fetchTail);
+        const sourceFiltered = source ? filterLogSource(parsed, source) : parsed;
         windowLines = redactLogLines(
-          (source ? filterLogSource(parsed, source) : parsed).slice(-tail),
+          after !== undefined ? sourceFiltered : sourceFiltered.slice(-tail),
           secrets,
         );
       }
-      const page = applyLogCursor(windowLines, after);
+      const page = applyLogCursor(
+        windowLines,
+        after,
+        after !== undefined && !grep ? tail : undefined,
+      );
       const redacted = page.lines;
       const lines = grep ? filterLogContent(redacted, grep, context) : redacted;
       if (!options.json) {

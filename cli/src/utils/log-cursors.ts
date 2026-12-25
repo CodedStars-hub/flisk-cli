@@ -75,6 +75,7 @@ function timeBase(time: string | null): number {
 export function applyLogCursor<T extends CursorLine>(
   lines: readonly T[],
   after?: number,
+  limit?: number,
 ): CursorPage<T & { seq: number }> {
   let previous = 0;
   const sequenced = lines.map((line) => {
@@ -89,10 +90,22 @@ export function applyLogCursor<T extends CursorLine>(
     return { ...line, seq } as T & { seq: number };
   });
 
-  const nextCursor = after === undefined ? previous : Math.max(after, previous);
   const oldest = sequenced.length > 0 ? Math.min(...sequenced.map((line) => line.seq)) : undefined;
+  const filtered = after === undefined ? sequenced : sequenced.filter((line) => line.seq > after);
+  // When paging forward with --after and a page limit, return the oldest unread lines first and
+  // advance nextCursor only to the last returned line so intermediate output is never skipped (#1316).
+  const pageLines =
+    after !== undefined && limit !== undefined && limit > 0 && filtered.length > limit
+      ? filtered.slice(0, limit)
+      : filtered;
+  const nextCursor =
+    after === undefined
+      ? previous
+      : pageLines.length > 0
+        ? (pageLines.at(-1)?.seq ?? after)
+        : Math.max(after, previous);
   return {
-    lines: after === undefined ? sequenced : sequenced.filter((line) => line.seq > after),
+    lines: pageLines,
     nextCursor,
     truncated: after !== undefined && oldest !== undefined && after < oldest,
   };

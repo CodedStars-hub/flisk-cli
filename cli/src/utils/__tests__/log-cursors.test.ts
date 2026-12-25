@@ -95,6 +95,36 @@ describe("applyLogCursor", () => {
     expect(applyLogCursor(lines).nextCursor).toBeGreaterThan(0);
     expect(lines[0]).not.toHaveProperty("seq");
   });
+
+  it("pages forward without skipping intermediate lines when limit is given (#1316)", () => {
+    const page1 = applyLogCursor(
+      [
+        line("a", { seq: 1 }),
+        line("b", { seq: 2 }),
+        line("c", { seq: 3 }),
+        line("d", { seq: 4 }),
+        line("e", { seq: 5 }),
+      ],
+      1,
+      2,
+    );
+    expect(page1.lines.map((l) => l.text)).toEqual(["b", "c"]);
+    expect(page1.nextCursor).toBe(3);
+
+    const page2 = applyLogCursor(
+      [
+        line("a", { seq: 1 }),
+        line("b", { seq: 2 }),
+        line("c", { seq: 3 }),
+        line("d", { seq: 4 }),
+        line("e", { seq: 5 }),
+      ],
+      page1.nextCursor,
+      2,
+    );
+    expect(page2.lines.map((l) => l.text)).toEqual(["d", "e"]);
+    expect(page2.nextCursor).toBe(5);
+  });
 });
 
 describe("isValidCursor", () => {
