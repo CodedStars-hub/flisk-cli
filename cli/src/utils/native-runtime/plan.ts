@@ -46,8 +46,9 @@ import { leadingProgram, pathHasRelativeEntry } from "./preflight.js";
  */
 
 /** Defaults for the periodic re-probe of a ready local process (#4692). */
-export const DEFAULT_REPROBE_INTERVAL_MS = 5_000;
-export const DEFAULT_REPROBE_RETRIES = 3;
+/** Default interval and retry count for re-probing a running local-process service (#1314). */
+export const DEFAULT_REPROBE_INTERVAL_MS = 1_000;
+export const DEFAULT_REPROBE_RETRIES = 2;
 
 /** Everything the supervisor needs to start one service. */
 export interface NativeServicePlan {

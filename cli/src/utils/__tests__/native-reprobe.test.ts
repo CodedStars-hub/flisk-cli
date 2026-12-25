@@ -247,4 +247,52 @@ describe("native ready-service re-probe (#4692)", () => {
     },
     30_000,
   );
+
+  it("marks a service unhealthy promptly with default reprobe settings when /health dies (#1314)", async () => {
+    const root = createTempDir();
+    const port = await freePort();
+    writeFileSync(
+      join(root, "server.mjs"),
+      `
+import { createServer } from "node:http";
+import { existsSync } from "node:fs";
+const server = createServer((req, res) => {
+  res.writeHead(req.url === "/health" ? 200 : 404);
+  res.end("ok");
+});
+server.listen(Number(process.env.PORT));
+const timer = setInterval(() => {
+  if (existsSync("crash")) {
+    clearInterval(timer);
+    server.closeAllConnections?.();
+    server.close();
+  }
+}, 20);
+setInterval(() => {}, 60_000);
+`,
+    );
+    const plan = planNativeRun(
+      [
+        nativeService(root, "api", {
+          command: `${NODE} server.mjs`,
+          port,
+          healthCheckPath: "/health",
+        }),
+      ],
+      {},
+      root,
+    );
+    expect(plan.services[0]?.reprobe).toBeUndefined();
+
+    const supervisor = new NativeSupervisor(root, plan.services);
+    supervisors.push(supervisor);
+    expect(await supervisor.start()).toEqual([]);
+    expect(nativeServiceStates(root, ["api"]).api.status).toBe("ready");
+
+    writeFileSync(join(root, "crash"), "");
+    await waitFor(() => nativeServiceStates(root, ["api"]).api.status === "unhealthy", 5_000);
+    expect(nativeServiceStates(root, ["api"]).api.reason).toContain(
+      "GET /health failed 2 consecutive probes",
+    );
+  }, 15_000);
 });
