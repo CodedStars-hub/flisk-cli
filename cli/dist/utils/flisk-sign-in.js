@@ -63,6 +63,7 @@ const PAGE_HEADERS = {
     "referrer-policy": "no-referrer",
     connection: "close",
 };
+// gel:no-site-chrome a local page that lives for a moment, with the one-time code in its address: it loads nothing.
 const answerPage = (message) => `<!doctype html><meta charset="utf-8"><title>Flisk</title><p>${message}</p>`;
 const REFUSALS = {
     access_denied: "You pressed Cancel in the browser, so you are not signed in",

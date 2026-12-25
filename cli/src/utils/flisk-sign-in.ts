@@ -88,6 +88,7 @@ const PAGE_HEADERS = {
   "referrer-policy": "no-referrer",
   connection: "close",
 };
+// gel:no-site-chrome a local page that lives for a moment, with the one-time code in its address: it loads nothing.
 const answerPage = (message: string) =>
   `<!doctype html><meta charset="utf-8"><title>Flisk</title><p>${message}</p>`;
 
