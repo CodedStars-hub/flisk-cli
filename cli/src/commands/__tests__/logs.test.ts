@@ -736,6 +736,23 @@ describe("log content filtering", () => {
     expect(tilt.runTilt).not.toHaveBeenCalled();
   });
 
+  it("finds matches older than --tail before slicing to --tail (#1315)", async () => {
+    tilt.runTilt.mockResolvedValueOnce(
+      ok(
+        [logLine("api booting"), logLine("line 1"), logLine("line 2"), logLine("line 3")].join(
+          "\n",
+        ),
+      ),
+    );
+    const { envelope, code } = await run("--grep", "api booting", "--tail", "1");
+    expect(code).toBeNull();
+    expect(envelope).toMatchObject({
+      data: {
+        lines: [{ text: "api booting", match: true }],
+      },
+    });
+  });
+
   it("keeps matching lines with surrounding context and marks JSON matches", async () => {
     tilt.runTilt.mockResolvedValueOnce(
       ok(

@@ -442,21 +442,20 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
         }
         // Lines were masked when written; masking again covers a log from before a secret was added, and the guard masks a
         // private key that spans lines.
+        // Read up to MAX_LOG_TAIL when filtering by --source or --grep so --tail bounds the filtered result (#1315).
         const read = readNativeLogLines(projectRoot, selected, {
-          tail: source ? MAX_LOG_TAIL : tail,
+          tail: source || grep ? MAX_LOG_TAIL : tail,
           sinceMs,
           run: runSelector,
           ...(runSelector === "current" && Number.isFinite(startedAt)
             ? { runStartedAt: startedAt }
             : {}),
         });
+        const sourceFiltered = source ? filterLogSource(read, source) : read;
         // Number before redaction: a secret added later must not move a line's seq.
-        const page = applyLogCursor(
-          (source ? filterLogSource(read, source) : read).slice(-tail),
-          after,
-        );
+        const page = applyLogCursor(grep ? sourceFiltered : sourceFiltered.slice(-tail), after);
         const redacted = redactLogLines(page.lines, secrets);
-        const lines = grep ? filterLogContent(redacted, grep, context) : redacted;
+        const lines = grep ? filterLogContent(redacted, grep, context).slice(-tail) : redacted;
         const now = Date.now();
         const restarts =
           runSelector === "current"
@@ -647,12 +646,11 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
               )
             : parsed;
         const dated = filterLogLinesSince(scoped, sinceMilliseconds(options.since));
-        windowLines = redactLogLines(
-          (source ? filterLogSource(dated, source) : dated).slice(-tail),
-          secrets,
-        );
+        const sourceFiltered = source ? filterLogSource(dated, source) : dated;
+        windowLines = redactLogLines(grep ? sourceFiltered : sourceFiltered.slice(-tail), secrets);
       } else {
-        const args = ["--port", activePortText, "--tail", String(source ? MAX_LOG_TAIL : tail)];
+        const fetchTail = source || grep ? MAX_LOG_TAIL : tail;
+        const args = ["--port", activePortText, "--tail", String(fetchTail)];
         if (structured) args.push("--json");
         // `--` so a service name that starts with "-" is never read as a Tilt flag.
         if (selectedServices.length > 0) args.push("--", ...selectedServices);
@@ -670,15 +668,13 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
           process.stdout.write(redactSecrets(result.stdout, secrets));
           return;
         }
-        const parsed = parseTiltLogLines(result.stdout, source ? MAX_LOG_TAIL : tail);
-        windowLines = redactLogLines(
-          (source ? filterLogSource(parsed, source) : parsed).slice(-tail),
-          secrets,
-        );
+        const parsed = parseTiltLogLines(result.stdout, fetchTail);
+        const sourceFiltered = source ? filterLogSource(parsed, source) : parsed;
+        windowLines = redactLogLines(grep ? sourceFiltered : sourceFiltered.slice(-tail), secrets);
       }
       const page = applyLogCursor(windowLines, after);
       const redacted = page.lines;
-      const lines = grep ? filterLogContent(redacted, grep, context) : redacted;
+      const lines = grep ? filterLogContent(redacted, grep, context).slice(-tail) : redacted;
       if (!options.json) {
         const width = Math.max(0, ...lines.map((line) => line.resource?.length ?? 0));
         for (const line of lines) {

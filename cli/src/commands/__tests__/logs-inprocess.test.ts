@@ -170,6 +170,17 @@ describe("flisk logs (in-process)", () => {
     const unchanged = await runLogs(["--json"]);
     expect(parseEnvelope(unchanged.stdout).data.lines).toHaveLength(4);
     expect(unchanged.stdout).not.toContain('"match"');
+
+    nativeRuntime.readNativeLogLines.mockReturnValueOnce([
+      line("api", "starting"),
+      line("api", "line 1"),
+      line("api", "line 2"),
+      line("api", "ready"),
+    ]);
+    const olderMatch = await runLogs(["--json", "--grep", "starting", "--tail", "1"]);
+    expect(parseEnvelope(olderMatch.stdout).data.lines).toMatchObject([
+      { text: "starting", match: true },
+    ]);
   });
   beforeEach(() => {
     process.exitCode = 0;
@@ -474,7 +485,7 @@ describe("flisk logs (in-process)", () => {
         "frontend",
       ]);
       expect(nativeRuntime.readNativeLogLines).toHaveBeenCalledWith("/project", ["frontend"], {
-        tail: 200,
+        tail: 10_000,
         sinceMs: 300_000,
         run: "current",
       });
