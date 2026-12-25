@@ -401,9 +401,16 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
           selected = selected.filter((name) => bad.has(name));
           if (selected.length === 0) return reportAllHealthy(stopped);
           // The service logs are appended to across runs: without an explicit --since, only lines written since
-          // this run's supervisor started can explain its state, never lines from an earlier `flisk up` (#5109).
+          // this run's supervisor started (or the latest restart) can explain its state, never lines from an earlier run (#5109, #1322).
           if (sinceMs === undefined && runSelector === "current") {
-            if (Number.isFinite(startedAt)) sinceMs = Math.max(0, Date.now() - startedAt);
+            const latestRestart = Math.max(
+              0,
+              ...selected.map((name) => runState?.services[name]?.lastRestartAt ?? 0),
+            );
+            const effectiveStart = Number.isFinite(startedAt)
+              ? Math.max(startedAt, latestRestart)
+              : latestRestart;
+            if (effectiveStart > 0) sinceMs = Math.max(0, Date.now() - effectiveStart);
           }
           const selectedNames = new Set(selected);
           unhealthy = nativeUnhealthyServices(resources, states, runState).filter((entry) =>

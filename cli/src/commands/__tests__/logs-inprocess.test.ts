@@ -480,6 +480,32 @@ describe("flisk logs (in-process)", () => {
       });
     });
 
+    it("--unhealthy bounds sinceMs to lastRestartAt after a restart so previous-run crash lines are not mixed in (#1322)", async () => {
+      const now = Date.now();
+      nativeRuntime.nativeServiceStates.mockReturnValue({
+        api: { status: "ready" },
+        frontend: { status: "pending", reason: "starting" },
+      });
+      nativeRuntime.readNativeRunState.mockReturnValue({
+        pid: 9001,
+        startedAt: new Date(now - 60_000).toISOString(),
+        services: {
+          api: { pid: 101 },
+          frontend: { pid: 102, restartCount: 1, lastRestartAt: now - 2_000, lastExitCode: 1 },
+        },
+      });
+      nativeRuntime.readNativeLogLines.mockReturnValue([line("frontend", "restarted ok")]);
+
+      await runLogs(["--json", "--unhealthy"]);
+
+      const calls = nativeRuntime.readNativeLogLines.mock.calls as unknown as Array<
+        [string, string[], { sinceMs?: number }]
+      >;
+      const sinceMs = calls.at(-1)?.[2]?.sinceMs;
+      expect(sinceMs).toBeGreaterThanOrEqual(0);
+      expect(sinceMs).toBeLessThan(10_000);
+    });
+
     it("--run previous asks for the previous run and reports the selector in --json", async () => {
       nativeRuntime.readNativeLogLines.mockReturnValue([
         line("api", "the failure", "2"),
