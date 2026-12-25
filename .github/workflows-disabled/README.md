@@ -30,6 +30,7 @@ The files currently live in `.github/workflows/` are:
 - `deploy-app-builder-mcp.yml` — Deploy the Build Me an App worker (build.flisk.si, mcp.flisk.sh) when a merge touches `workers/app-builder-mcp/`.
 - `deploy-discord-bot-trigger.yml` — Deploy the hourly timer worker when a merge touches `workers/discord-bot-trigger/`.
 - `publish-cli-image.yml` — Publish CLI image.
+- `publish-golden-images.yml` — Builds, pushes and signs the golden base images when a push to main changes the engine.
 - `publish-mcp-registry.yml` — MCP Registry listing.
 - `rattle-toolchain.yml` — Bootstrap, publish and pin the Rattle toolchain that `--language rattle` images download.
 - `rattle-toolchain-stage.yml` — One stage of that bootstrap, called by `rattle-toolchain.yml`.
@@ -40,7 +41,7 @@ The files currently live in `.github/workflows/` are:
 
 ## Disabled workflows
 
-68 files are currently parked [in this directory](.). No per-file reason for being disabled is
+67 files are currently parked [in this directory](.). No per-file reason for being disabled is
 recorded in the repo, so the table lists each file with the workflow name it
 declares, so a reader can tell what it is. Do not invent a reason when adding
 a row; if a reason is known, write it in the file itself or in the PR that
@@ -92,7 +93,6 @@ parks it.
 | `package-lifecycle-smoke.yml` | 🚀 PUSH \| CI \| Packed CLI lifecycle smoke |
 | `publish-existing-npm-to-github-packages.yml` | 🏷️ RELEASE \| Package \| Publish existing npm version to GitHub Packages |
 | `publish-flisk-import.yml` | 🏷️ RELEASE \| Package \| Publish flisk-import |
-| `publish-golden-images.yml` | 🏷️ RELEASE \| Image \| Publish golden images |
 | `publish-service-schema.yml` | 🏷️ RELEASE \| Package \| Publish service schema |
 | `published-schema-drift.yml` | 🌙 NIGHTLY \| Schema \| Published service schema |
 | `python-tests.yml` | 🔀 PR \| CI \| Engine Python tests |

@@ -120,8 +120,10 @@ def test_the_services_own_lockfile_wins_over_the_roots_in_the_production_install
 @TILT_REQUIRED
 @DOCKER_REQUIRED
 @pytest.mark.parametrize("name", INSTALL_STAGES)
+@pytest.mark.parametrize("version", [1, 2], ids=["from Bun 1.3", "from Bun 1.4"])
 @pytest.mark.parametrize("files", [{"own_lock": OWN_LOCK}, {"workspace": True, "root_lock": ROOT_LOCK}], ids=["own lockfile", "workspace root lockfile"])
-def test_the_locked_version_is_installed(tmp_path, name, files):
+def test_the_locked_version_is_installed(tmp_path, name, files, version):
+    files = {key: value.replace('"lockfileVersion": 1', f'"lockfileVersion": {version}') if isinstance(value, str) else value for key, value in files.items()}
     assert installed_ms(tmp_path, project(tmp_path, **files), name) == "2.1.1"
 
 

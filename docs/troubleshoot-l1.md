@@ -12,7 +12,7 @@ Flisk uses a four-tier layered Docker architecture (L1–L4) to make local image
 
 | Layer | Name | Purpose | What it contains | Defined in |
 |---|---|---|---|---|
-| **L1** | **Base OS & Runtime** | Foundational OS & runtime environment | Alpine Linux base, Bun runtime (`oven/bun:1.3.11-alpine`), essential utilities (`curl`, `bash`, `openssl`, `ca-certificates`, `tzdata`), `app` system user/group, and runtime env vars (`NODE_ENV`, `BUN_INSTALL_CACHE_DIR`). | [`l1_base_layers.star`](../runtime/engine/topologies/platform/docker/layers/l1_base_layers.star) |
+| **L1** | **Base OS & Runtime** | Foundational OS & runtime environment | Alpine Linux base, Bun runtime (`oven/bun:1.4.4-alpine`), essential utilities (`curl`, `bash`, `openssl`, `ca-certificates`, `tzdata`), `app` system user/group, and runtime env vars (`NODE_ENV`, `BUN_INSTALL_CACHE_DIR`). | [`l1_base_layers.star`](../runtime/engine/topologies/platform/docker/layers/l1_base_layers.star) |
 | **L2** | Dependencies | Package resolver & module cache | Base layer + common dependencies + pre-warmed `/cache/bun` directory. | [`l2_dependency_layers.star`](../runtime/engine/topologies/platform/docker/layers/l2_dependency_layers.star) |
 | **L3** | Builder | Compilation & asset building | Service compilation, Prisma CLI, frontend bundler, and production pruning. | [`l3_builder_layers.star`](../runtime/engine/topologies/platform/docker/layers/l3_builder_layers.star) |
 | **L4** | Runtime | Final production/dev container | Lean runtime (Bun for backends, Nginx or Bun static for frontends, migrator). | [`l4_runtime_layers.star`](../runtime/engine/topologies/platform/docker/layers/l4_runtime_layers.star) |
@@ -24,7 +24,7 @@ L1 is the root of the entire stack. Every generated service Dockerfile (`.autoge
 1. **Dockerfile definition:** The L1 stage is emitted into `.flisk/.flisk-out/golden-layers.Dockerfile` by [`golden_image_dockerfile.star`](../runtime/engine/topologies/platform/docker/build/golden_image_dockerfile.star):
    ```dockerfile
    # L1: OS BASE + RUNTIME ENVIRONMENT
-   FROM oven/bun:1.3.11-alpine@sha256:7ed9f74c326d1c260abe247ac423ccbf5ac92af62bb442d515d1f92f21e8ea9b AS l1_golden
+   FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS l1_golden
 
    LABEL layer="l1" \
          description="OS base with runtime environment" \
@@ -53,7 +53,7 @@ L1 is the root of the entire stack. Every generated service Dockerfile (`.autoge
 ### 1. The base image cannot be pulled
 
 When L1 begins building, Docker must resolve and pull the upstream base image:
-`oven/bun:1.3.11-alpine@sha256:7ed9f74c326d1c260abe247ac423ccbf5ac92af62bb442d515d1f92f21e8ea9b`.
+`oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a`.
 
 #### Case 1A: Docker daemon is not running
 
@@ -88,11 +88,11 @@ FAIL docker  Docker daemon is not running
 
 **Symptom:**
 ```text
- => ERROR [internal] load metadata for docker.io/oven/bun:1.3.11-alpine
+ => ERROR [internal] load metadata for docker.io/oven/bun:1.4.4-alpine
 ------
- > [internal] load metadata for docker.io/oven/bun:1.3.11-alpine:
+ > [internal] load metadata for docker.io/oven/bun:1.4.4-alpine:
 ------
-ERROR: failed to build: failed to solve: oven/bun:1.3.11-alpine: failed to resolve source metadata for docker.io/oven/bun:1.3.11-alpine: failed to do request: Head "https://registry-1.docker.io/v2/oven/bun/manifests/1.3.11-alpine": dial tcp: lookup registry-1.docker.io: no such host
+ERROR: failed to build: failed to solve: oven/bun:1.4.4-alpine: failed to resolve source metadata for docker.io/oven/bun:1.4.4-alpine: failed to do request: Head "https://registry-1.docker.io/v2/oven/bun/manifests/1.3.11-alpine": dial tcp: lookup registry-1.docker.io: no such host
 ```
 
 - **Cause:** The machine cannot resolve Docker Hub or reach external networks (e.g. offline, captive portal, broken VPN, or corporate firewall blocking `registry-1.docker.io`).
@@ -101,7 +101,7 @@ ERROR: failed to build: failed to solve: oven/bun:1.3.11-alpine: failed to resol
   2. If on a corporate network or proxy, configure the HTTP/HTTPS proxy in **Docker Desktop Settings → Proxies**.
   3. Once connected, retry `flisk up`. To test the pull on its own, use the exact digest-pinned reference the build uses (a bare tag can resolve to a different image):
      ```bash
-     docker pull oven/bun:1.3.11-alpine@sha256:7ed9f74c326d1c260abe247ac423ccbf5ac92af62bb442d515d1f92f21e8ea9b
+     docker pull oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
      ```
 
 #### Case 1C: Registry rate limit (Docker Hub 429 Too Many Requests)

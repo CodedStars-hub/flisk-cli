@@ -85,7 +85,7 @@ const sha = (path: string) => createHash("sha256").update(readFileSync(path)).di
 // `biome check .` under the recommended rules. Those are the only two files that differ.
 const BUN_BASELINE: Record<string, string> = {
   ".gitignore": "28b3d7404a364c3fd521f1ba30bce6fe78e22ec2a03daa817bf7731bbb775a91",
-  Dockerfile: "ab9eccc0e49b03ed292bcffeb84e59dcc1a35d7e54170a489242df549fa7d11e",
+  Dockerfile: "cc2a5de343eca365c1743c07c5c6bc67bc6dde5623ee74b0282843043f9bd79a",
   "biome.json": "4335f55931fc6b92ce8116f6e3ce43d0d2ceea4c1f0bc57dd778bb56ca0ebb20",
   "package.json": "6d3a7cae60bbe47ef5a1ffe96fba263732f5763a8029ae89b15591884de4312c",
   "service.json": "550245dee287700a34fabbe6b5adc0620d19ec9d6ac767e9b869075cc4900357",

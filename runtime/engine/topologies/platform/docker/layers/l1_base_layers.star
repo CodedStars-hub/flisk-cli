@@ -8,7 +8,7 @@ Provides the foundational layers for all Dockerfiles:
 - l1_runtime_env: Runtime environment variables
 """
 
-BUN_BASE = "oven/bun:1.3.11-alpine"
+BUN_BASE = "oven/bun:1.4.4-alpine"
 ALPINE_BASE = "alpine:3.22"
 load('../../../../../discovery/config.star', 'GLOBAL_CONFIG')
 

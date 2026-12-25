@@ -17,7 +17,7 @@ Ordered by where we expect the most risk.
 | 3 | Network exposure | Traefik, Tilt and service port bindings, native process runner | Is anything reachable from another machine on the same network by default? |
 | 4 | Secrets | `.env` generation (`cli/src/utils/env-validator.ts`), redaction (`cli/src/utils/secret-redaction.ts`), `flisk logs`, `flisk doctor`, MCP log tools | Can a secret reach logs, diagnostics, generated files or an MCP client? |
 | 5 | Update and install path | `flisk upgrade` (`cli/src/commands/upgrade.ts`), `install.sh`, release workflows (`.github/workflows/release-binaries.yml`, `sign-release.yml`) | Can a network attacker or a compromised release asset get code run through upgrade or install? Is the Sigstore identity check strict enough? |
-| 6 | Prebuilt golden images | `publish-golden-images.yml` (switched off today), `runtime/engine/topologies/platform/docker/build/golden_image_build.star` | Can a pulled image differ from the one the workflow built? |
+| 6 | Prebuilt golden images | `publish-golden-images.yml`, `runtime/engine/topologies/platform/docker/build/golden_image_build.star` | Can a pulled image differ from the one the workflow built? |
 | 7 | Licensed extension download | Code paths that use `FLISK_LICENSE_KEY` | How is a downloaded extension authenticated before it runs? |
 | 8 | CI and supply chain | `.github/workflows`, Dependabot, pinned actions | Can a pull request from a fork reach secrets or write to releases, packages or the registry? |
 

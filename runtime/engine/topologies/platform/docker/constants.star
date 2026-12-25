@@ -151,7 +151,7 @@ RESOURCE_SCHEMA_URL = "https://flisk.sh/schema.service.json"
 NPM_SCOPE = "@" + PROJECT_NAME_HYPHEN + "/"
 
 # Bun runtime constants
-BUN_VERSION = "1.3.11"
+BUN_VERSION = "1.4.4"
 BUN_IMAGE = "oven/bun:" + BUN_VERSION + "-alpine"
 
 # Database connection constants

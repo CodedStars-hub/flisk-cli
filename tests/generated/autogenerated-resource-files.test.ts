@@ -184,7 +184,7 @@ const STACK_FILES: Golden[] = [
     // Re-captured for #3833: the generator now emits the separate l3-backend-prisma stage for services with prisma/.
     // The hash is of the file with its @sha256 pins removed, so the weekly digest refresh keeps it green.
     file: ".flisk/.flisk-out/golden-layers.Dockerfile",
-    sha256: "635949843438dee87aa50953bb36baa1d99d8b81ab3d9706e9d76b57e928c207",
+    sha256: "0e89726bdfa0e9014e20bb9b2cc57126ed9db9189c2f3121acc8256c4e6e2f7d",
     stripDigests: true,
     contains: [
       "SYSTEM-GENERATED FILE",

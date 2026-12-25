@@ -527,7 +527,7 @@
 			"job": "publish",
 			"tier": "release",
 			"required": false,
-			"reason": "Manual push of the golden base images to a registry (#2827, #2828)",
+			"reason": "Pushes and signs the golden base images on a push to main that changes the engine, or by hand (#2827, #2828)",
 			"owner": "maintainers",
 			"exempt": {
 				"check-name": "#1279"

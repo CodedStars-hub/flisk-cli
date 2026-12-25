@@ -12,7 +12,7 @@ In Flisk's four-tier Docker image hierarchy (L1–L4), **L2** is the dependency 
 
 | Layer | Name | Purpose | What it contains | Defined in |
 |---|---|---|---|---|
-| **L1** | Base OS & Runtime | Foundational OS & runtime | Alpine Linux, Bun runtime (`oven/bun:1.3.11-alpine`), essential utilities (`curl`, `bash`, `openssl`), and system user `app`. | [`l1_base_layers.star`](../runtime/engine/topologies/platform/docker/layers/l1_base_layers.star) |
+| **L1** | Base OS & Runtime | Foundational OS & runtime | Alpine Linux, Bun runtime (`oven/bun:1.4.4-alpine`), essential utilities (`curl`, `bash`, `openssl`), and system user `app`. | [`l1_base_layers.star`](../runtime/engine/topologies/platform/docker/layers/l1_base_layers.star) |
 | **L2** | **Dependencies** | **Package resolver & module cache** | **Installed `node_modules/`, workspace hoisted packages (`.bun`), and package manager cache mounts (`/cache/bun`).** | [`l2_dependency_layers.star`](../runtime/engine/topologies/platform/docker/layers/l2_dependency_layers.star) |
 | **L3** | Builder | Compilation & asset building | Service compilation, Prisma CLI, frontend bundler, and production pruning. | [`l3_builder_layers.star`](../runtime/engine/topologies/platform/docker/layers/l3_builder_layers.star) |
 | **L4** | Runtime | Final production/dev container | Lean runtime (Bun for backends, Nginx or Bun static for frontends, migrator). | [`l4_runtime_layers.star`](../runtime/engine/topologies/platform/docker/layers/l4_runtime_layers.star) |
@@ -29,7 +29,7 @@ L2 isolates slow, network-bound package downloads and disk-heavy dependency tree
 Docker builds use a content-addressable cache. Each instruction in a Dockerfile creates a layer keyed on the hash of the instruction and its inputs:
 
 ```text
-[L1: Base Image] (oven/bun:1.3.11-alpine)
+[L1: Base Image] (oven/bun:1.4.4-alpine)
        ↓
 [L2: ARG CACHE_BUSTER]               <-- Cache-busting input for forced reinstalls
        ↓
@@ -274,7 +274,7 @@ error: install script from "bcrypt" exited with 1
 A package that ships a glibc-only prebuilt binary can instead fail at load time with `ERR_DLOPEN_FAILED` / `Exec format error`. That variant was not reproduced for this guide.
 
 - **Cause:**
-  1. **musl vs glibc:** The host machine is macOS or a glibc-based Linux distribution. The container runs **Alpine Linux** (`oven/bun:1.3.11-alpine`), which uses **musl libc**.
+  1. **musl vs glibc:** The host machine is macOS or a glibc-based Linux distribution. The container runs **Alpine Linux** (`oven/bun:1.4.4-alpine`), which uses **musl libc**.
   2. Prebuilt binaries built for glibc fail to load under musl with `Exec format error` / `ERR_DLOPEN_FAILED`.
   3. When the package falls back to compiling from source via `node-gyp`, compilation fails because `python3`, `make`, and `g++` were deliberately removed from Flisk's L2 base image to keep the image lightweight (-67 MB, as noted in `golden_image_dockerfile.star`); the `find Python` lines above show this.
 - **Fix:**
@@ -327,7 +327,7 @@ error: @myorg/private-pkg@1.0.0 failed to resolve
 - **Command that confirms it:**
   Test registry connectivity directly from the container's network namespace (matching `install-deps.sh`'s probe):
   ```bash
-  docker run --rm oven/bun:1.3.11-alpine sh -c "wget -q --spider --timeout=3 http://host.docker.internal:4873 && echo 'Verdaccio reachable from container'"
+  docker run --rm oven/bun:1.4.4-alpine sh -c "wget -q --spider --timeout=3 http://host.docker.internal:4873 && echo 'Verdaccio reachable from container'"
   ```
 
 #### Case 3C: Host `node_modules` leaked into container build context

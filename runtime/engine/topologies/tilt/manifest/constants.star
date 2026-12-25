@@ -204,7 +204,7 @@ NEXT_FRONTEND_SYNCS = ['src', 'public']
 
 RUNTIME_CONFIGS = {
     'bun': {
-        'image_base': 'oven/bun:1.3.11-alpine',
+        'image_base': 'oven/bun:1.4.4-alpine',
         'package_manager': 'bun',
         'lockfile': 'bun.lock',
     },

@@ -98,7 +98,7 @@ jobs:
       # Signs every pushed image by digest (keyless, this workflow's identity) in both registries. `flisk up` runs
       # `cosign verify` against that identity when cosign is installed. The digest of each layer comes back as a step output.
       - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # A hash that is already published is not rebuilt, but images pushed before signing existed carry no signature: look for
       # one with the check `flisk up` runs, and sign (and attest) the existing digests only when it is missing.

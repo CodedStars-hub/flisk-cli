@@ -1,0 +1,1 @@
+- Generated Docker images run Bun 1.4.4 on Alpine 3.24 (before: Bun 1.3.11 on Alpine 3.22), so a `bun.lock` written by Bun 1.4 (`"lockfileVersion": 2`) now counts. The Dockerfile that `flisk resource` writes starts from `oven/bun:1.4`.
