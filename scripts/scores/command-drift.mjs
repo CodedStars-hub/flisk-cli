@@ -32,6 +32,16 @@ export const INTENTIONAL = [
 		command: "flisk ship",
 		reason: "the design of a hidden beta, registered only with FLISK_BETA_SHIP=1",
 	},
+	{
+		file: "docs/design/adr-flisk-ship.md",
+		command: "flisk login",
+		reason: "part of the hidden flisk ship beta, registered only with FLISK_BETA_SHIP=1",
+	},
+	{
+		file: "docs/design/adr-flisk-ship.md",
+		command: "flisk logout",
+		reason: "part of the hidden flisk ship beta, registered only with FLISK_BETA_SHIP=1",
+	},
 	{ file: "docs/cheat-sheet.md", command: "flisk do", reason: "a partial command the reader completes with Tab" },
 	{ file: "docs/contributing/finding-bugs.md", command: "flisk smoke", reason: "cites the old doc bug #723" },
 	{

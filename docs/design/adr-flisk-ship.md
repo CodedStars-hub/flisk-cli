@@ -29,6 +29,7 @@ So this is for showing work to someone. It is not production hosting.
 ### The beta
 
 - The command exists only while `FLISK_BETA_SHIP=1`. Without it, `flisk ship` is an unknown command, and help and shell completions do not mention it.
+- `flisk login` and `flisk logout`, which step 2 needs, are in the same beta and use the same variable ([connectors ADR 0153](https://github.com/flisk-sh/connectors/blob/main/docs/adr/0153-flisk-login-opens-the-browser.md)).
 - Beta users turn it on themselves, for example with `export FLISK_BETA_SHIP=1` in their shell profile. No server decides who is in the beta.
 - The user docs and the changelog do not mention it. ship.flisk.si itself stays public.
 - The code is in a public repository and in every release, so the beta is hidden, not secret.

@@ -17,12 +17,12 @@ describe("beta commands", () => {
   it.each([undefined, "", "0", "true"])("are off when the variable is %j", (value) => {
     expect(enabledBetaSpecs({ FLISK_BETA_SHIP: value })).toEqual([]);
     vi.stubEnv("FLISK_BETA_SHIP", value);
-    expect(commandNames()).not.toContain("ship");
+    for (const name of ["login", "logout", "ship"]) expect(commandNames()).not.toContain(name);
   });
 
   it("are on when the variable is 1", () => {
     vi.stubEnv("FLISK_BETA_SHIP", "1");
-    expect(commandNames()).toContain("ship");
+    expect(commandNames()).toEqual(expect.arrayContaining(["login", "logout", "ship"]));
   });
 
   it.each([["--no-open"], ["--json"], ["--help"]])("hand %s to the real command", async (flag) => {
@@ -36,7 +36,7 @@ describe("beta commands", () => {
 
   it("are hidden from help even when they are on", () => {
     vi.stubEnv("FLISK_BETA_SHIP", "1");
-    expect(buildProgram().helpInformation()).not.toMatch(/\bship\b/);
+    expect(buildProgram().helpInformation()).not.toMatch(/\b(?:login|logout|ship)\b/);
   });
 
   it("are not in the public command table or the help table", () => {

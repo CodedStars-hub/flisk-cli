@@ -268,6 +268,10 @@ const EXEMPT: Record<string, string> = {
     "a subcommand of repos that clones git repos; repos.test.ts covers the envelope",
   "repos list --json":
     "a subcommand of repos that reads the configured repositories and git state without cloning; repos-list.test.ts covers the envelope",
+  "login --json":
+    "a beta command that waits for a browser and is not in the public command table; login.test.ts covers the envelope",
+  "logout --json":
+    "a beta command that is not in the public command table; login.test.ts covers the envelope",
   "ship --json":
     "a beta command that runs outside a Flisk project and is not in the public command table; ship.test.ts covers the envelope and the errors",
   "distribute board --json":
