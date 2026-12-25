@@ -28,7 +28,7 @@ function waitForEnter(signal) {
             signal.addEventListener("abort", () => lines.close(), { once: true });
     });
 }
-const defaultDependencies = {
+export const defaultLoginDependencies = {
     signIn,
     endSignIn,
     store: createTokenStore(),
@@ -54,7 +54,8 @@ function createPrompt(canOpen, { open, waitForEnter: waitForPerson }) {
         }
     };
 }
-async function login(canOpen, dependencies) {
+/** Signs the person in and saves it. `flisk ship` uses it too, when nobody is signed in yet. */
+export async function login(canOpen, dependencies) {
     const { store } = dependencies;
     // A keychain that cannot be read must not stop a new sign-in: `save` then uses the file.
     const previous = await store.load().catch(() => null);
@@ -71,7 +72,13 @@ async function login(canOpen, dependencies) {
     const isPreviousEnded = previous ? await dependencies.endSignIn(previous) : true;
     return { login: tokens.login ?? null, isPreviousEnded };
 }
-export function createLoginCommand(dependencies = defaultDependencies) {
+export function showSignedIn({ login: name, isPreviousEnded }) {
+    console.log(chalk.green(name ? `Signed in as ${name}.` : "Signed in."));
+    if (isPreviousEnded)
+        return;
+    console.log(chalk.yellow("Your earlier sign-in could not be ended. End it yourself at https://account.flisk.si"));
+}
+export function createLoginCommand(dependencies = defaultLoginDependencies) {
     return new Command("login")
         .description("Sign in to Flisk in your browser (beta)")
         .option("--no-open", "Print the address without opening a browser")
@@ -86,11 +93,8 @@ export function createLoginCommand(dependencies = defaultDependencies) {
             return;
         }
         await runCommand(async () => {
-            const { login: name, isPreviousEnded } = await login(options.open && dependencies.isInteractive(), dependencies);
-            console.log(chalk.green(name ? `Signed in as ${name}.` : "Signed in."));
-            if (!isPreviousEnded) {
-                console.log(chalk.yellow("Your earlier sign-in could not be ended. End it yourself at https://account.flisk.si"));
-            }
+            const result = await login(options.open && dependencies.isInteractive(), dependencies);
+            showSignedIn(result);
         });
     });
 }

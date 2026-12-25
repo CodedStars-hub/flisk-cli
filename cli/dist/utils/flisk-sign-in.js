@@ -10,7 +10,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { JsonCommandError } from "./json-command.js";
-const CONNECTORS_ORIGIN = "https://connectors.flisk.si";
+export const CONNECTORS_ORIGIN = "https://connectors.flisk.si";
 /** The connectors the CLI asks for. The person still ticks them on the page. */
 const ASKED_CONNECTORS = "ship";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -55,6 +55,14 @@ function text(body, key) {
         ]);
     }
     return value;
+}
+function readTokens(body) {
+    const seconds = typeof body.expires_in === "number" ? body.expires_in : 0;
+    return {
+        accessToken: text(body, "access_token"),
+        refreshToken: text(body, "refresh_token"),
+        expiresAt: Date.now() + seconds * 1000,
+    };
 }
 const PAGE_HEADERS = {
     "content-type": "text/html; charset=utf-8",
@@ -154,13 +162,10 @@ export async function signIn(options) {
                 code_verifier: verifier,
             }),
         });
-        const seconds = typeof body.expires_in === "number" ? body.expires_in : 0;
         // The name is printed, so only a GitHub name is taken.
         const login = typeof body.login === "string" && /^[A-Za-z0-9-]{1,39}$/.test(body.login);
         return {
-            accessToken: text(body, "access_token"),
-            refreshToken: text(body, "refresh_token"),
-            expiresAt: Date.now() + seconds * 1000,
+            ...readTokens(body),
             clientId,
             ...(login ? { login: body.login } : {}),
         };
@@ -169,6 +174,36 @@ export async function signIn(options) {
         prompting.abort();
         server.close();
         server.closeAllConnections();
+    }
+}
+/**
+ * New tokens for a sign-in whose access token is about to end, or null when the server no longer knows the sign-in. The
+ * old refresh token works once, so the caller must save what this returns.
+ */
+export async function refreshSignIn(tokens, options = {}) {
+    const { origin = CONNECTORS_ORIGIN, fetch: fetchFn = fetch } = options;
+    let isEnded = false;
+    const watching = async (...args) => {
+        const response = await fetchFn(...args);
+        // RFC 6749: 400 is the answer for a refresh token that ended, was used before or was revoked.
+        isEnded = response.status === 400;
+        return response;
+    };
+    try {
+        const body = await request(watching, `${origin}/agent/token`, {
+            method: "POST",
+            body: new URLSearchParams({
+                grant_type: "refresh_token",
+                refresh_token: tokens.refreshToken,
+                client_id: tokens.clientId,
+            }),
+        });
+        return { ...tokens, ...readTokens(body) };
+    }
+    catch (error) {
+        if (isEnded)
+            return null;
+        throw error;
     }
 }
 /** Ends the connection on the server, so the tokens stop working everywhere. False when the server did not confirm it. */

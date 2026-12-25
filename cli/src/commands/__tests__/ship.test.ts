@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FliskTokens } from "../../utils/flisk-tokens.js";
+import type { LoginDependencies } from "../login.js";
 import {
   createShipCommand,
   parseGitHubRemote,
@@ -21,7 +23,19 @@ interface World {
   github?: () => Response;
   ship?: () => Response;
   isRepository?: boolean;
+  tokens?: FliskTokens;
+  isInteractive?: boolean;
 }
+
+const tokens = (name: string, minutes = 60): FliskTokens => ({
+  accessToken: `fat_${name}`,
+  refreshToken: `frt_${name}`,
+  expiresAt: Date.now() + minutes * 60_000,
+  clientId: "c",
+  login: name,
+});
+const PAGE = "https://ship.flisk.si/?repo=octo/shop";
+const LIVE = "https://shop.flisk.sh/";
 
 function fakes(world: World = {}) {
   const requests: { url: string; init: RequestInit | undefined }[] = [];
@@ -42,7 +56,31 @@ function fakes(world: World = {}) {
       : (world.ship ?? (() => new Response("<svg/>")))();
   }) as typeof fetch;
   const open = vi.fn(async () => true);
-  return { git, fetch: fetchFn, open, requests };
+  let kept = world.tokens ?? null;
+  const login = {
+    signIn: vi.fn<LoginDependencies["signIn"]>(async () => tokens("new")),
+    endSignIn: vi.fn(async () => true),
+    store: {
+      save: vi.fn(async (next: FliskTokens): Promise<"file"> => {
+        kept = next;
+        return "file";
+      }),
+      load: async () => kept,
+      clear: async () => {
+        kept = null;
+      },
+    },
+    open,
+    isInteractive: () => world.isInteractive ?? false,
+    waitForEnter: async () => {},
+  };
+  const refresh = vi.fn<ShipDependencies["refresh"]>(async () => tokens("renewed"));
+  const deploy = vi.fn<ShipDependencies["deploy"]>(async ({ onApprovalNeeded, onStarted }) => {
+    await onApprovalNeeded("https://account.flisk.si/waiting");
+    onStarted();
+    return { id: "d1", url: LIVE };
+  });
+  return { git, fetch: fetchFn, open, login, refresh, deploy, requests };
 }
 
 async function run(dependencies: ShipDependencies, args: string[] = []): Promise<string> {
@@ -192,17 +230,33 @@ describe("planShip", () => {
   });
 });
 
-describe("flisk ship", () => {
+/** The one line on stdout of a --json run. */
+async function runJson(
+  world: ShipDependencies,
+  onError: (...parts: unknown[]) => void = () => {},
+): Promise<unknown> {
+  const written: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+    written.push(String(chunk));
+    return true;
+  });
+  vi.spyOn(console, "error").mockImplementation(onError);
+  await run(world, ["--json"]);
+  return JSON.parse(written.join(""));
+}
+
+describe("flisk ship when nobody is signed in and nobody can be asked", () => {
   it("opens Ship with the repository filled in", async () => {
     const world = fakes();
     const output = await run(world);
-    expect(world.open).toHaveBeenCalledExactlyOnceWith("https://ship.flisk.si/?repo=octo/shop");
+    expect(world.open).toHaveBeenCalledExactlyOnceWith(PAGE);
     expect(output).toContain("press Deploy");
+    expect(world.deploy).not.toHaveBeenCalled();
   });
 
   it("prints the address and opens nothing with --no-open", async () => {
     const world = fakes();
-    expect(await run(world, ["--no-open"])).toContain("https://ship.flisk.si/?repo=octo/shop");
+    expect(await run(world, ["--no-open"])).toContain(PAGE);
     expect(world.open).not.toHaveBeenCalled();
   });
 
@@ -212,16 +266,109 @@ describe("flisk ship", () => {
   });
 
   it("prints one envelope and opens nothing with --json", async () => {
-    const world = fakes();
-    const written: string[] = [];
-    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-      written.push(String(chunk));
-      return true;
-    });
-    await run(world, ["--json"]);
-    expect(JSON.parse(written.join(""))).toMatchObject({
-      data: { repository: "octo/shop", url: "https://ship.flisk.si/?repo=octo/shop", warnings: [] },
+    const world = fakes({ isInteractive: true });
+    expect(await runJson(world)).toMatchObject({
+      data: { repository: "octo/shop", url: PAGE, warnings: [], deployment: null },
     });
     expect(world.open).not.toHaveBeenCalled();
+    expect(world.login.signIn).not.toHaveBeenCalled();
+  });
+});
+
+it("gives the address when the keychain cannot be read", async () => {
+  const world = fakes();
+  world.login.store.load = async () => Promise.reject(new Error("locked"));
+  expect(await run(world, ["--no-open"])).toContain(PAGE);
+});
+
+describe("flisk ship when signed in", () => {
+  it("opens the page to approve it and shows the address", async () => {
+    const world = fakes({ tokens: tokens("octo") });
+    const output = await run(world);
+    expect(world.open).toHaveBeenCalledExactlyOnceWith("https://account.flisk.si/waiting");
+    expect(world.deploy.mock.calls[0]?.[0]).toMatchObject({
+      repository: "octo/shop",
+      accessToken: "fat_octo",
+    });
+    expect(output).toContain(`Live: ${LIVE}`);
+    expect(output).not.toContain("fat_");
+    expect(world.refresh).not.toHaveBeenCalled();
+  });
+
+  it("only prints the page to approve it with --no-open", async () => {
+    const world = fakes({ tokens: tokens("octo") });
+    expect(await run(world, ["--no-open"])).toContain(
+      "Open this address and approve it: https://account.flisk.si/waiting",
+    );
+    expect(world.open).not.toHaveBeenCalled();
+  });
+
+  it("prints the deployment with --json and opens nothing", async () => {
+    const world = fakes({ tokens: tokens("octo") });
+    expect(await runJson(world)).toMatchObject({ data: { deployment: { id: "d1", url: LIVE } } });
+    expect(world.open).not.toHaveBeenCalled();
+  });
+
+  it("renews a sign-in that would end too soon, and saves it before the deploy", async () => {
+    const world = fakes({ tokens: tokens("octo", 20) });
+    await run(world);
+    expect(world.login.store.save).toHaveBeenCalledOnce();
+    expect(world.deploy.mock.calls[0]?.[0].accessToken).toBe("fat_renewed");
+  });
+
+  it("goes on with the current sign-in when it cannot be renewed now", async () => {
+    const world = fakes({ tokens: tokens("octo", 20) });
+    world.refresh.mockRejectedValue(new Error("busy"));
+    await run(world);
+    expect(world.deploy.mock.calls[0]?.[0].accessToken).toBe("fat_octo");
+  });
+
+  it("uses the sign-in that another run renewed in the meantime", async () => {
+    const world = fakes({ tokens: tokens("octo", 20) });
+    world.refresh.mockImplementation(async () => {
+      await world.login.store.save(tokens("other"));
+      return null;
+    });
+    await run(world);
+    expect(world.deploy.mock.calls[0]?.[0].accessToken).toBe("fat_other");
+    expect(await world.login.store.load()).toMatchObject({ refreshToken: "frt_other" });
+  });
+
+  it("shows the warnings before it asks, also with --json", async () => {
+    const world = fakes({ tokens: tokens("octo"), changes: " M app.ts" });
+    const shown = vi.fn();
+    vi.spyOn(console, "error").mockImplementation(shown);
+    world.deploy.mockImplementation(async () => {
+      expect(shown).toHaveBeenCalledWith(expect.stringContaining("not committed"));
+      return { id: "d1", url: LIVE };
+    });
+    await runJson(world, shown);
+    expect(world.deploy).toHaveBeenCalledOnce();
+  });
+
+  it("ends a renewed sign-in that cannot be saved", async () => {
+    const world = fakes({ tokens: tokens("octo", 20) });
+    world.login.store.save.mockRejectedValue(new Error("disk full"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    await expect(run(world)).rejects.toThrow("exit");
+    expect(world.login.endSignIn).toHaveBeenCalledOnce();
+    expect(world.deploy).not.toHaveBeenCalled();
+  });
+});
+
+describe("flisk ship signs a person in first", () => {
+  it.each<[string, World]>([
+    ["when nobody is signed in", {}],
+    ["when the server ended the sign-in", { tokens: tokens("octo", 0) }],
+  ])("%s", async (_when, over) => {
+    const world = fakes({ ...over, isInteractive: true });
+    world.refresh.mockResolvedValue(null);
+    const output = await run(world);
+    expect(world.login.signIn).toHaveBeenCalledOnce();
+    expect(output).toContain("Signed in as new.");
+    expect(world.deploy.mock.calls[0]?.[0].accessToken).toBe("fat_new");
   });
 });

@@ -1,4 +1,5 @@
 import type { FliskTokens } from "./flisk-tokens.js";
+export declare const CONNECTORS_ORIGIN = "https://connectors.flisk.si";
 export interface SignInPrompt {
     code: string;
     url: string;
@@ -16,6 +17,14 @@ export interface SignInOptions {
  */
 export declare function matchCode(challenge: string): string;
 export declare function signIn(options: SignInOptions): Promise<FliskTokens>;
+/**
+ * New tokens for a sign-in whose access token is about to end, or null when the server no longer knows the sign-in. The
+ * old refresh token works once, so the caller must save what this returns.
+ */
+export declare function refreshSignIn(tokens: FliskTokens, options?: {
+    origin?: string;
+    fetch?: typeof fetch;
+}): Promise<FliskTokens | null>;
 /** Ends the connection on the server, so the tokens stop working everywhere. False when the server did not confirm it. */
 export declare function endSignIn(tokens: FliskTokens, options?: {
     origin?: string;

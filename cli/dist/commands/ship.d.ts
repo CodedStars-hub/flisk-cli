@@ -1,4 +1,7 @@
 import { Command } from "commander";
+import { refreshSignIn } from "../utils/flisk-sign-in.js";
+import { type Deployment, type ShipDeployOptions } from "../utils/ship-deploy.js";
+import { type LoginDependencies } from "./login.js";
 export declare const SHIP_ORIGIN = "https://ship.flisk.si";
 /** What GitHub shows someone who is not signed in. `unknown` means GitHub could not be asked. */
 export type PublicRepository = {
@@ -12,6 +15,9 @@ export interface ShipDependencies {
     git: (args: string[]) => Promise<string>;
     fetch: typeof fetch;
     open: (url: string) => Promise<boolean>;
+    login: LoginDependencies;
+    refresh: typeof refreshSignIn;
+    deploy: (options: ShipDeployOptions) => Promise<Deployment>;
 }
 export interface ShipPlan {
     repository: string;

@@ -1,6 +1,6 @@
 # ADR: `flisk ship` puts a project online
 
-**Status:** Accepted on 2026-12-22 for step 1, as a hidden beta. Step 2 is still proposed.
+**Status:** Accepted on 2026-12-22 for step 1, as a hidden beta. Step 2 is proposed, and accepted when the pull request that builds it is merged.
 **Date:** 2026-12-22
 
 ## Context
@@ -53,14 +53,18 @@ Opening https://ship.flisk.si/?repo=octo/shop
 
 ```
 $ flisk ship
-Approve in your browser... approved
+Repository: octo/shop
+Approve it in your browser: https://account.flisk.si/waiting
+Waiting for your approval... If that page shows an error, press Ctrl+C.
 Deploying octo/shop...
-Live: https://shop-octo.app.flisk.si
+Live: https://shop.flisk.sh/
 ```
 
-- The CLI signs in and deploys through `connectors.flisk.si` (connectors ADR 0130 and 0131, ship ADR 0028).
+- The CLI signs in and deploys through `connectors.flisk.si` (connectors ADR 0130, 0131 and 0153, ship ADR 0028).
+- When nobody is signed in, a person in a terminal signs in first, the same way as with `flisk login`. A script or an agent gets step 1 instead: the address of Ship's page.
+- Every deploy needs a yes on `account.flisk.si`, because the gateway runs a write only after the person approves it there. The gateway gives the CLI no answer to that, so the CLI looks at the project's newest deployment: a new one is taken as the yes. That can also be a deploy that somebody started on Ship's page at the same moment, so the CLI says "Deploying" and not "Approved". It stops waiting after 10 minutes, when the gateway drops the request.
 - It checks progress at most every 10 seconds. If the deploy fails, it prints the last log lines and exits with an error.
-- `--json` prints the result of the deploy.
+- `--json` prints the result of the deploy in `data.deployment`, which is `null` when nobody is signed in. `--json` and `--no-open` open no browser; the address to approve is printed, with `--json` on stderr.
 - `flisk mcp` gets no ship tool. Agents use the `ship` connector, which has its own approval.
 
 ## Naming

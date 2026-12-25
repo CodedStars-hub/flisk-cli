@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 /**
- * `flisk ship`: opens ship.flisk.si with this repository filled in, where the user signs in and presses Deploy.
- * It is the only command that leads to anything being put online (docs/design/adr-flisk-ship.md). The CLI itself
- * deploys nothing, uploads nothing and sends no credentials.
+ * `flisk ship`: asks Ship to put this repository online, waits for the person's yes in the browser, and shows the
+ * address. It is the only command that leads to anything being put online (docs/design/adr-flisk-ship.md). Ship does the
+ * work: the CLI uploads nothing. When nobody is signed in and nobody can be asked, it only gives the address of Ship's page.
  *
  * Beta: the command exists only while FLISK_BETA_SHIP=1 (boot/beta.ts).
  */
@@ -12,16 +12,24 @@ import { promisify } from "node:util";
 import chalk from "chalk";
 import { Command } from "commander";
 import { runCommand } from "../utils/errors.js";
+import { refreshSignIn } from "../utils/flisk-sign-in.js";
 import { showStep } from "../utils/formatting.js";
 import { JsonCommandError, runJsonCommand } from "../utils/json-command.js";
+import { deployWithShip } from "../utils/ship-deploy.js";
 import { openUrl } from "../utils/url-actions.js";
+import { defaultLoginDependencies, login, showSignedIn } from "./login.js";
 export const SHIP_ORIGIN = "https://ship.flisk.si";
 const REQUEST_TIMEOUT_MS = 10_000;
+/** Longer than the longest wait for a yes and a deploy, so the access token never ends halfway. */
+const TOKEN_MUST_LAST_MS = 35 * 60_000;
 const execFileAsync = promisify(execFile);
 const defaultDependencies = {
     git: async (args) => (await execFileAsync("git", args)).stdout.trim(),
     fetch: (...args) => fetch(...args),
     open: (url) => openUrl(url),
+    login: defaultLoginDependencies,
+    refresh: refreshSignIn,
+    deploy: deployWithShip,
 };
 /** `owner/name` of a GitHub remote URL (https, ssh or git@), or null for any other host or shape. */
 export function parseGitHubRemote(remote) {
@@ -143,28 +151,100 @@ export async function planShip({ git, fetch: fetchFn, }) {
     }
     return { repository, url: `${SHIP_ORIGIN}/?repo=${repository}`, warnings };
 }
-async function shipForHumans(options, dependencies) {
-    const { repository, url, warnings } = await planShip(dependencies);
-    showStep(`Repository: ${repository}`);
+/** The saved sign-in, renewed when it would end too soon. Null when nobody is signed in any more. */
+async function readSignIn({ login: { store, endSignIn }, refresh, }) {
+    // A keychain that cannot be read is no reason to stop: a person can sign in, and a script gets the address of the page.
+    const tokens = await store.load().catch(() => null);
+    if (!tokens || tokens.expiresAt - Date.now() > TOKEN_MUST_LAST_MS)
+        return tokens;
+    let renewed;
+    try {
+        renewed = await refresh(tokens);
+    }
+    catch (error) {
+        // It still works for a while, which is enough for most deploys.
+        if (tokens.expiresAt > Date.now())
+            return tokens;
+        throw error;
+    }
+    if (!renewed) {
+        // Another `flisk ship` may have renewed it in the meantime.
+        const saved = await store.load().catch(() => null);
+        if (saved && saved.refreshToken !== tokens.refreshToken)
+            return saved;
+        await store.clear();
+        return null;
+    }
+    try {
+        await store.save(renewed);
+    }
+    catch (error) {
+        // The saved refresh token is used up, so without the new one this connection is lost.
+        await endSignIn(renewed);
+        throw error;
+    }
+    return renewed;
+}
+/** Deploys for a person who is signed in, and says what happens on the way. */
+async function deploy({ repository }, tokens, canOpen, dependencies) {
+    return await dependencies.deploy({
+        repository,
+        accessToken: tokens.accessToken,
+        onApprovalNeeded: async (url) => {
+            const isOpened = canOpen && (await dependencies.open(url));
+            console.log(isOpened
+                ? `Approve it in your browser: ${url}`
+                : `Open this address and approve it: ${url}`);
+            console.log(chalk.gray("Waiting for your approval... If that page shows an error, press Ctrl+C."));
+        },
+        onStarted: () => console.log(`Deploying ${repository}...`),
+    });
+}
+/** Shown before anything is approved: the person decides with these in view. */
+function showWarnings({ warnings }) {
     for (const warning of warnings)
         console.log(chalk.yellow(`Warning: ${warning}`));
-    if (!options.open) {
+}
+async function openShipPage(url, canOpen, { open }) {
+    if (!canOpen) {
         console.log(`Open this page and press Deploy: ${url}`);
         return;
     }
-    console.log((await dependencies.open(url))
+    console.log((await open(url))
         ? `Opened ${url}\nSign in there and press Deploy.`
         : chalk.yellow(`Could not open a browser. Open ${url} yourself and press Deploy.`));
 }
+async function shipForHumans(options, dependencies) {
+    const plan = await planShip(dependencies);
+    showStep(`Repository: ${plan.repository}`);
+    showWarnings(plan);
+    let tokens = await readSignIn(dependencies);
+    if (!tokens && dependencies.login.isInteractive()) {
+        showSignedIn(await login(options.open, dependencies.login));
+        tokens = await dependencies.login.store.load();
+    }
+    if (!tokens) {
+        await openShipPage(plan.url, options.open, dependencies);
+        return;
+    }
+    const { url } = await deploy(plan, tokens, options.open, dependencies);
+    console.log(chalk.green(`Live: ${url}`));
+}
 async function shipForMachines(dependencies) {
-    return { data: { ...(await planShip(dependencies)) } };
+    const plan = await planShip(dependencies);
+    // On stderr, like everything a person reads in a --json run.
+    showWarnings(plan);
+    const tokens = await readSignIn(dependencies);
+    const deployment = tokens ? await deploy(plan, tokens, false, dependencies) : null;
+    return { data: { ...plan, deployment } };
 }
 export function createShipCommand(dependencies = defaultDependencies) {
     return new Command("ship")
         .description("Put this project's public GitHub repository online with ship.flisk.si (beta)")
         .option("--no-open", "Print the address without opening a browser")
         .option("--json", "Print one JSON envelope on stdout; implies --no-open", false)
-        .addHelpText("after", "\nOpens ship.flisk.si with your repository filled in. Nothing goes online until you press Deploy there." +
+        .addHelpText("after", "\nSigns you in when needed, then waits for your yes in the browser. Nothing goes online before that." +
+        "\nWithout a sign-in, a script gets the address of the page on ship.flisk.si instead." +
         "\nShip reads the default branch on GitHub, not the files on this computer." +
         "\n\nExamples:\n  flisk ship\n  flisk ship --no-open\n  flisk ship --json")
         .action(async (options) => {

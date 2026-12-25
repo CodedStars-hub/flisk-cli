@@ -4,7 +4,13 @@ import { createHash } from "node:crypto";
 import { get } from "node:http";
 import { connect } from "node:net";
 import { describe, expect, it } from "vitest";
-import { endSignIn, matchCode, type SignInPrompt, signIn } from "../flisk-sign-in.js";
+import {
+  endSignIn,
+  matchCode,
+  refreshSignIn,
+  type SignInPrompt,
+  signIn,
+} from "../flisk-sign-in.js";
 
 const ORIGIN = "https://connectors.test";
 const never = () => new Promise<void>(() => {});
@@ -190,6 +196,48 @@ describe("signIn", () => {
       prompt: async (prompt) => void (await comeBack(prompt)),
     });
     expect(tokens.login).toBeUndefined();
+  });
+});
+
+describe("refreshSignIn", () => {
+  const old = {
+    accessToken: "a",
+    refreshToken: "frt_r",
+    expiresAt: 0,
+    clientId: "c",
+    login: "octo",
+  };
+
+  it("returns the new tokens and keeps the rest", async () => {
+    const answer = { access_token: "a2", refresh_token: "r2", expires_in: 3600 };
+    const { calls, fetch: fetchFn } = server(() => Response.json(answer));
+    const renewed = await refreshSignIn(old, { origin: ORIGIN, fetch: fetchFn });
+    expect(renewed).toMatchObject({
+      accessToken: "a2",
+      refreshToken: "r2",
+      clientId: "c",
+      login: "octo",
+    });
+    expect(renewed?.expiresAt).toBeGreaterThan(Date.now() + 3_500_000);
+    expect(Object.fromEntries(new URLSearchParams(calls[0]?.body))).toEqual({
+      grant_type: "refresh_token",
+      refresh_token: "frt_r",
+      client_id: "c",
+    });
+  });
+
+  it("is null when the server ended the sign-in", async () => {
+    const { fetch: fetchFn } = server(() =>
+      Response.json({ error: "invalid_grant" }, { status: 400 }),
+    );
+    expect(await refreshSignIn(old, { origin: ORIGIN, fetch: fetchFn })).toBeNull();
+  });
+
+  it.each([429, 503])("throws on HTTP %i, so the sign-in is kept", async (status) => {
+    const { fetch: fetchFn } = server(() => new Response("{}", { status }));
+    await expect(refreshSignIn(old, { origin: ORIGIN, fetch: fetchFn })).rejects.toMatchObject({
+      code: "SIGN_IN_FAILED",
+    });
   });
 });
 
