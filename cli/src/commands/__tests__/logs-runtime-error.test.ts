@@ -30,6 +30,7 @@ const services = vi.hoisted(() => {
 const nativeService = vi.hoisted(() => ({ isNativeProject: vi.fn(() => false) }));
 const nativeRuntime = vi.hoisted(() => ({
   nativeServiceStates: vi.fn(),
+  nativeRunIdsByService: vi.fn(() => new Map<string, string[]>()),
   readNativeLogLines: vi.fn<() => NativeLogLine[]>(() => []),
 }));
 const secrets = vi.hoisted(() => ({ envSecretValues: vi.fn((): string[] => []) }));
@@ -174,6 +175,41 @@ describe("flisk logs with a local-process project", () => {
 
     expect(result.status).toBeUndefined();
     expect(parseEnvelope(result.stdout).data.lines).toHaveLength(1);
+  });
+
+  it("reads saved logs with --run previous when all services are stopped (#1313)", async () => {
+    nativeRuntime.nativeServiceStates.mockReturnValue({
+      api: { status: "stopped", reason: "not running" },
+      web: { status: "stopped", reason: "not running" },
+    });
+    nativeRuntime.readNativeLogLines.mockReturnValue([
+      { time: null, resource: "api", level: null, source: null, text: "crash line", run: "1" },
+    ]);
+
+    const result = await run(["--service", "api", "--run", "previous", "--json"]);
+
+    expect(result.status).toBeUndefined();
+    expect(parseEnvelope(result.stdout).data.lines).toMatchObject([
+      { resource: "api", text: "crash line", run: "1" },
+    ]);
+  });
+
+  it("reads saved crash logs for --service <name> when a run recorded logs before stopping (#1313)", async () => {
+    nativeRuntime.nativeServiceStates.mockReturnValue({
+      api: { status: "stopped", reason: "not running" },
+      web: { status: "stopped", reason: "not running" },
+    });
+    nativeRuntime.nativeRunIdsByService.mockReturnValueOnce(new Map([["api", ["1"]]]));
+    nativeRuntime.readNativeLogLines.mockReturnValue([
+      { time: null, resource: "api", level: null, source: null, text: "FATAL crash", run: "1" },
+    ]);
+
+    const result = await run(["--service", "api", "--json"]);
+
+    expect(result.status).toBeUndefined();
+    expect(parseEnvelope(result.stdout).data.lines).toMatchObject([
+      { resource: "api", text: "FATAL crash", run: "1" },
+    ]);
   });
 });
 

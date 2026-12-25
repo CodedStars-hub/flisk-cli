@@ -362,22 +362,31 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
             2,
           );
         }
-        // A local-process project has no Tilt to reach, so an idle run is not a "Tilt not running" error.
-        // Report the actual state instead, with a runtime-neutral code and command to start the stack.
-        const states = nativeServiceStates(projectRoot, available);
-        const reported = states ? Object.values(states) : [];
-        const notRunning = (status: string) => status === "stopped" || status === "unknown";
-        if (reported.length > 0 && reported.every((state) => notRunning(state.status))) {
-          fail(
-            "SERVICES_NOT_RUNNING",
-            "No services of this project are running. Start them with: flisk up",
-          );
-        }
         let selected = services.length > 0 ? services : available;
         const runSelector = options.run ?? "current";
         const runState =
           runSelector === "current" || options.unhealthy ? readNativeRunState(projectRoot) : null;
         const startedAt = Date.parse(runState?.startedAt ?? "");
+        const states = nativeServiceStates(projectRoot, available);
+        const reported = states ? Object.values(states) : [];
+        const notRunning = (status: string) => status === "stopped" || status === "unknown";
+        const allStopped =
+          reported.length > 0 && reported.every((state) => notRunning(state.status));
+        // Allow reading saved logs when the user asks for an explicit run (--run previous / <id>) or when
+        // a crashed/stopped run already recorded log runs on disk (#1313).
+        if (allStopped && options.run === undefined) {
+          const hasSavedRuns =
+            !options.unhealthy &&
+            [...nativeRunIdsByService(projectRoot, selected).values()].some(
+              (ids) => ids.length > 0,
+            );
+          if (!hasSavedRuns) {
+            fail(
+              "SERVICES_NOT_RUNNING",
+              "No services of this project are running. Start them with: flisk up",
+            );
+          }
+        }
         let unhealthy: UnhealthyService[] | undefined;
         let sinceMs = options.since === undefined ? undefined : sinceMilliseconds(options.since);
         if (options.unhealthy) {
