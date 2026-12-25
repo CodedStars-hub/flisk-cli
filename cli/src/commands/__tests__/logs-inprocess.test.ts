@@ -426,6 +426,39 @@ describe("flisk logs (in-process)", () => {
       expect(tilt.runTilt).toHaveBeenCalled();
     });
 
+    it("surfaces a live local-process service whose service.json was removed while running (#1321)", async () => {
+      mockDiscovery([
+        {
+          name: "worker",
+          type: "worker",
+          path: "/project/worker",
+          configPath: "/project/worker/service.json",
+          config: { appName: "worker", appType: "worker", command: "node worker.js" },
+        },
+      ]);
+      nativeRuntime.isNativeRunSupervisorAlive.mockResolvedValue(true);
+      nativeRuntime.readNativeRunState.mockReturnValue({
+        pid: 9001,
+        startedAt: new Date().toISOString(),
+        services: {
+          api: { pid: 101 },
+          worker: { pid: 102 },
+        },
+      });
+      nativeRuntime.nativeServiceStates.mockReturnValue({
+        api: { status: "ready" },
+        worker: { status: "ready" },
+      });
+      nativeRuntime.readNativeLogLines.mockReturnValue([line("api", "still running")]);
+
+      const result = await runLogs(["--service", "api", "--json"]);
+
+      expect(result.status).toBeUndefined();
+      expect(parseEnvelope(result.stdout).data.lines).toMatchObject([
+        { resource: "api", text: "still running" },
+      ]);
+    });
+
     it("masks secrets in the skipped-file warning", async () => {
       secrets.envSecretValues.mockReturnValue(["hunter2-secret"]);
       mockDiscovery(NATIVE, [

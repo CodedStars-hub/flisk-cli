@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempProject } from "../../test-support/index.js";
 import { clearDiscoveryCache } from "../../utils/discovery-context.js";
+import { processStartTime } from "../../utils/process-identity.js";
 import { statusCommand } from "../status.js";
 
 interface StatusResource {
@@ -60,6 +61,7 @@ describe("status --json with checkout-local native ports (#4047)", () => {
 
     const runState = {
       pid: process.pid,
+      pidStartTime: await processStartTime(process.pid),
       startedAt: new Date().toISOString(),
       services: {
         api: { pid: process.pid, port: 4101, url: "http://localhost:4101", ready: true },
@@ -88,5 +90,37 @@ describe("status --json with checkout-local native ports (#4047)", () => {
     // The manifest on disk still holds the declared port.
     const serviceJson = join(root, "services", "api", "service.json");
     expect(JSON.parse(readFileSync(serviceJson, "utf-8")).port).toBe(4100);
+  });
+
+  it("keeps showing a live local-process service after its service.json is deleted (#1321)", async () => {
+    const root = createTempProject({
+      resources: {
+        api: { appType: "backend", command: "node api.js", port: 4100 },
+        worker: { appType: "worker", command: "node worker.js" },
+      },
+    });
+    process.chdir(root);
+    clearDiscoveryCache();
+
+    const runState = {
+      pid: process.pid,
+      pidStartTime: await processStartTime(process.pid),
+      startedAt: new Date().toISOString(),
+      services: {
+        api: { pid: process.pid, port: 4100, url: "http://localhost:4100", ready: true },
+        worker: { pid: process.pid, ready: true },
+      },
+    };
+    const runFile = join(root, ".flisk", "native", "run.json");
+    mkdirSync(dirname(runFile), { recursive: true });
+    writeFileSync(runFile, JSON.stringify(runState));
+
+    unlinkSync(join(root, "services", "api", "service.json"));
+    clearDiscoveryCache();
+
+    const output = await runStatus();
+    expect(output.data.runtime).toBe("native");
+    expect(output.data.resources.map((resource) => resource.name)).toContain("api");
+    expect(output.data.resources.map((resource) => resource.name)).toContain("worker");
   });
 });

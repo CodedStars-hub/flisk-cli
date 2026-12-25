@@ -3,7 +3,7 @@
 
 import chalk from "chalk";
 import type { Command } from "commander";
-import type { HostPortPlan, ServiceRuntimeState } from "../../types/index.js";
+import type { DiscoveredResource, HostPortPlan, ServiceRuntimeState } from "../../types/index.js";
 import {
   describePlatformServices,
   isGatewayEnabled,
@@ -280,9 +280,35 @@ export async function statusAction(options: StatusActionOptions, command: Comman
 
     // Reject a damaged project manifest before displaying status based on fallback settings.
     readProjectJson(projectRoot, { rejectInvalid: true });
-    const all = createDiscoveryContext();
-    if (all.problems.length > 0) process.exitCode = 1;
+    const rawAll = createDiscoveryContext();
+    if (rawAll.problems.length > 0) process.exitCode = 1;
     const stack = options.stack;
+    // Include live local-process services even if their service.json was deleted or renamed while running (#1321).
+    const liveNativeRun = projectRoot ? readNativeRunState(projectRoot) : null;
+    const liveMissing: DiscoveredResource[] =
+      !stack && projectRoot && liveNativeRun && (await isNativeRunSupervisorAlive(liveNativeRun))
+        ? Object.keys(liveNativeRun.services)
+            .filter(
+              (name) =>
+                !liveNativeRun.services[name]?.container &&
+                !rawAll.resources.some((resource) => resource.name === name),
+            )
+            .map((name) => ({
+              name,
+              type: "worker",
+              path: projectRoot,
+              configPath: `${projectRoot}/services/${name}/service.json`,
+              config: { appName: name, appType: "worker", command: "<removed>" },
+            }))
+        : [];
+    const all =
+      liveMissing.length > 0
+        ? {
+            ...rawAll,
+            resources: [...rawAll.resources, ...liveMissing],
+            unassignedResources: [...rawAll.unassignedResources, ...liveMissing],
+          }
+        : rawAll;
     const stacks = stack ? all.stacks.filter((entry) => entry.name === stack) : all.stacks;
     if (stack && !stacks.length) {
       throw errorFactories.stackNotFound(stack, all.stackNames);
@@ -297,7 +323,7 @@ export async function statusAction(options: StatusActionOptions, command: Comman
     const projectName = projectRoot ? readProjectName(projectRoot) : null;
     // A project of `command` services runs as local processes: its state comes from the run on record, not from Tilt.
     // No Traefik runs then, so every service answers on localhost instead of an ingress route.
-    const nativeProject = isNativeProject(all.resources);
+    const nativeProject = isNativeProject(discovery.resources);
     // The shared Postgres is a Tilt-managed container a local-process run never starts (native `flisk up` refuses a
     // dependsOn on it), so it is not reported even when a service.json names it (#3405).
     const sharedInfraGroup =

@@ -318,15 +318,18 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
       // An imported Tiltfile is the orchestration even when every service.json declares `command`: `up`
       // runs Tilt for it, so the native log files are not where its output lives.
       const importsTiltfile = isTiltfileOrchestration(projectRoot);
-      // When the only service.json that declared `command` was skipped, discovery finds nothing native,
-      // but a live native run still records its services. Log files alone outlive a shutdown, so only a
-      // supervisor that is still running counts as a current run. Complete discovery stays authoritative.
+      const liveRunState = readNativeRunState(projectRoot);
+      const liveSupervisor = await isNativeRunSupervisorAlive(liveRunState);
+      const liveRunNames = liveSupervisor && liveRunState ? Object.keys(liveRunState.services) : [];
+      // When the only service.json that declared `command` was skipped or removed while running,
+      // discovery finds nothing native, but a live native run still records its services (#1321).
       const recordedOnly =
-        partialDiscovery &&
         projectResources !== null &&
         projectResources.length === 0 &&
-        recordedNativeServiceNames(projectRoot).length > 0 &&
-        (await isNativeRunSupervisorAlive(readNativeRunState(projectRoot)));
+        ((partialDiscovery &&
+          recordedNativeServiceNames(projectRoot).length > 0 &&
+          liveSupervisor) ||
+          liveRunNames.length > 0);
       const resources =
         !importsTiltfile && projectResources !== null
           ? isNativeProject(projectResources) || recordedOnly
@@ -335,11 +338,11 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
           : null;
       if (resources) {
         const known = resources.map((resource) => resource.name);
-        // A skipped service.json hides a real service from `known`, but the recorded run and its log
-        // files still name it, so a partial discovery defers a name to what the run on disk recorded.
+        // A skipped or removed service.json hides a live service from `known`, so defer to the
+        // live supervisor's recorded services (and recorded logs when discovery was partial).
         const available = partialDiscovery
-          ? [...new Set([...known, ...recordedNativeServiceNames(projectRoot)])]
-          : known;
+          ? [...new Set([...known, ...recordedNativeServiceNames(projectRoot), ...liveRunNames])]
+          : [...new Set([...known, ...liveRunNames])];
         const unknown = services.filter((name) => !available.includes(name));
         if (unknown.length > 0) {
           const error = errorFactories.unknownServices(unknown, available);
