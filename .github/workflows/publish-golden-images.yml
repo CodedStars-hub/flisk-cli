@@ -1,11 +1,13 @@
 name: 🏷️ RELEASE | Image | Publish golden images
 
 # Builds the nine golden layers from the Dockerfile that `flisk up` generates and pushes them to GitHub's registry
-# (ghcr.io/flisk-sh/golden-<layer>:<hash12>) and, when its secrets are set, to Docker Hub (docker.io/alexdykyi), the same image in both. `flisk up`
-# pulls these from ghcr.io/flisk-sh by default and builds locally only when the pull fails, so the hash of every engine on
+# (ghcr.io/flisk-sh/flisk-cli/golden-<layer>:<hash12>) and, when its secrets are set, to Docker Hub (docker.io/alexdykyi), the same image in both. `flisk up`
+# pulls these from ghcr.io/flisk-sh/flisk-cli by default and builds locally only when the pull fails, so the hash of every engine on
 # main has to be published: this runs on each push to main that can change the golden Dockerfile, and skips a hash that is
-# already in every registry it pushes to (it still signs and attests that hash when it has no signature yet). Run it by hand to republish. GHCR makes a new package private: after the first push of a NEW layer, an
-# org owner sets that golden-* package to public in its package settings, or anonymous pulls fail and projects build locally.
+# already in every registry it pushes to (it still signs and attests that hash when it has no signature yet). Run it by hand to republish.
+# The packages sit under this repository's name on purpose: a package that a workflow creates with GITHUB_TOKEN takes the
+# visibility (public) and write access of its repository, so a new layer needs no package settings. The older
+# ghcr.io/flisk-sh/golden-* packages belong to the repository this one was split from; released versions still pull them.
 on:
   push:
     branches: [main]
@@ -30,14 +32,14 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      packages: write # push ghcr.io/flisk-sh/golden-* with GITHUB_TOKEN
+      packages: write # push ghcr.io/flisk-sh/flisk-cli/golden-* with GITHUB_TOKEN
       id-token: write # keyless cosign signing and the provenance attestation (GitHub OIDC)
       attestations: write # attest-build-provenance stores the attestation for the images
     env:
       # Optional repository secrets: the Docker Hub user and an access token that can push to <namespace>/golden-*.
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      GHCR_REGISTRY: ghcr.io/flisk-sh
+      GHCR_REGISTRY: ghcr.io/flisk-sh/flisk-cli
       # Docker Hub stays on the personal namespace until docker.io/flisk-sh exists; then switch this one line.
       DOCKERHUB_REGISTRY: docker.io/alexdykyi
     steps:

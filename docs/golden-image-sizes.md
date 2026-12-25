@@ -36,5 +36,5 @@ image adds its `node_modules` on top of `l4-migrator`; that is checked by e2e P5
 layer's budget, so a layer that grows by more than 10% blocks the publish.
 
 To grow a layer on purpose, raise its `budget_bytes` (and update `measured_bytes` and the table above from a fresh
-`python3 -I scripts/golden/verify-golden-images.py <golden-layers.Dockerfile> ghcr.io/flisk-sh`) in the same PR, and say
+`python3 -I scripts/golden/verify-golden-images.py <golden-layers.Dockerfile> ghcr.io/flisk-sh/flisk-cli`) in the same PR, and say
 why in the PR description.
