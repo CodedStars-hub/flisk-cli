@@ -594,12 +594,16 @@ describe.skipIf(!hasTilt)("golden layer build script", () => {
     const tag12 = run.hash.slice(0, 12);
     expect(run.status).toBe(0);
     expect(run.pulls).toEqual(expectedPulls(EXPECTED_IMAGES, tag12));
-    expect(run.tags[0]).toBe(`tag ghcr.io/flisk-sh/flisk-cli/golden-l1:${tag12} flisk-project-l1:latest`);
+    expect(run.tags[0]).toBe(
+      `tag ghcr.io/flisk-sh/flisk-cli/golden-l1:${tag12} flisk-project-l1:latest`,
+    );
     // Each layer is tagged twice: the project name and the machine-wide name.
     expect(run.tags).toHaveLength(EXPECTED_IMAGES.length * 2);
     // The registry tag is dropped again so an old hash's images do not stay tagged after an upgrade.
     expect(run.calls).toContain(`image rm ghcr.io/flisk-sh/flisk-cli/golden-l1:${tag12}`);
-    expect(run.stdout).toContain(`Golden images pulled from ghcr.io/flisk-sh/flisk-cli (hash ${tag12})`);
+    expect(run.stdout).toContain(
+      `Golden images pulled from ghcr.io/flisk-sh/flisk-cli (hash ${tag12})`,
+    );
     expect(run.bake).toEqual([]);
     expect(run.serialBuilds).toEqual([]);
   });
@@ -607,8 +611,12 @@ describe.skipIf(!hasTilt)("golden layer build script", () => {
   it("tags the machine-wide flisk-golden image beside the project tag after a pull", () => {
     const run = runGolden(script, { labelMatches: false, registry: null });
     const tag12 = run.hash.slice(0, 12);
-    expect(run.tags).toContain(`tag ghcr.io/flisk-sh/flisk-cli/golden-l1:${tag12} flisk-golden-l1:${tag12}`);
-    expect(run.tags).toContain(`tag ghcr.io/flisk-sh/flisk-cli/golden-l1:${tag12} flisk-project-l1:latest`);
+    expect(run.tags).toContain(
+      `tag ghcr.io/flisk-sh/flisk-cli/golden-l1:${tag12} flisk-golden-l1:${tag12}`,
+    );
+    expect(run.tags).toContain(
+      `tag ghcr.io/flisk-sh/flisk-cli/golden-l1:${tag12} flisk-project-l1:latest`,
+    );
   });
 
   it("reuses the machine-wide images for a second project: no pull, no build", () => {
