@@ -1,10 +1,10 @@
 name: 🏷️ RELEASE | Image | Publish golden images
 
 # Builds the nine golden layers from the Dockerfile that `flisk up` generates and pushes them to GitHub's registry
-# (ghcr.io/flisk-sh/golden-<layer>:<hash12>) and to Docker Hub (docker.io/alexdykyi), the same image in both. `flisk up`
+# (ghcr.io/flisk-sh/golden-<layer>:<hash12>) and, when its secrets are set, to Docker Hub (docker.io/alexdykyi), the same image in both. `flisk up`
 # pulls these from ghcr.io/flisk-sh by default and builds locally only when the pull fails, so the hash of every engine on
 # main has to be published: this runs on each push to main that can change the golden Dockerfile, and skips a hash that is
-# already in GHCR (it still signs and attests that hash when it has no signature yet). Run it by hand to republish. GHCR makes a new package private: after the first push of a NEW layer, an
+# already in every registry it pushes to (it still signs and attests that hash when it has no signature yet). Run it by hand to republish. GHCR makes a new package private: after the first push of a NEW layer, an
 # org owner sets that golden-* package to public in its package settings, or anonymous pulls fail and projects build locally.
 on:
   push:
@@ -34,18 +34,24 @@ jobs:
       id-token: write # keyless cosign signing and the provenance attestation (GitHub OIDC)
       attestations: write # attest-build-provenance stores the attestation for the images
     env:
-      # Repository secrets: the Docker Hub user and an access token that can push to <namespace>/golden-*.
+      # Optional repository secrets: the Docker Hub user and an access token that can push to <namespace>/golden-*.
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
       GHCR_REGISTRY: ghcr.io/flisk-sh
       # Docker Hub stays on the personal namespace until docker.io/flisk-sh exists; then switch this one line.
       DOCKERHUB_REGISTRY: docker.io/alexdykyi
     steps:
-      - name: Stop when Docker Hub is not configured
+      # Without the Docker Hub secrets the images still go to GHCR, where `flisk up` pulls them, and the run says the mirror was skipped.
+      - name: Choose the registries
+        id: registries
         run: |
-          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
-            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must be set to publish golden images."
-            exit 1
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "list=$GHCR_REGISTRY $DOCKERHUB_REGISTRY" >> "$GITHUB_OUTPUT"
+            echo "dockerhub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN are not set: publishing to ${GHCR_REGISTRY} only."
+            echo "list=$GHCR_REGISTRY" >> "$GITHUB_OUTPUT"
+            echo "dockerhub=false" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -63,8 +69,11 @@ jobs:
       # Read without a login, the way `flisk up` pulls. A push that did not change the rendered Dockerfile stops here.
       - name: Skip when this hash is already published
         id: published
+        env:
+          REGISTRIES: ${{ steps.registries.outputs.list }}
         run: |
-          if bash scripts/golden/golden-published.sh "$RUNNER_TEMP/golden" "$GHCR_REGISTRY"; then
+          # shellcheck disable=SC2086 # REGISTRIES is a word list on purpose
+          if bash scripts/golden/golden-published.sh "$RUNNER_TEMP/golden" $REGISTRIES; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -81,19 +90,28 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.registries.outputs.dockerhub == 'true'
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
 
       - name: Build and push the nine golden layers
         if: steps.published.outputs.skip != 'true'
-        run: bash scripts/golden/push-golden-images.sh "$RUNNER_TEMP/golden" "$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY"
+        env:
+          REGISTRIES: ${{ steps.registries.outputs.list }}
+        run: |
+          # shellcheck disable=SC2086 # REGISTRIES is a word list on purpose
+          bash scripts/golden/push-golden-images.sh "$RUNNER_TEMP/golden" $REGISTRIES
 
       # Reads every pushed image back the way `flisk up` pulls it (GHCR without a login, so a private package fails here):
-      # both platforms, a size within bounds, the hash label, and the same digest in both registries.
+      # both platforms, a size within bounds, the hash label, and the same digest in every registry.
       - name: Verify the published golden images
         if: steps.published.outputs.skip != 'true'
-        run: python3 -I scripts/golden/verify-golden-images.py "$RUNNER_TEMP/golden/golden-layers.Dockerfile" "$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY"
+        env:
+          REGISTRIES: ${{ steps.registries.outputs.list }}
+        run: |
+          # shellcheck disable=SC2086 # REGISTRIES is a word list on purpose
+          python3 -I scripts/golden/verify-golden-images.py "$RUNNER_TEMP/golden/golden-layers.Dockerfile" $REGISTRIES
 
       # Signs every pushed image by digest (keyless, this workflow's identity) in both registries. `flisk up` runs
       # `cosign verify` against that identity when cosign is installed. The digest of each layer comes back as a step output.
@@ -105,15 +123,22 @@ jobs:
       - name: Look for a signature on an already published hash
         id: signed
         if: steps.published.outputs.skip == 'true'
+        env:
+          REGISTRIES: ${{ steps.registries.outputs.list }}
         run: |
-          if bash scripts/golden/golden-signed.sh "$RUNNER_TEMP/golden" "$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY"; then
+          # shellcheck disable=SC2086 # REGISTRIES is a word list on purpose
+          if bash scripts/golden/golden-signed.sh "$RUNNER_TEMP/golden" $REGISTRIES; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Sign the golden images by digest
         id: sign
         if: steps.published.outputs.skip != 'true' || steps.signed.outputs.signed != 'true'
-        run: bash scripts/golden/sign-golden-images.sh "$RUNNER_TEMP/golden" "$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY" >> "$GITHUB_OUTPUT"
+        env:
+          REGISTRIES: ${{ steps.registries.outputs.list }}
+        run: |
+          # shellcheck disable=SC2086 # REGISTRIES is a word list on purpose
+          bash scripts/golden/sign-golden-images.sh "$RUNNER_TEMP/golden" $REGISTRIES >> "$GITHUB_OUTPUT"
 
       - name: Attest build provenance for golden-l1
         if: steps.published.outputs.skip != 'true' || steps.signed.outputs.signed != 'true'
@@ -190,11 +215,13 @@ jobs:
       # Reads the signatures back with the check `flisk up` runs, so a signing step that silently did nothing fails here.
       - name: Verify the golden image signatures
         if: steps.published.outputs.skip != 'true' || steps.signed.outputs.signed != 'true'
+        env:
+          REGISTRIES: ${{ steps.registries.outputs.list }}
         run: |
           set -euo pipefail
           tag12="$(sha256sum "$RUNNER_TEMP/golden/golden-layers.Dockerfile" | cut -c1-12)"
           for layer in l1 l2 l3-backend l3-backend-prisma l3-frontend l4-backend l4-backend-node l4-frontend l4-migrator; do
-            for registry in "$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY"; do
+            for registry in $REGISTRIES; do
               cosign verify \
                 --certificate-identity-regexp 'https://github.com/flisk-sh/flisk-cli/.github/workflows/publish-golden-images.yml@.*' \
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com \

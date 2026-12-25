@@ -1,25 +1,25 @@
 {
-  "_comment": "Compressed registry size per platform image, in bytes: the larger of linux/amd64 and linux/arm64 measured on ghcr.io/flisk-sh on 2026-11-18 (golden hash fc63c4669fb5), plus 10%. verify-golden-images.py fails the publish when a layer is over its budget. To raise one on purpose, change the number here in the PR that grows the layer and explain it. l3-backend-prisma has the same instructions as l3-backend (no global Prisma), so it starts with the same budget until a fresh published measurement is available.",
+  "_comment": "Compressed registry size per platform image, in bytes: the larger of linux/amd64 and linux/arm64 on ghcr.io/flisk-sh, plus 10%. Measured on 2026-11-18 (golden hash fc63c4669fb5); the layers that hold Bun are that measurement plus 12.7 MB, the growth of oven/bun:alpine from 1.3.11 to 1.4.4 on Docker Hub, until the first publish with Bun 1.4 is measured. verify-golden-images.py fails the publish when a layer is over its budget. To raise one on purpose, change the number here in the PR that grows the layer and explain it. l3-backend-prisma has the same instructions as l3-backend (no global Prisma), so it starts with the same budget until a fresh published measurement is available.",
   "measured_bytes": {
-    "l1": 52200000,
-    "l2": 56000000,
-    "l3-backend": 56000000,
-    "l3-backend-prisma": 56000000,
-    "l3-frontend": 56000000,
-    "l4-backend": 52200000,
+    "l1": 64900000,
+    "l2": 68700000,
+    "l3-backend": 68700000,
+    "l3-backend-prisma": 68700000,
+    "l3-frontend": 68700000,
+    "l4-backend": 64900000,
     "l4-backend-node": 64300000,
     "l4-frontend": 26100000,
-    "l4-migrator": 52600000
+    "l4-migrator": 65300000
   },
   "budget_bytes": {
-    "l1": 57500000,
-    "l2": 61700000,
-    "l3-backend": 61700000,
-    "l3-backend-prisma": 61700000,
-    "l3-frontend": 61700000,
-    "l4-backend": 57500000,
+    "l1": 71400000,
+    "l2": 75600000,
+    "l3-backend": 75600000,
+    "l3-backend-prisma": 75600000,
+    "l3-frontend": 75600000,
+    "l4-backend": 71400000,
     "l4-backend-node": 70800000,
     "l4-frontend": 28800000,
-    "l4-migrator": 57900000
+    "l4-migrator": 71900000
   }
 }

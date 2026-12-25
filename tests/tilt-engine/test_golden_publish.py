@@ -110,9 +110,10 @@ class TestDocsNameAPublishedRegistry:
     @staticmethod
     def _workflow_registries() -> list[str]:
         text = WORKFLOW.read_text(encoding="utf-8")
-        push = re.search(r"push-golden-images\.sh \"\$RUNNER_TEMP/golden\"((?: \"\$\w+\")+)", text)
-        assert push, "the workflow should call push-golden-images.sh with its registries"
-        names = re.findall(r"\$(\w+)", push.group(1))
+        full = re.search(r'echo "list=((?:\$\w+ ?){2,})" >> "\$GITHUB_OUTPUT"', text)
+        assert full, "the workflow should list the registries it pushes to"
+        assert re.search(r'push-golden-images\.sh "\$RUNNER_TEMP/golden" \$REGISTRIES', text)
+        names = re.findall(r"\$(\w+)", full.group(1))
         values = {name: re.search(rf"^\s+{name}: (\S+)$", text, re.M) for name in names}
         assert all(values.values()), f"every registry passed to the script needs a value in env: {names}"
         return [match.group(1) for match in values.values()]
@@ -122,6 +123,16 @@ class TestDocsNameAPublishedRegistry:
 
         assert registries[0] == "ghcr.io/flisk-sh"
         assert any(registry.startswith("docker.io/") for registry in registries)
+
+    def test_missing_docker_hub_secrets_still_publish_to_ghcr(self, tmp_path):
+        """Regression: without the Docker Hub secrets the run stopped, so GHCR, where flisk up pulls, got nothing."""
+        script = re.search(r"- name: Choose the registries\n(?:        .*\n)*?        run: \|\n((?:          .*\n)+)", WORKFLOW.read_text(encoding="utf-8"))
+        assert script
+        for secret, expected in (("", "list=G\ndockerhub=false\n"), ("x", "list=G D\ndockerhub=true\n")):
+            output = tmp_path / f"output{secret}"
+            env = {**os.environ, "DOCKERHUB_USERNAME": secret, "DOCKERHUB_TOKEN": secret, "GHCR_REGISTRY": "G", "DOCKERHUB_REGISTRY": "D", "GITHUB_OUTPUT": str(output)}
+            subprocess.run(["bash", "-e", "-c", script.group(1)], env=env, check=True, capture_output=True)
+            assert output.read_text(encoding="utf-8") == expected
 
     def test_ghcr_push_has_package_write_permission(self):
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -197,7 +208,7 @@ class TestWorkflowPublishesEveryHash:
         # Signing pushes signatures, so the logins and cosign cannot wait for a build.
         for step in steps:
             if "docker/login-action" in step or "cosign-installer" in step:
-                assert "if:" not in step
+                assert "steps.published" not in step
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runs a POSIX shell script")
@@ -205,14 +216,14 @@ class TestGoldenPublished:
     """golden-published.sh tells the workflow whether every layer for this hash is already in the registry."""
 
     @staticmethod
-    def _run(tmp_path: Path, missing: list[str]) -> tuple[subprocess.CompletedProcess, str]:
+    def _run(tmp_path: Path, missing: list[str], registries: tuple[str, ...] = ("ghcr.io/flisk-sh",)) -> tuple[subprocess.CompletedProcess, str]:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         docker = bin_dir / "docker"
         docker.write_text(
             "#!/bin/sh\n"
             '[ "$1 $2" = "manifest inspect" ] || exit 2\n'
-            'for m in $FAKE_MISSING; do case "$3" in */golden-$m:*) exit 1 ;; esac; done\n'
+            'for m in $FAKE_MISSING; do case "/$3" in */golden-$m:*|*$m*) exit 1 ;; esac; done\n'
             "exit 0\n",
             encoding="utf-8",
         )
@@ -223,7 +234,7 @@ class TestGoldenPublished:
         dockerfile.write_text("FROM scratch AS l1_golden\n", encoding="utf-8")
         env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_MISSING": " ".join(missing)}
         result = subprocess.run(
-            ["bash", str(PUBLISHED), str(golden), "ghcr.io/flisk-sh"], capture_output=True, text=True, env=env, check=False
+            ["bash", str(PUBLISHED), str(golden), *registries], capture_output=True, text=True, env=env, check=False
         )
         return result, hashlib.sha256(dockerfile.read_bytes()).hexdigest()[:12]
 
@@ -232,6 +243,14 @@ class TestGoldenPublished:
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert f"all nine golden images for {tag12}" in result.stdout
+
+    def test_a_hash_missing_from_the_mirror_means_publish(self, tmp_path):
+        """Docker Hub secrets added after a GHCR-only publish: the mirror still needs this hash."""
+        result, tag12 = self._run(tmp_path, ["docker.io/me"], ("ghcr.io/flisk-sh", "docker.io/me"))
+
+        assert result.returncode == 1
+        assert f"missing: docker.io/me/golden-l1:{tag12}" in result.stdout
+        assert "missing: ghcr.io" not in result.stdout
 
     def test_one_missing_layer_means_publish(self, tmp_path):
         result, tag12 = self._run(tmp_path, ["l4-migrator"])
@@ -321,13 +340,13 @@ class TestVerifyPublishedImages:
 
         assert any(p.startswith("golden-l1: registries hold different images") for p in _load_verifier().check(observed, self.HASH))
 
-    def test_workflow_verifies_both_registries_after_the_push(self):
+    def test_workflow_verifies_every_registry_after_the_push(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         push = text.index("push-golden-images.sh")
         verify = text.index("verify-golden-images.py")
 
         assert push < verify
-        assert '"$GHCR_REGISTRY" "$DOCKERHUB_REGISTRY"' in text[verify:]
+        assert "$REGISTRIES" in text[verify:].splitlines()[0]
 
 
 SIGN = REPO_ROOT / "scripts" / "golden" / "sign-golden-images.sh"

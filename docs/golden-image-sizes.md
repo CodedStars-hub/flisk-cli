@@ -7,17 +7,20 @@ Sizes are the **compressed registry size of one platform image** (what a pull do
 on 2026-11-18 for golden hash `fc63c4669fb5`. The larger of `linux/amd64` and `linux/arm64` is shown. Uncompressed
 sizes on disk are larger; `docker images` is the place to read those.
 
+The layers that hold Bun are that measurement plus 12.7 MB: `oven/bun:alpine` grew from 45.4 MB (1.3.11) to 58.1 MB
+(1.4.4).
+
 | Layer | Built from | What it adds | Measured | Budget (+10%) |
 | --- | --- | --- | --- | --- |
-| `l1` | `oven/bun:alpine` | `ca-certificates`, `tzdata`, `curl`, `bash`, `openssl`, an `app` user | 52.2 MB | 57.5 MB |
-| `l2` | `l1` | `netcat-openbsd`, `jq`, `bind-tools`, cache directories | 56.0 MB | 61.7 MB |
-| `l3-backend` | `l2` | Nothing beyond `l2`. There is no global Prisma: each service pins its own in `node_modules` (flisk#3709). Base for backends without a `prisma/` folder | 56.0 MB | 61.7 MB |
-| `l3-backend-prisma` | `l2` | Same instructions as `l3-backend`; selected only for backends with a `prisma/` folder (flisk#3833) | 56.0 MB* | 61.7 MB* |
-| `l3-frontend` | `l2` | Nothing beyond `l2`; no Prisma | 56.0 MB | 61.7 MB |
-| `l4-backend` | `l1` | Bun production runtime: `NODE_ENV=production`, `--smol`, user `bun` | 52.2 MB | 57.5 MB |
+| `l1` | `oven/bun:alpine` | `ca-certificates`, `tzdata`, `curl`, `bash`, `openssl`, an `app` user | 64.9 MB | 71.4 MB |
+| `l2` | `l1` | `netcat-openbsd`, `jq`, `bind-tools`, cache directories | 68.7 MB | 75.6 MB |
+| `l3-backend` | `l2` | Nothing beyond `l2`. There is no global Prisma: each service pins its own in `node_modules` (flisk#3709). Base for backends without a `prisma/` folder | 68.7 MB | 75.6 MB |
+| `l3-backend-prisma` | `l2` | Same instructions as `l3-backend`; selected only for backends with a `prisma/` folder (flisk#3833) | 68.7 MB* | 75.6 MB* |
+| `l3-frontend` | `l2` | Nothing beyond `l2`; no Prisma | 68.7 MB | 75.6 MB |
+| `l4-backend` | `l1` | Bun production runtime: `NODE_ENV=production`, `--smol`, user `bun` | 64.9 MB | 71.4 MB |
 | `l4-backend-node` | `node:22-alpine` | Node.js runtime, `ca-certificates`, `tzdata`, `curl`, user `app` | 64.3 MB | 70.8 MB |
 | `l4-frontend` | `nginx:alpine` | nginx plus `curl` | 26.1 MB | 28.8 MB |
-| `l4-migrator` | `l1` | `jq`, `netcat-openbsd`, `/cache/bun` owned by `bun`. No global Prisma (removed in flisk#3208: it sat under `/root`, which the `bun` user cannot read) | 52.6 MB | 57.9 MB |
+| `l4-migrator` | `l1` | `jq`, `netcat-openbsd`, `/cache/bun` owned by `bun`. No global Prisma (removed in flisk#3208: it sat under `/root`, which the `bun` user cannot read) | 65.3 MB | 71.9 MB |
 
 \* `l3-backend-prisma` reuses the `l3-backend` numbers because its stage is identical. They are a provisional budget,
 not a fresh published measurement; Docker was unavailable when the layer was added.
