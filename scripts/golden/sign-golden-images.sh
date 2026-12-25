@@ -8,7 +8,7 @@
 set -euo pipefail
 out="${1:?usage: sign-golden-images.sh <dir-with-golden-layers.Dockerfile> <registry> [<registry>...]}"
 shift
-[[ "$#" -gt 0 ]] || { echo "registry missing, for example ghcr.io/flisk-sh" >&2; exit 2; }
+[[ "$#" -gt 0 ]] || { echo "registry missing, for example ghcr.io/flisk-sh/flisk-cli" >&2; exit 2; }
 registries=("$@")
 hash="$(sha256sum "$out/golden-layers.Dockerfile" | cut -c1-64)"
 tag12="${hash:0:12}"

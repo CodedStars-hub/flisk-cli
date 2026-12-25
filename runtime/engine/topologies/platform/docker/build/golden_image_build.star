@@ -10,7 +10,7 @@ load('./golden_image_constants.star', 'GOLDEN_DOCKERFILE', 'GOLDEN_IMAGE_PREFIX'
 GOLDEN_HASH_LABEL = 'flisk.golden.hash'
 
 # Where publish-golden-images.yml pushes golden-<layer>:<hash12> (public, no login). `flisk up` pulls from here first.
-GOLDEN_REGISTRY_DEFAULT = 'ghcr.io/flisk-sh'
+GOLDEN_REGISTRY_DEFAULT = 'ghcr.io/flisk-sh/flisk-cli'
 
 # Who may have signed a golden image: this repository's publish workflow, keyless through GitHub's OIDC issuer.
 GOLDEN_SIGNER_IDENTITY = 'https://github.com/flisk-sh/flisk-cli/.github/workflows/publish-golden-images.yml@.*'

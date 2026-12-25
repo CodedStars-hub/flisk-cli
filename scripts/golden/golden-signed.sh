@@ -6,7 +6,7 @@
 set -uo pipefail
 out="${1:?usage: golden-signed.sh <dir-with-golden-layers.Dockerfile> <registry> [<registry>...]}"
 shift
-[[ "$#" -gt 0 ]] || { echo "registry missing, for example ghcr.io/flisk-sh" >&2; exit 2; }
+[[ "$#" -gt 0 ]] || { echo "registry missing, for example ghcr.io/flisk-sh/flisk-cli" >&2; exit 2; }
 tag12="$(sha256sum "$out/golden-layers.Dockerfile" | cut -c1-12)"
 for layer in l1 l2 l3-backend l3-backend-prisma l3-frontend l4-backend l4-backend-node l4-frontend l4-migrator; do
   for registry in "$@"; do
