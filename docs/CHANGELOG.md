@@ -4,6 +4,16 @@ Notable changes to the `flisk` CLI. Versions match [npm](https://www.npmjs.com/p
 
 ## Unreleased
 
+## 1.4.92 (2026-12-25)
+
+- `flisk upgrade` now safely quotes paths in manual recovery commands, including paths containing spaces or shell characters.
+- A backend that is the only one using its `traefik.host` answers on every path of that host again. Since 1.4.79, in a stack with two or more backends, such a host only matched `/api/<name>`, so `/` and `/health` returned 404. A host that two backends share is still split by path (#1203).
+- The `npm install` command that `flisk upgrade` suggests now quotes a folder with a backslash in its name correctly.
+- `flisk up` and `flisk status` plan host ports faster on Windows, where a free port no longer waits out a connect-probe timeout, and native services are noticed ready sooner after their port opens (#873).
+- `flisk status` no longer marks a ready service with no database dependency, such as a healthy NATS queue, as `error (postgres failed)` when the shared Postgres stops. Services that really depend on Postgres still show it as the cause (#980).
+- Flisk runs on Node.js 20.9 and newer; before, it needed 22.12. `flisk doctor` warns on Node 20, which no longer gets security fixes.
+- `flisk down --purge`, the network cleanup after `flisk down` and `flisk doctor --fix` now use the name this checkout runs as (`FLISK_PROJECT_NAME` or `.flisk/project.local.json`). They used the name in `project.json`, so in a second checkout with its own name they could delete the Docker volumes, networks and images of the first.
+
 ## 1.4.91 (2026-12-24)
 
 - `flisk networks` and `flisk down` now fail on a corrupt `.flisk/project.json` with the parse error and exit 1, instead of falling back to a folder-derived project name or reporting "Nothing is running". With `--json` both return `data: null` and a `CONFIG_INVALID` error, matching `status`, `stacks` and `resources` (#978).
