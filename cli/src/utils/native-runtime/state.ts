@@ -347,7 +347,7 @@ export interface NativeLogLine {
   time: string | null;
   resource: string;
   level: null;
-  source: null;
+  source: "runtime" | null;
   text: string;
   run: string | null;
 }
@@ -404,7 +404,7 @@ export function readNativeLogLines(
         time: entry.time,
         resource,
         level: null,
-        source: null,
+        source: "runtime",
         text: entry.text,
         run: entry.run,
       });

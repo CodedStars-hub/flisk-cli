@@ -325,6 +325,7 @@ describe("readNativeLogLines", () => {
     expect(recent.map((line) => line.text)).toEqual(["web middle", "api last"]);
     const tail = readNativeLogLines(root, ["api", "web"], { tail: 1 });
     expect(tail.map((line) => line.text)).toEqual(["api last"]);
+    expect(tail.every((line) => line.source === "runtime")).toBe(true);
   });
 });
 
