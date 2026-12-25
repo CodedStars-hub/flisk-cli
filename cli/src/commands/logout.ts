@@ -27,11 +27,10 @@ const defaultDependencies: LogoutDependencies = { endSignIn, store: createTokenS
 
 async function logout({ endSignIn: end, store }: LogoutDependencies): Promise<LogoutResult> {
   const tokens = await store.load();
-  if (!tokens) return { wasSignedIn: false, isConnectionEnded: false };
-  const isConnectionEnded = await end(tokens);
+  const isConnectionEnded = tokens ? await end(tokens) : false;
   // Deleted either way: after `flisk logout` nothing on this computer may use the sign-in.
   await store.clear();
-  return { wasSignedIn: true, isConnectionEnded };
+  return { wasSignedIn: tokens !== null, isConnectionEnded };
 }
 
 export function createLogoutCommand(

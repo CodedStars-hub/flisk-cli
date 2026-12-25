@@ -8,7 +8,7 @@
  * person compares them.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { FliskTokens } from "./flisk-tokens.js";
 import { JsonCommandError } from "./json-command.js";
@@ -91,6 +91,28 @@ const PAGE_HEADERS = {
 const answerPage = (message: string) =>
   `<!doctype html><meta charset="utf-8"><title>Flisk</title><p>${message}</p>`;
 
+const REFUSALS: Readonly<Record<string, string>> = {
+  access_denied: "You pressed Cancel in the browser, so you are not signed in",
+  invalid_scope: "Flisk does not offer Ship right now",
+};
+
+/** The answer in this request, or null when it is not the one that belongs to `state`. */
+function readAnswer(
+  incoming: IncomingMessage,
+  state: string,
+): { code: string } | { error: string } | null {
+  // Any program on this computer can send anything here, so an address that does not parse must not throw.
+  const [path, query = ""] = (incoming.url ?? "").split("?", 2);
+  const answer = new URLSearchParams(query);
+  if (incoming.method !== "GET" || path !== "/callback" || answer.get("state") !== state) {
+    return null;
+  }
+  const code = answer.get("code");
+  if (code) return { code };
+  const error = answer.get("error");
+  return error ? { error } : null;
+}
+
 /** Waits for the browser to come back with the code that belongs to `state`. Anything else gets a 400 and is ignored. */
 function waitForAnswer(server: Server, state: string, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -101,37 +123,27 @@ function waitForAnswer(server: Server, state: string, timeoutMs: number): Promis
     // The open server keeps the command alive while it waits; once that is closed, this must not.
     timer.unref();
     server.on("request", (incoming, response) => {
-      const url = new URL(incoming.url ?? "/", "http://127.0.0.1");
-      const code = url.searchParams.get("code");
-      const error = url.searchParams.get("error");
-      if (
-        incoming.method !== "GET" ||
-        url.pathname !== "/callback" ||
-        url.searchParams.get("state") !== state ||
-        !(code || error)
-      ) {
-        response
-          .writeHead(400, PAGE_HEADERS)
-          .end(answerPage("This is not the answer Flisk waits for."));
+      const answer = readAnswer(incoming, state);
+      if (!answer) {
+        response.writeHead(400, PAGE_HEADERS);
+        response.end(answerPage("This is not the answer Flisk waits for."));
         return;
       }
-      clearTimeout(timer);
-      // Settled only after the page is sent: the caller closes the server next.
-      response
-        .writeHead(200, PAGE_HEADERS)
-        .end(
-          answerPage(
-            code
-              ? "Done. Go back to your terminal."
-              : "You are not signed in. You can close this page.",
-          ),
-          () => {
-            if (code) resolve(code);
-            else if (error === "access_denied") {
-              reject(signInError("You pressed Cancel in the browser, so you are not signed in"));
-            } else reject(signInError("connectors.flisk.si refused the sign-in"));
-          },
-        );
+      // `close` comes after the page is sent, and also when the browser is gone already. The caller closes the server next.
+      response.once("close", () => {
+        clearTimeout(timer);
+        if ("code" in answer) resolve(answer.code);
+        else
+          reject(signInError(REFUSALS[answer.error] ?? "connectors.flisk.si refused the sign-in"));
+      });
+      response.writeHead(200, PAGE_HEADERS);
+      response.end(
+        answerPage(
+          "code" in answer
+            ? "Done. Go back to your terminal."
+            : "You are not signed in. You can close this page.",
+        ),
+      );
     });
   });
 }

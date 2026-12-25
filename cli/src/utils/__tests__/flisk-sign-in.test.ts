@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Flisk Landscape contributors
 // SPDX-License-Identifier: MIT
 import { createHash } from "node:crypto";
+import { get } from "node:http";
+import { connect } from "node:net";
 import { describe, expect, it } from "vitest";
 import { endSignIn, matchCode, type SignInPrompt, signIn } from "../flisk-sign-in.js";
 
@@ -100,6 +102,53 @@ describe("signIn", () => {
       },
     });
     expect(tokens.accessToken).toBe("fat_a");
+  });
+
+  it("finishes when the browser is gone before the page is sent", async () => {
+    const tokens = await signIn({
+      origin: ORIGIN,
+      fetch: server().fetch,
+      timeoutMs: 2_000,
+      prompt: async (prompt) => {
+        const asked = new URL(prompt.url).searchParams;
+        const back = new URL(asked.get("redirect_uri") as string);
+        const socket = connect(Number(back.port), back.hostname);
+        socket.write(
+          `GET /callback?state=${asked.get("state")}&code=c1 HTTP/1.1\r\nHost: x\r\n\r\n`,
+        );
+        socket.once("connect", () => setImmediate(() => socket.resetAndDestroy()));
+      },
+    });
+    expect(tokens.accessToken).toBe("fat_a");
+  });
+
+  it("answers 400 to an address that does not parse", async () => {
+    await signIn({
+      origin: ORIGIN,
+      fetch: server().fetch,
+      prompt: async (prompt) => {
+        const port = Number(
+          new URL(new URL(prompt.url).searchParams.get("redirect_uri") as string).port,
+        );
+        const status = await new Promise((resolve) =>
+          get({ host: "127.0.0.1", port, path: "//" }, (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          }),
+        );
+        expect(status).toBe(400);
+        await comeBack(prompt);
+      },
+    });
+  });
+
+  it("says so when Flisk does not offer Ship", async () => {
+    const result = signIn({
+      origin: ORIGIN,
+      fetch: server().fetch,
+      prompt: async (prompt) => void (await comeBack(prompt, { error: "invalid_scope" })),
+    });
+    await expect(result).rejects.toThrow("Flisk does not offer Ship right now");
   });
 
   it("says so when the person presses Cancel, and asks for no tokens", async () => {

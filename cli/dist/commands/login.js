@@ -56,13 +56,20 @@ function createPrompt(canOpen, { open, waitForEnter: waitForPerson }) {
 }
 async function login(canOpen, dependencies) {
     const { store } = dependencies;
-    const previous = await store.load();
+    // A keychain that cannot be read must not stop a new sign-in: `save` then uses the file.
+    const previous = await store.load().catch(() => null);
     const tokens = await dependencies.signIn({ prompt: createPrompt(canOpen, dependencies) });
-    await store.save(tokens);
+    try {
+        await store.save(tokens);
+    }
+    catch (error) {
+        // Otherwise a connection stays open whose tokens nobody has.
+        await dependencies.endSignIn(tokens);
+        throw error;
+    }
     // The old connection would stay in the person's list on account.flisk.si, with tokens nobody has.
-    if (previous)
-        await dependencies.endSignIn(previous);
-    return tokens.login ?? null;
+    const isPreviousEnded = previous ? await dependencies.endSignIn(previous) : true;
+    return { login: tokens.login ?? null, isPreviousEnded };
 }
 export function createLoginCommand(dependencies = defaultDependencies) {
     return new Command("login")
@@ -74,13 +81,16 @@ export function createLoginCommand(dependencies = defaultDependencies) {
         .action(async (options) => {
         if (options.json) {
             await runJsonCommand("SIGN_IN_FAILED", "flisk login", async () => ({
-                data: { login: await login(false, dependencies) },
+                data: await login(false, dependencies),
             }));
             return;
         }
         await runCommand(async () => {
-            const name = await login(options.open && dependencies.isInteractive(), dependencies);
+            const { login: name, isPreviousEnded } = await login(options.open && dependencies.isInteractive(), dependencies);
             console.log(chalk.green(name ? `Signed in as ${name}.` : "Signed in."));
+            if (!isPreviousEnded) {
+                console.log(chalk.yellow("Your earlier sign-in could not be ended. End it yourself at https://account.flisk.si"));
+            }
         });
     });
 }
