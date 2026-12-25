@@ -10,6 +10,8 @@
 import type { CommandSpec } from "../commands/command-specs.js";
 
 const BETA_COMMANDS: Readonly<Record<string, string>> = {
+  login: "FLISK_BETA_SHIP",
+  logout: "FLISK_BETA_SHIP",
   ship: "FLISK_BETA_SHIP",
 };
 

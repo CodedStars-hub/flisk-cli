@@ -1,4 +1,6 @@
 const BETA_COMMANDS = {
+    login: "FLISK_BETA_SHIP",
+    logout: "FLISK_BETA_SHIP",
     ship: "FLISK_BETA_SHIP",
 };
 /** A spec that hands every argument, `--help` included, to the real command module. */
